@@ -7,9 +7,9 @@
 
 import React, { useState, useMemo } from 'react';
 import { Box, Text } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { useFocusLayer } from '../hooks/useFocusLayer';
-import type { KeypressEvent } from '../keypress';
+import { useTheme } from '../hooks/useTheme.js';
+import { useFocusLayer } from '../hooks/useFocusLayer.js';
+import type { KeypressEvent } from '../keypress.js';
 
 export interface CommandItem {
   id: string;

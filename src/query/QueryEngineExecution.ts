@@ -4,17 +4,17 @@
 // T2/H2). Pure move of QueryEngine.executingPhase — no behavior or event change.
 
 import { v4 as uuidv4 } from 'uuid';
-import { getState } from '../bootstrap/state';
-import { autoStageFile } from '../utils/git';
-import type { AgentEvent } from '../state/types';
-import type { AssistantMessage, ChatMessage, StreamEvent, ToolResult } from './protocol';
-import type { ToolExecutor } from '../executors/toolExecutor';
-import type { ToolUseContext } from '../tools/protocol';
-import type { ConversationState } from './QueryEngineState';
-import type { RuntimeControlHandler } from './QueryEngineRuntimeControl';
-import type { FileOperationJournal } from '../state/file-operation-journal';
-import type { ProgressTracker } from './QueryEngineTurnControl';
-import { toolStartedEvent, toolCompletedEvent, toolFailedEvent } from './QueryEngineEvents';
+import { getState } from '../bootstrap/state.js';
+import { autoStageFile } from '../utils/git.js';
+import type { AgentEvent } from '../state/types.js';
+import type { AssistantMessage, ChatMessage, StreamEvent, ToolResult } from './protocol.js';
+import type { ToolExecutor } from '../executors/toolExecutor.js';
+import type { ToolUseContext } from '../tools/protocol.js';
+import type { ConversationState } from './QueryEngineState.js';
+import type { RuntimeControlHandler } from './QueryEngineRuntimeControl.js';
+import type { FileOperationJournal } from '../state/file-operation-journal.js';
+import type { ProgressTracker } from './QueryEngineTurnControl.js';
+import { toolStartedEvent, toolCompletedEvent, toolFailedEvent } from './QueryEngineEvents.js';
 
 /** Everything the execution phase needs from the engine, passed per call. */
 export interface ExecutionDeps {

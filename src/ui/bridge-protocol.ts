@@ -1,4 +1,4 @@
-import type { UIEvent } from './event-bus';
+import type { UIEvent } from './event-bus.js';
 
 /**
  * Bridge message protocol for IDE integration.

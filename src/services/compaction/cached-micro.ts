@@ -2,10 +2,10 @@
 // Priority 0 - tried first. Caches microcompact results per message hash
 // to avoid redundant processing when messages haven't changed.
 
-import type { ChatMessage } from '../../query/protocol';
-import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types';
-import { ok, err } from './types';
-import { estimateMessageTokensArray } from '../../utils/tokenEstimation';
+import type { ChatMessage } from '../../query/protocol.js';
+import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
+import { ok, err } from './types.js';
+import { estimateMessageTokensArray } from '../../utils/tokenEstimation.js';
 
 /** Message to replace cleared tool results with */
 const CLEARED_MESSAGE = '[Old tool result content cleared to conserve context window]';

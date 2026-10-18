@@ -86,8 +86,8 @@ vi.mock('../../bootstrap/state', () => ({
   getState: vi.fn(),
 }));
 
-import { tool, rejectDangerousSql, resolveAllowed } from './index';
-import { getState } from '../../bootstrap/state';
+import { tool, rejectDangerousSql, resolveAllowed } from './index.js';
+import { getState } from '../../bootstrap/state.js';
 
 function mockState(config: any = null) {
   vi.mocked(getState).mockReturnValue({

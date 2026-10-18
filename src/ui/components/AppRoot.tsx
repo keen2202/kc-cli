@@ -1,30 +1,30 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Box, Text, useInput, usePaste } from 'ink';
-import { ThemeProvider, useTheme } from '../hooks/useTheme';
-import { DEFAULT_THEME } from '../theme';
-import { useStreamingEvents } from '../hooks/useStreamingEvents';
-import { Layout } from './Layout';
-import { HeaderBar } from './HeaderBar';
-import { TranscriptPanel } from '../panels/TranscriptPanel';
-import { SessionInfo } from './SessionInfo';
-import { Editor, openExternalEditor } from './Editor';
-import { ComposerPanel } from '../panels/ComposerPanel';
+import { ThemeProvider, useTheme } from '../hooks/useTheme.js';
+import { DEFAULT_THEME } from '../theme.js';
+import { useStreamingEvents } from '../hooks/useStreamingEvents.js';
+import { Layout } from './Layout.js';
+import { HeaderBar } from './HeaderBar.js';
+import { TranscriptPanel } from '../panels/TranscriptPanel.js';
+import { SessionInfo } from './SessionInfo.js';
+import { Editor, openExternalEditor } from './Editor.js';
+import { ComposerPanel } from '../panels/ComposerPanel.js';
 import { StatusBar } from './StatusBarView.js';
-import { SidebarPanel } from './SidebarPanel';
-import { PermissionDialog, type PermissionRequest, type PermissionDecision } from './PermissionDialog';
-import { OperationSummary, synthesizeOperation, operationsFromTools } from './OperationSummary';
-import { CommandPalette, type CommandItem } from './CommandPalette';
-import { FilePicker } from '../dialogs/FilePicker';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { getBreakpoint, computeOpenCodeLayout, getFrameHeight } from '../layout';
-import { UIEventBus } from '../event-bus';
-import { createDefaultKeybindings } from '../keybinding-manager';
-import { getCapabilities } from '../../api/capabilities';
-import { isPrintableUnicode, type KeypressEvent } from '../keypress';
-import { FocusStack, ESCAPE_HELP_LINE, type FocusLayer } from '../focus-stack';
-import { FocusStackProvider, FocusLayerMount, useFocusLayer } from '../hooks/useFocusLayer';
+import { SidebarPanel } from './SidebarPanel.js';
+import { PermissionDialog, type PermissionRequest, type PermissionDecision } from './PermissionDialog.js';
+import { OperationSummary, synthesizeOperation, operationsFromTools } from './OperationSummary.js';
+import { CommandPalette, type CommandItem } from './CommandPalette.js';
+import { FilePicker } from '../dialogs/FilePicker.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { getBreakpoint, computeOpenCodeLayout, getFrameHeight } from '../layout.js';
+import { UIEventBus } from '../event-bus.js';
+import { createDefaultKeybindings } from '../keybinding-manager.js';
+import { getCapabilities } from '../../api/capabilities.js';
+import { isPrintableUnicode, type KeypressEvent } from '../keypress.js';
+import { FocusStack, ESCAPE_HELP_LINE, type FocusLayer } from '../focus-stack.js';
+import { FocusStackProvider, FocusLayerMount, useFocusLayer } from '../hooks/useFocusLayer.js';
 import type { ChatScrollHandle } from './ChatMessagesView.js';
-import { normalizeSlashCommand } from './slash-commands';
+import { normalizeSlashCommand } from './slash-commands.js';
 import {
   createInputState,
   insertChar,
@@ -42,19 +42,19 @@ import {
   deleteToLineStart,
   toggleSteerMode,
   type InputState,
-} from './InputBox';
-import { getErrorMessage } from '../../utils/errors';
-import type { QueryEngine } from '../../query/QueryEngine';
-import { getState, updateState } from '../../bootstrap/state';
-import { toolRegistry } from '../../tools';
-import { UserProfileService } from '../../services/userProfile';
-import type { UserLevel } from '../../services/userProfile';
-import type { PermissionMode, UIPermissionRequest } from '../../permissions/protocol';
-import { SessionManager } from '../../services/sessionManager';
-import { FileMemoryService } from '../../memory/FileMemoryService';
-import { engineMessagesToUiMessages } from '../session-mapper';
-import type { ResumedSession } from '../../bootstrap/init-sequence';
-import type { AgentState } from '../../state/types';
+} from './InputBox.js';
+import { getErrorMessage } from '../../utils/errors.js';
+import type { QueryEngine } from '../../query/QueryEngine.js';
+import { getState, updateState } from '../../bootstrap/state.js';
+import { toolRegistry } from '../../tools.js';
+import { UserProfileService } from '../../services/userProfile.js';
+import type { UserLevel } from '../../services/userProfile.js';
+import type { PermissionMode, UIPermissionRequest } from '../../permissions/protocol.js';
+import { SessionManager } from '../../services/sessionManager.js';
+import { FileMemoryService } from '../../memory/FileMemoryService.js';
+import { engineMessagesToUiMessages } from '../session-mapper.js';
+import type { ResumedSession } from '../../bootstrap/init-sequence.js';
+import type { AgentState } from '../../state/types.js';
 
 interface FileItem {
   name: string;

@@ -1,11 +1,11 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // Ollama API Client (Local LLM Server)
 
-import { BaseApiClient } from './BaseApiClient';
-import type { LLMStreamEvent, LLMRequestConfig, LLMResponse, TokenUsage } from './BaseApiClient';
-import type { ChatMessage, ToolCall } from '../query/protocol';
-import type { ToolDefinition } from '../tools/protocol';
-import { getCapabilities } from './capabilities';
+import { BaseApiClient } from './BaseApiClient.js';
+import type { LLMStreamEvent, LLMRequestConfig, LLMResponse, TokenUsage } from './BaseApiClient.js';
+import type { ChatMessage, ToolCall } from '../query/protocol.js';
+import type { ToolDefinition } from '../tools/protocol.js';
+import { getCapabilities } from './capabilities.js';
 
 export interface OllamaConfig {
   baseUrl?: string;

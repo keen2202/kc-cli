@@ -1,9 +1,9 @@
 // Session manager - handles session persistence, recovery, and lifecycle
 
-import type { SessionSnapshot, SessionFilter } from '../memory/types';
-import { FileMemoryService } from '../memory/FileMemoryService';
-import type { AgentState } from '../state/types';
-import type { ChatMessage } from '../query/protocol';
+import type { SessionSnapshot, SessionFilter } from '../memory/types.js';
+import { FileMemoryService } from '../memory/FileMemoryService.js';
+import type { AgentState } from '../state/types.js';
+import type { ChatMessage } from '../query/protocol.js';
 
 export class SessionManager {
   private memoryService: FileMemoryService;

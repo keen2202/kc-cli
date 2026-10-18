@@ -5,9 +5,9 @@
 // the CLI entry point.
 
 import chalk from 'chalk';
-import { logger } from '../services/logger';
-import { getErrorMessage } from './errors';
-import { EXIT } from './exit-codes';
+import { logger } from '../services/logger.js';
+import { getErrorMessage } from './errors.js';
+import { EXIT } from './exit-codes.js';
 
 /** Persists whatever conversation state is recoverable. Must never throw. */
 export type CrashSnapshotSaver = (reason: string) => Promise<void>;

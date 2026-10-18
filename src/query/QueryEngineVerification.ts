@@ -9,12 +9,12 @@
 // which the Shell.exec contract cannot express. Verification always runs on
 // the host, never inside a tool sandbox.
 
-import { getState } from '../bootstrap/state';
-import { runCommand } from '../utils/run-command';
-import { detectProjectLanguage } from '../utils/project-detect';
-import { logger } from '../services/logger';
-import type { ChatMessage, PatchGuaranteeConfig } from './protocol';
-import type { VerificationGateReport } from './completion-report';
+import { getState } from '../bootstrap/state.js';
+import { runCommand } from '../utils/run-command.js';
+import { detectProjectLanguage } from '../utils/project-detect.js';
+import { logger } from '../services/logger.js';
+import type { ChatMessage, PatchGuaranteeConfig } from './protocol.js';
+import type { VerificationGateReport } from './completion-report.js';
 
 /**
  * Result of pre-exit test verification.

@@ -1,10 +1,10 @@
 // Prompt builder - composes system prompts from provider templates and capabilities
 
-import type { ProviderCapabilities } from '../capabilities';
-import type { PromptTemplate, TaskType } from './types';
-import { PROVIDER_PROMPTS } from './provider-prompts';
-import type { ToolDefinition } from '../../tools/protocol';
-import { buildStaticSurfaceManifest, composeStaticSurfaces } from './instruction-surfaces';
+import type { ProviderCapabilities } from '../capabilities.js';
+import type { PromptTemplate, TaskType } from './types.js';
+import { PROVIDER_PROMPTS } from './provider-prompts.js';
+import type { ToolDefinition } from '../../tools/protocol.js';
+import { buildStaticSurfaceManifest, composeStaticSurfaces } from './instruction-surfaces.js';
 
 export interface ConversationContext {
   taskType?: TaskType;

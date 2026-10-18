@@ -4,17 +4,17 @@
 // report (T7/M2). Also orchestrates the forced git commit on exit (P0).
 // Pure move of QueryEngine.decidingPhase — no behavior or event change.
 
-import { logger } from '../services/logger';
-import { autoCommitAll } from '../utils/git';
-import type { AssistantMessage, ChatMessage, PatchGuaranteeConfig } from './protocol';
+import { logger } from '../services/logger.js';
+import { autoCommitAll } from '../utils/git.js';
+import type { AssistantMessage, ChatMessage, PatchGuaranteeConfig } from './protocol.js';
 import {
   verifyBeforeExit,
   verifyTypeCheckBeforeExit,
   extractFailToPassTests,
   toTypeCheckGateReport,
   toTestGateReport,
-} from './QueryEngineVerification';
-import type { VerificationGateReport } from './completion-report';
+} from './QueryEngineVerification.js';
+import type { VerificationGateReport } from './completion-report.js';
 
 /** Everything the deciding phase needs from the engine, passed per call. */
 export interface DecisionContext {

@@ -11,7 +11,7 @@
 // isInternalUrl ever sees them.
 
 import { describe, it, expect } from 'vitest';
-import { isInternalUrl, assertFetchableUrl } from './ssrf';
+import { isInternalUrl, assertFetchableUrl } from './ssrf.js';
 
 describe('isInternalUrl', () => {
   describe('IPv4 loopback 127.0.0.0/8', () => {

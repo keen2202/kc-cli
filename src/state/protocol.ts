@@ -1,15 +1,22 @@
 // State machine types for the agent system
 
-import type { ChatMessage, ToolCall, ToolResult, PlanningFinding } from '../query/protocol';
-import type { PermissionMode } from '../permissions/protocol';
-import type { LLMProvider } from '../api';
-import type { BudgetSnapshot } from '../services/budget';
-import type { AcceptanceReport } from '../query/completion-report';
+import type {
+  ChatMessage,
+  ToolCall,
+  ToolResult,
+  PlanningFinding,
+  JobContract,
+  JobOutcome,
+} from '../query/protocol.js';
+import type { PermissionMode } from '../permissions/protocol.js';
+import type { LLMProvider } from '../api/index.js';
+import type { BudgetSnapshot } from '../services/budget.js';
+import type { AcceptanceReport } from '../query/completion-report.js';
 // T18/M4: AgentEvent + MultiAgentEvent now LIVE here (single protocol home for
 // state-machine event contracts). TokenUsage/SubAgentResult remain in
 // ./events; the type-only import below is one direction of an intentional,
 // erased-at-runtime cycle (events.ts re-exports the event types back).
-import type { TokenUsage, SubAgentResult } from './events';
+import type { TokenUsage, SubAgentResult } from './events.js';
 
 
 /**
@@ -155,6 +162,82 @@ export type MultiAgentEvent =
       agentId: string;
       timestamp: number;
     };
+
+// ─── Trusted job ledger contracts (JTR-SPEC §4.1, JT-01/JT-08) ─────────
+//
+// These are the persisted record shapes. The ledger implementation
+// (`state/job-ledger.ts`) owns sequence numbers, checksums, atomic replace and
+// recovery; these interfaces only freeze the data contract so the runtime and
+// the ledger cannot drift into two different vocabularies.
+
+/** Lifecycle of one job as persisted by the ledger. */
+export type JobLifecycleState =
+  | 'prepared'
+  | 'running'
+  | 'applied'
+  | 'failed'
+  | 'unknown'
+  | 'terminal';
+
+/** Durable per-job header. `outcome` is present only once terminal. */
+export interface JobRecord {
+  schemaVersion: 1;
+  jobId: string;
+  sessionId: string;
+  parentJobId?: string;
+  contractRevision: number;
+  state: JobLifecycleState;
+  createdAt: number;
+  updatedAt: number;
+  /** Terminal result; written idempotently for (jobId, contractRevision). */
+  outcome?: JobOutcome;
+}
+
+/** Lifecycle of one side-effecting operation recorded before it runs. */
+export type OperationLifecycleState = 'prepared' | 'running' | 'applied' | 'failed' | 'unknown';
+
+/** Structured process result; `timed_out` never implies the effect stopped. */
+export type OperationProcessOutcome = 'completed' | 'timed_out' | 'cancelled' | 'spawn_error';
+
+/**
+ * Minimal, non-secret operation record. Raw stdout/stderr stay in memory per
+ * RI-SPEC; only the command identity, exit status, file hashes and budget
+ * references are persisted here.
+ */
+export interface OperationRecord {
+  schemaVersion: 1;
+  jobId: string;
+  operationId: string;
+  /** Monotonic per job; the ledger rejects gaps in the committed sequence. */
+  seq: number;
+  state: OperationLifecycleState;
+  kind: 'tool' | 'verification';
+  toolName: string;
+  /** Approved execution-description reference when this is a required check. */
+  commandId?: string;
+  contractRevision: number;
+  startedAt: number;
+  finishedAt?: number;
+  processOutcome?: OperationProcessOutcome;
+  observedExitCode?: number | null;
+  /** Content hashes around a file mutation; `null` means absent. */
+  fileHashes?: Record<string, { before: string | null; after: string | null }>;
+}
+
+/**
+ * Atomic checkpoint: enough to reconcile a job after a crash without replaying
+ * unknown external effects. The ledger wraps it with seq/checksum.
+ */
+export interface CheckpointRecord {
+  schemaVersion: 1;
+  jobId: string;
+  seq: number;
+  createdAt: number;
+  contract: JobContract;
+  workspaceDigest: string;
+  pendingOperationIds: string[];
+  budgetReservationIds: string[];
+}
 
 /**
  * Rich agent events - discriminated union for type-safe event handling

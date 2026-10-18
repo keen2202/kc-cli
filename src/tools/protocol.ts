@@ -1,9 +1,9 @@
 // Tool types and interfaces
 
 import { z } from 'zod';
-import type { PermissionResult, PermissionContext } from '../permissions/protocol';
-import type { ExecutionEnv } from '../services/execution-env';
-import type { FileOperationJournalReader } from '../state/file-operation-journal';
+import type { PermissionResult, PermissionContext } from '../permissions/protocol.js';
+import type { ExecutionEnv } from '../services/execution-env.js';
+import type { FileOperationJournalReader } from '../state/file-operation-journal.js';
 
 // Forward reference to avoid circular import
 export interface SandboxManagerLike {
@@ -99,7 +99,7 @@ export interface ToolDefinition<Input = Record<string, unknown>, Output = unknow
   timeout?: number; // Custom timeout in ms for this tool
 }
 
-import type { TOOL_MANIFEST } from './registry';
+import type { TOOL_MANIFEST } from './registry.js';
 
 export type ToolName = typeof TOOL_MANIFEST[number]['name'];
 

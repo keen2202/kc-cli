@@ -2,15 +2,15 @@ import React, { useMemo, useRef, useEffect, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import chalk from 'chalk';
 import wrapAnsi from 'wrap-ansi';
-import type { ChatMessage, ThinkingChain, LiveThinkingChain } from '../view-protocol';
-import type { ThemeTokens } from '../theme';
-import { renderThinkingChain } from './ThinkingChainView';
-import { renderToolCallCard } from './ToolCallCard';
-import { renderMarkdown } from './MarkdownRenderer';
-import { useTheme } from '../hooks/useTheme';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { useNowTick } from '../hooks/useNowTick';
-import { computeOpenCodeLayout, getFrameHeight } from '../layout';
+import type { ChatMessage, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
+import type { ThemeTokens } from '../theme.js';
+import { renderThinkingChain } from './ThinkingChainView.js';
+import { renderToolCallCard } from './ToolCallCard.js';
+import { renderMarkdown } from './MarkdownRenderer.js';
+import { useTheme } from '../hooks/useTheme.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { useNowTick } from '../hooks/useNowTick.js';
+import { computeOpenCodeLayout, getFrameHeight } from '../layout.js';
 
 // ── Line-accurate rendering ──
 //

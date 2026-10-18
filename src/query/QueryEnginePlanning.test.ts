@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PlanningPhaseHandler } from './QueryEnginePlanning';
-import type { AssistantMessage } from './protocol';
+import { PlanningPhaseHandler, planningToolBlockMessage } from './QueryEnginePlanning.js';
+import type { AssistantMessage } from './protocol.js';
 
 function makeMsg(content: string, toolCalls?: Array<{ toolName: string }>): AssistantMessage {
   return {
@@ -23,6 +23,11 @@ describe('PlanningPhaseHandler', () => {
     expect(handler.isToolAllowed('write')).toBe(false);
     expect(handler.isToolAllowed('edit')).toBe(false);
     expect(handler.isToolAllowed('git_commit')).toBe(false);
+    // Real registered tool names must be covered too (JR-01).
+    expect(handler.isToolAllowed('FileWrite')).toBe(false);
+    expect(handler.isToolAllowed('FileEdit')).toBe(false);
+    expect(handler.isToolAllowed('NotebookEdit')).toBe(false);
+    expect(handler.isToolAllowed('Git')).toBe(false);
   });
 
   it('allows read, grep, glob, bash, lsp tools', () => {
@@ -46,6 +51,8 @@ describe('PlanningPhaseHandler', () => {
   it('detects plan completion via attempted edit tool call', () => {
     const msg = makeMsg('Let me fix this.', [{ toolName: 'edit' }]);
     expect(handler.evaluateComplete(msg)).toBe(true);
+    const realName = makeMsg('Let me fix this.', [{ toolName: 'FileWrite' }]);
+    expect(handler.evaluateComplete(realName)).toBe(true);
   });
 
   it('does not complete on vague exploration', () => {
@@ -66,6 +73,20 @@ describe('PlanningPhaseHandler', () => {
     const findings = handler.extractFindings(msgs);
     expect(findings.length).toBeGreaterThan(0);
     expect(findings[0].relevantFiles).toContain('astropy/modeling/separable.py');
+  });
+
+  it('locks write tools only while the engine is in the planning state', () => {
+    expect(planningToolBlockMessage(true, handler, 'FileWrite')).toContain('locked during the planning phase');
+    expect(planningToolBlockMessage(true, handler, 'FileEdit')).toContain('locked during the planning phase');
+    expect(planningToolBlockMessage(true, handler, 'FileRead')).toBeNull();
+    // The main phase must be able to apply the patch the plan called for.
+    expect(planningToolBlockMessage(false, handler, 'FileWrite')).toBeNull();
+    expect(planningToolBlockMessage(false, handler, 'Git')).toBeNull();
+  });
+
+  it('does not lock tools when planning is disabled', () => {
+    const disabled = new PlanningPhaseHandler({ enabled: false });
+    expect(planningToolBlockMessage(true, disabled, 'FileWrite')).toBeNull();
   });
 
   it('resets state correctly', () => {

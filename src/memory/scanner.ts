@@ -2,10 +2,10 @@
 
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import type { MemoryEntry, MemoryType, MemoryManifestEntry } from '../memory/types';
-import { getProjectMemoryPath } from '../memory/paths';
-import { parseFrontmatter, validateMemoryType } from '../memory/frontmatter';
-import { getAgeText } from '../utils/format';
+import type { MemoryEntry, MemoryType, MemoryManifestEntry } from '../memory/types.js';
+import { getProjectMemoryPath } from '../memory/paths.js';
+import { parseFrontmatter, validateMemoryType } from '../memory/frontmatter.js';
+import { getAgeText } from '../utils/format.js';
 
 const MAX_MEMORY_FILES = 200;
 
@@ -90,7 +90,7 @@ export function formatMemoryManifest(entries: MemoryManifestEntry[]): string {
 /**
  * Get human-readable age text for a memory file
  */
-export { getAgeText } from '../utils/format';
+export { getAgeText } from '../utils/format.js';
 
 /**
  * Load the MEMORY.md entrypoint file

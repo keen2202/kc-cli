@@ -1,9 +1,9 @@
 // Monitor Tool - System monitoring (CPU, memory, disk, processes)
 
 import { z } from 'zod';
-import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as os from 'os';
 
 const MonitorInputSchema = z.object({

@@ -1,18 +1,18 @@
 // Run Tool - Execute processes/commands with enhanced control
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { getErrorMessage, isAbortError } from '../../utils/errors';
-import { logger } from '../../services/logger';
-import { buildSafeEnv } from '../../utils/env-sanitize';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { getErrorMessage, isAbortError } from '../../utils/errors.js';
+import { logger } from '../../services/logger.js';
+import { buildSafeEnv } from '../../utils/env-sanitize.js';
 import {
   applySandboxPreWrap,
   checkDangerousCommand,
   guardsWindowsFind,
   handleNonZeroExit,
-} from '../shared/command-execution';
+} from '../shared/command-execution.js';
 
 const RunInputSchema = z.object({
   command: z.string().describe('Command to execute'),

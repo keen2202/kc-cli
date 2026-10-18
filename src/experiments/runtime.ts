@@ -4,7 +4,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 import { createHash } from 'crypto';
 import {
   artifactIdForPromptSurface,
@@ -15,7 +15,7 @@ import {
   POLICY_ARTIFACT_ID,
   type Catalog,
   type CatalogArtifact,
-} from './catalog';
+} from './catalog.js';
 import {
   createNoopExperimentRuntime,
   type ExperimentRuntime,
@@ -23,7 +23,7 @@ import {
   type RunOutcome,
   type RuntimePolicyOverlay,
   type VariantRef,
-} from './protocol';
+} from './protocol.js';
 
 export interface FileExperimentRuntimeOptions {
   /** Master switch. false → noop with zero IO. */

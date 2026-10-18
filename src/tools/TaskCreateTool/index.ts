@@ -5,13 +5,13 @@
 // KC_* secrets filtering on child process environment.
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import { spawn } from 'child_process';
-import { isExecError, getErrorMessage } from '../../utils/errors';
-import { isDangerousBashCommand } from '../../permissions/readonlyCommands';
-import { taskStore } from '../TaskStore';
+import { isExecError, getErrorMessage } from '../../utils/errors.js';
+import { isDangerousBashCommand } from '../../permissions/readonlyCommands.js';
+import { taskStore } from '../TaskStore.js';
 
 function filterSecretsFromEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
   const filtered: Record<string, string | undefined> = {};

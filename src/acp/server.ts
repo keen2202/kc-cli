@@ -1,15 +1,15 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // ACP JSON-RPC Server over stdio
 
-import type { ACPRequest, ACPResponse, ACPNotification, ACPSessionInfo } from './types';
-import { QueryEngine } from '../query/QueryEngine';
+import type { ACPRequest, ACPResponse, ACPNotification, ACPSessionInfo } from './types.js';
+import { QueryEngine } from '../query/QueryEngine.js';
 import {
   handleInitialize,
   handleAgentRun,
   handleAgentCancel,
   handleSessionList,
   type ACPHandlerState,
-} from './handlers';
+} from './handlers.js';
 
 export class ACPServer {
   private buffer = '';

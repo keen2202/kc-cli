@@ -1,5 +1,5 @@
-import type { ToolDefinition } from '../tools/protocol';
-import { logger } from '../services/logger';
+import type { ToolDefinition } from '../tools/protocol.js';
+import { logger } from '../services/logger.js';
 
 /**
  * Tool module convention interface.

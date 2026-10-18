@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ChatMessage } from '../query/protocol';
-import type { BaseApiClient } from '../api';
+import type { ChatMessage } from '../query/protocol.js';
+import type { BaseApiClient } from '../api/index.js';
 
 // Mock fullCompact so that tests never make real LLM calls
 vi.mock('../services/compaction/functional', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../services/compaction/functional')>();
+  const actual = await importOriginal<typeof import('../services/compaction/functional.js')>();
   return { ...actual, fullCompact: vi.fn() };
 });
 
@@ -19,9 +19,9 @@ vi.mock('../services/logger', () => ({
 }));
 
 // Import AFTER the mock is set up
-import { CompactionHandler } from './QueryEngineCompaction';
-import { fullCompact } from '../services/compaction/functional';
-import { logger } from '../services/logger';
+import { CompactionHandler } from './QueryEngineCompaction.js';
+import { fullCompact } from '../services/compaction/functional.js';
+import { logger } from '../services/logger.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 

@@ -1,11 +1,11 @@
 // File Write Tool
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
-import { assertPathWithinWorkspace } from '../../utils/path';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
 
 const FileWriteInputSchema = z.object({
   path: z.string().describe('File path to write'),
@@ -21,31 +21,36 @@ type FileWriteInput = z.infer<typeof FileWriteInputSchema>;
  */
 async function writeFileOnce(
   input: FileWriteInput,
-  context: import('../protocol').ToolUseContext,
+  context: import('../protocol.js').ToolUseContext,
   filePath: string,
 ): Promise<ToolResultType<string>> {
   // Ensure directory exists via ExecutionEnv abstraction
   const dir = path.dirname(filePath);
   await context.env.fs.mkdir(dir, { recursive: true });
 
-  // Capture old content before write (for diff preview)
+  // Capture the real pre-image for both overwrite and append. The previous
+  // append path skipped this read, so undo deleted the file instead of
+  // restoring the original content (JTR-SPEC §5.5 / JT-07).
   let oldContent: string | null = null;
-  if (!input.append) {
-    oldContent = await context.env.fs.exists(filePath)
-      ? await context.env.fs.readFile(filePath, 'utf-8')
-      : null;
-  }
-
-  // Write file via ExecutionEnv abstraction
-  let writeContent = input.content;
-  if (input.append) {
+  const existed = await context.env.fs.exists(filePath);
+  if (existed) {
+    // A read failure is not "file absent": abort before writing rather than
+    // recording a bogus null pre-image (empty string and missing stay distinct).
     try {
-      const existing = await context.env.fs.readFile(filePath, 'utf-8');
-      writeContent = existing + input.content;
-    } catch {
-      // File doesn't exist yet, just write
+      oldContent = await context.env.fs.readFile(filePath, 'utf-8');
+    } catch (error) {
+      return toolError(
+        `Failed to read ${filePath} before writing: ${error instanceof Error ? error.message : String(error)}`,
+        { path: filePath, readFailed: true },
+      );
     }
   }
+
+  // Write file via ExecutionEnv abstraction. `newContent` below is the full
+  // post-write content, never just the append payload.
+  const writeContent = input.append && oldContent !== null
+    ? oldContent + input.content
+    : input.content;
   // T2 (H2): atomic write with a best-effort timestamped backup so a
   // crash mid-write cannot truncate the target and the prior content is
   // recoverable (backupPath feeds T3 undo + UI diff/restore).
@@ -62,10 +67,12 @@ async function writeFileOnce(
     {
       metadata: {
         path: filePath,
-        size: input.content.length,
+        size: writeContent.length,
+        payloadSize: input.content.length,
         appended: input.append,
+        existedBefore: existed,
         oldContent,
-        newContent: input.content,
+        newContent: writeContent,
         backupPath,
         backupFailed,
       },

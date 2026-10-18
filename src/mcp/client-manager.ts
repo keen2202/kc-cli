@@ -7,13 +7,13 @@ import type {
   MCPInitializeResult,
   MCPListToolsResult,
   MCPConnectionStatus,
-} from './types';
-import { StdioTransport } from './transports/stdio';
-import { HttpTransport } from './transports/http';
-import { VERSION } from '../bootstrap/cli-config';
-import { KCError, getErrorMessage } from '../utils/errors';
-import { logger } from '../services/logger';
-import { redactTruncated } from '../utils/redact';
+} from './types.js';
+import { StdioTransport } from './transports/stdio.js';
+import { HttpTransport } from './transports/http.js';
+import { VERSION } from '../bootstrap/cli-config.js';
+import { KCError, getErrorMessage } from '../utils/errors.js';
+import { logger } from '../services/logger.js';
+import { redactTruncated } from '../utils/redact.js';
 
 interface ServerConnection {
   config: MCPServerConfig;

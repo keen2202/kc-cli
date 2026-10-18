@@ -1,4 +1,4 @@
-import { formatCount, formatDurationSec } from './format-duration';
+import { formatCount, formatDurationSec } from './format-duration.js';
 import chalk from 'chalk';
 import { createRequire } from 'node:module';
 

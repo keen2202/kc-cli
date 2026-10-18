@@ -2,8 +2,8 @@
 // UI's ChatMessage shape (ui/components/ChatView) so a loaded session can be
 // replayed in the chat view. Kept pure and dependency-free for unit testing.
 
-import type { ChatMessage as EngineChatMessage } from '../query/protocol';
-import type { ChatMessage as UIChatMessage, ToolCallData } from './view-protocol';
+import type { ChatMessage as EngineChatMessage } from '../query/protocol.js';
+import type { ChatMessage as UIChatMessage, ToolCallData } from './view-protocol.js';
 
 /**
  * Convert engine conversation messages into UI chat messages.

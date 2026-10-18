@@ -10,9 +10,9 @@ import {
   isNetworkError,
   isPermissionError,
   getErrorCode,
-} from './errorHandling';
-import { ExecError } from '../utils/errors';
-import { logger } from '../services/logger';
+} from './errorHandling.js';
+import { ExecError } from '../utils/errors.js';
+import { logger } from '../services/logger.js';
 
 describe('withToolErrorHandling', () => {
   beforeEach(() => {

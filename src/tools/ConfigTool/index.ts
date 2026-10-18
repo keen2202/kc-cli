@@ -1,13 +1,13 @@
 // Config Tool - Manage configuration settings
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
-import { getCacheManager } from '../../services/cache';
+import { getCacheManager } from '../../services/cache/index.js';
 
 const ConfigInputSchema = z.object({
   action: z.enum(['get', 'set', 'list', 'delete']).describe('Action to perform'),

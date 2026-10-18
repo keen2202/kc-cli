@@ -1,8 +1,8 @@
 // Tests for cross-mode cache pollution prevention
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { classifier, PermissionClassifier, type ClassifierDecision } from './classifier';
-import type { PermissionContext, PermissionMode } from '../permissions/protocol';
+import { classifier, PermissionClassifier, type ClassifierDecision } from './classifier.js';
+import type { PermissionContext, PermissionMode } from '../permissions/protocol.js';
 
 function makeContext(mode: PermissionMode): PermissionContext {
   return {

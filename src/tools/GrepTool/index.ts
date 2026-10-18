@@ -6,13 +6,13 @@
 // search storms (docs/specs/tool-search-efficiency-spec.md).
 
 import { z } from 'zod';
-import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
 import * as fs from 'fs';
-import { assertPathWithinWorkspace } from '../../utils/path';
-import { walkDirectory } from '../../utils/fs-walk';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { walkDirectory } from '../../utils/fs-walk.js';
 
 const GrepInputSchema = z.object({
   // describe() before optional()/default() so the description survives the

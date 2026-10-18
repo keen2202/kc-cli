@@ -1,6 +1,6 @@
 // Error classification and retry logic
 
-import { ApiError } from '../api/BaseApiClient';
+import { ApiError } from '../api/BaseApiClient.js';
 
 export type ErrorClass = 'transient' | 'permanent' | 'degraded';
 

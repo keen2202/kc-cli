@@ -8,16 +8,16 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { computeOpenCodeLayout, getFrameHeight } from '../layout';
-import { useTheme } from '../hooks/useTheme';
-import type { ThemeColors } from '../theme';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { computeOpenCodeLayout, getFrameHeight } from '../layout.js';
+import { useTheme } from '../hooks/useTheme.js';
+import type { ThemeColors } from '../theme.js';
 import type {
   SidebarData,
   SidebarTool,
   SidebarTask,
   SidebarFile,
-} from '../view-protocol';
+} from '../view-protocol.js';
 
 interface SidebarPanelProps {
   data: SidebarData;

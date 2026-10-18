@@ -1,7 +1,7 @@
 // Tests for cache compression
 
 import { describe, it, expect } from 'vitest';
-import { stableHash } from './compression';
+import { stableHash } from './compression.js';
 
 
 

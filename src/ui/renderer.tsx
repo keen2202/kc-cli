@@ -1,10 +1,10 @@
 // React-Ink based renderer for the terminal UI
 
 import { render } from 'ink';
-import type { QueryEngine } from '../query/QueryEngine';
+import type { QueryEngine } from '../query/QueryEngine.js';
 import { AppRoot } from './components/AppRoot.js';
-import { EXIT } from '../utils/exit-codes';
-import type { ResumedSession } from '../bootstrap/init-sequence';
+import { EXIT } from '../utils/exit-codes.js';
+import type { ResumedSession } from '../bootstrap/init-sequence.js';
 
 interface RenderOptions {
   queryEngine: QueryEngine;

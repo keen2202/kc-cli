@@ -2,8 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { Plugin, PluginManifest } from './types';
-import { createLogger } from '../services/logger';
+import type { Plugin, PluginManifest } from './types.js';
+import { createLogger } from '../services/logger.js';
 
 const logger = createLogger('plugins:loader');
 

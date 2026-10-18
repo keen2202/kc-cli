@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { SandboxManager } from './sandbox';
-import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles';
-import type { SandboxOptions } from './sandbox';
+import { SandboxManager } from './sandbox.js';
+import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles.js';
+import type { SandboxOptions } from './sandbox.js';
 import {
   DEFAULT_SANDBOX_POLICY,
   getToolPolicy,
   shouldSandbox,
   mergeSandboxPolicy,
   matchPattern,
-} from './sandbox-policy';
-import type { SandboxPolicy, SandboxEnforcementLevel } from './sandbox-policy';
+} from './sandbox-policy.js';
+import type { SandboxPolicy, SandboxEnforcementLevel } from './sandbox-policy.js';
 
 const baseOptions: SandboxOptions = {
   enabled: true,

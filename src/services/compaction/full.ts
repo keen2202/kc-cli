@@ -2,15 +2,15 @@
 // Priority 20 - LLM-based conversation summarization.
 // Self-contained implementation that doesn't depend on the original compaction.ts.
 
-import type { ChatMessage } from '../../query/protocol';
-import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types';
-import type { BaseApiClient } from '../../api/BaseApiClient';
-import { ok, err } from './types';
-import { estimateMessageTokensArray, calculateTokensSaved } from '../../utils/tokenEstimation';
-import { classifyApiError, getRetryDelay } from '../error-classifier';
-import { logger } from '../logger';
-import { withTimeout, TimeoutError } from '../../utils/async-helpers';
-import { buildSummaryPrompt, buildFallbackSummary } from './prompts';
+import type { ChatMessage } from '../../query/protocol.js';
+import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
+import type { BaseApiClient } from '../../api/BaseApiClient.js';
+import { ok, err } from './types.js';
+import { estimateMessageTokensArray, calculateTokensSaved } from '../../utils/tokenEstimation.js';
+import { classifyApiError, getRetryDelay } from '../error-classifier.js';
+import { logger } from '../logger.js';
+import { withTimeout, TimeoutError } from '../../utils/async-helpers.js';
+import { buildSummaryPrompt, buildFallbackSummary } from './prompts.js';
 
 /** Default compaction timeout in milliseconds */
 const DEFAULT_COMPACTION_TIMEOUT_MS = 60_000;

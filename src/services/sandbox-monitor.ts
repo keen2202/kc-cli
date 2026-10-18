@@ -2,7 +2,7 @@
 // Tracks memory, CPU, wall time, and network usage during sandboxed command execution.
 
 import { execSync } from 'child_process';
-import { SANDBOX_MONITOR_SNAPSHOT_TIMEOUT_MS, SANDBOX_MONITOR_POLL_TIMEOUT_MS } from '../constants';
+import { SANDBOX_MONITOR_SNAPSHOT_TIMEOUT_MS, SANDBOX_MONITOR_POLL_TIMEOUT_MS } from '../constants.js';
 
 export interface SandboxMetrics {
   memoryUsageMb: number;

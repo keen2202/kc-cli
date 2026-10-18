@@ -3,8 +3,8 @@
 // that should fail if the sandbox is properly configured.
 
 import { execSync } from 'child_process';
-import type { SandboxBackend, SandboxOptions } from './sandbox';
-import { SANDBOX_PROBE_TIMEOUT_MS } from '../constants';
+import type { SandboxBackend, SandboxOptions } from './sandbox.js';
+import { SANDBOX_PROBE_TIMEOUT_MS } from '../constants.js';
 
 export interface TestResult {
   name: string;

@@ -9,8 +9,8 @@ import type {
   ShellOptions,
   AtomicWriteOptions,
   AtomicWriteResult,
-} from './execution-env';
-import { createTracedExecutionEnv } from './execution-env';
+} from './execution-env.js';
+import { createTracedExecutionEnv } from './execution-env.js';
 
 interface MockFile {
   content: string;

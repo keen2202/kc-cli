@@ -1,8 +1,8 @@
 // QueryEngine conversation state management
 
-import type { ChatMessage, TurnTag, MessageWithTag } from '../query/protocol';
-import { estimateMessageTokens, estimateMessageTokensArray } from '../utils/tokenEstimation';
-import { SessionTree, type SessionNode } from '../state/session-tree';
+import type { ChatMessage, TurnTag, MessageWithTag } from '../query/protocol.js';
+import { estimateMessageTokens, estimateMessageTokensArray } from '../utils/tokenEstimation.js';
+import { SessionTree, type SessionNode } from '../state/session-tree.js';
 
 /**
  * Configuration for conversation state management.

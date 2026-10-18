@@ -1,8 +1,8 @@
 // Document lifecycle manager for LSP synchronization
 // Tracks open documents, manages versions, and computes incremental changes.
 
-import type { LanguageId } from './types';
-import { LSPClientManager, detectLanguage } from './client';
+import type { LanguageId } from './types.js';
+import { LSPClientManager, detectLanguage } from './client.js';
 import { pathToFileURL } from 'url';
 
 export interface ManagedDocument {

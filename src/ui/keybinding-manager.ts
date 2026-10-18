@@ -5,7 +5,7 @@
  * Same key can map to different commands depending on context (e.g., overlay open, streaming, idle).
  */
 
-import type { KeypressEvent } from './keypress';
+import type { KeypressEvent } from './keypress.js';
 
 export interface Keybinding {
   key: string;

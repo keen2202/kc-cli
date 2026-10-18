@@ -57,7 +57,7 @@ export function createProgram(delegates: CLIDelegates): Command {
     )
     .action(async (prompt: string | undefined, opts: Record<string, any>) => {
       if (opts.acp) {
-        const { ACPServer } = await import('../acp');
+        const { ACPServer } = await import('../acp/index.js');
         const server = new ACPServer();
         await server.start();
         return;

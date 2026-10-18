@@ -6,7 +6,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { getErrorMessage } from '../utils/errors';
+import { getErrorMessage } from '../utils/errors.js';
 
 export interface ImageInfo {
   repository: string;

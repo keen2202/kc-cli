@@ -1,7 +1,7 @@
 // Tests for TieredCache
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TieredCache, cacheKey, contentKey } from './TieredCache';
+import { TieredCache, cacheKey, contentKey } from './TieredCache.js';
 
 describe('TieredCache', () => {
   let cache: TieredCache<string>;

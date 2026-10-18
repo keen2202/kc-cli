@@ -1,8 +1,8 @@
 // LSP Diagnostic collection and caching
 
-import type { LSPDiagnostic } from './types';
-import { LSPClientManager, detectLanguage } from './client';
-import { TieredCache } from '../services/cache';
+import type { LSPDiagnostic } from './types.js';
+import { LSPClientManager, detectLanguage } from './client.js';
+import { TieredCache } from '../services/cache/index.js';
 
 type SeverityFilter = 'all' | 'errors' | 'warnings';
 

@@ -1,10 +1,10 @@
 // Task Get Tool - Get task status and output
 
 import { z } from 'zod';
-import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { taskStore } from '../TaskStore';
+import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { taskStore } from '../TaskStore.js';
 
 const TaskGetInputSchema = z.object({
   task_id: z.string().optional().describe('Task ID to query (omit for all tasks)'),

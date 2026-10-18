@@ -1,6 +1,6 @@
-import type { ToolDefinition, ToolUseContext } from '../tools/protocol';
-import type { ChatMessage } from '../query/protocol';
-import type { IMAdapter } from '../im/protocol';
+import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
+import type { ChatMessage } from '../query/protocol.js';
+import type { IMAdapter } from '../im/protocol.js';
 
 export interface PluginHooks {
   preToolUse?: (toolName: string, input: Record<string, unknown>, context: ToolUseContext) => Promise<Record<string, unknown> | null>;

@@ -1,12 +1,12 @@
 // Web Search Tool - Real API integration (Tavily, Brave)
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import { KCError } from '../../utils/errors';
-import type { PermissionResult } from '../../permissions/protocol';
-import { getState } from '../../bootstrap/state';
-import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import { KCError } from '../../utils/errors.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { getState } from '../../bootstrap/state.js';
+import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
 
 const WebSearchInputSchema = z.object({
   query: z.string().describe('Search query'),

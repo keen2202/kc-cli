@@ -8,9 +8,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import type { MCPConfig, MCPServerConfig } from './types';
-import { MCPServerConfigSchema } from './schema';
-import { logger } from '../services/logger';
+import type { MCPConfig, MCPServerConfig } from './types.js';
+import { MCPServerConfigSchema } from './schema.js';
+import { logger } from '../services/logger.js';
 
 export type MCPServerOrigin = 'user' | 'project';
 

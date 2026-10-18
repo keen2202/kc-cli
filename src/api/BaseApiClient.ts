@@ -1,17 +1,17 @@
 // Base API Client - Abstract interface for LLM providers
 
-import type { ChatMessage, ToolCall } from '../query/protocol';
-import type { ToolDefinition } from '../tools/protocol';
-import type { LLMStreamEvent, LLMRequestConfig, LLMResponse } from './protocol';
-import { ApiError } from './protocol';
+import type { ChatMessage, ToolCall } from '../query/protocol.js';
+import type { ToolDefinition } from '../tools/protocol.js';
+import type { LLMStreamEvent, LLMRequestConfig, LLMResponse } from './protocol.js';
+import { ApiError } from './protocol.js';
 import { z } from 'zod';
-import { zodToJsonSchema } from '../utils/zodToJsonSchema';
-import { logger } from '../services/logger';
-import { redactTruncated } from '../utils/redact';
+import { zodToJsonSchema } from '../utils/zodToJsonSchema.js';
+import { logger } from '../services/logger.js';
+import { redactTruncated } from '../utils/redact.js';
 
 // Re-export protocol types for backward compatibility
-export type { LLMStreamEvent, TokenUsage, LLMRequestConfig, LLMResponse } from './protocol';
-export { ApiError } from './protocol';
+export type { LLMStreamEvent, TokenUsage, LLMRequestConfig, LLMResponse } from './protocol.js';
+export { ApiError } from './protocol.js';
 
 /**
  * Per-request transport details that differ between providers.

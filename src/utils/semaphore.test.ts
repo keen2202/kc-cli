@@ -1,7 +1,7 @@
 // Tests for async semaphore
 
 import { describe, it, expect, vi } from 'vitest';
-import { Semaphore } from './semaphore';
+import { Semaphore } from './semaphore.js';
 
 describe('Semaphore', () => {
   it('creates with initial permits', () => {

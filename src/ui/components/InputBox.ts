@@ -3,8 +3,8 @@
 // editor. renderInputBox below is a LEGACY string renderer kept only for its
 // unit tests — the live editor is drawn by ink components, not this function.
 import chalk from 'chalk';
-import type { Theme } from '../theme';
-import { moveCursorVisualDown, moveCursorVisualUp, cursorVisualRow, locateCursor, toVisualLines } from '../visual-lines';
+import type { Theme } from '../theme.js';
+import { moveCursorVisualDown, moveCursorVisualUp, cursorVisualRow, locateCursor, toVisualLines } from '../visual-lines.js';
 
 const MIN_VISIBLE_LINES = 3;
 const MAX_VISIBLE_LINES = 15;

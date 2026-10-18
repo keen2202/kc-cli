@@ -2,12 +2,12 @@
 // QueryEngine (architecture 4e). Pure move of streamLLMResponse /
 // buildApiMessages — no behavior or event change.
 
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 import { v4 as uuidv4 } from 'uuid';
-import type { LLMRequestConfig, BaseApiClient } from '../api';
-import type { AgentEvent } from '../state/types';
-import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall } from './protocol';
-import { textDeltaEvent, thinkingDeltaEvent, turnCompleteEvent } from './QueryEngineEvents';
+import type { LLMRequestConfig, BaseApiClient } from '../api/index.js';
+import type { AgentEvent } from '../state/types.js';
+import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall } from './protocol.js';
+import { textDeltaEvent, thinkingDeltaEvent, turnCompleteEvent } from './QueryEngineEvents.js';
 
 /** Engine hooks the stream consumer needs, passed per call. */
 export interface StreamTurnDeps {

@@ -1,7 +1,7 @@
 // Permission rule matching and management
 
-import type { PermissionRule, PermissionRuleValue, PermissionBehavior } from '../permissions/protocol';
-import { getCacheManager } from '../services/cache';
+import type { PermissionRule, PermissionRuleValue, PermissionBehavior } from '../permissions/protocol.js';
+import { getCacheManager } from '../services/cache/index.js';
 
 /**
  * Parse rule string into PermissionRuleValue
@@ -78,7 +78,7 @@ function matchWildcardPattern(pattern: string, text: string): boolean {
  * Create permission rules from configuration
  */
 export function createRulesFromConfig(
-  source: import('../permissions/protocol').PermissionRuleSource,
+  source: import('../permissions/protocol.js').PermissionRuleSource,
   behavior: PermissionBehavior,
   rules: string[]
 ): PermissionRule[] {

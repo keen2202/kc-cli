@@ -1,21 +1,21 @@
 // Memory extraction service - background extraction with cursor-based throttling
 
 import { createHash } from 'crypto';
-import type { ChatMessage } from '../query/protocol';
-import type { AgentState } from '../state/types';
-import type { PostTurnHookContext } from '../hooks/postTurnHooks';
-import type { MemoryEntry, MemoryType, MemoryConfig, MemoryManifestEntry } from './types';
-import { FileMemoryService } from './FileMemoryService';
-import { getProjectMemoryPath } from './paths';
-import { buildExtractionPrompt } from './extractionPrompts';
-import { parseAndValidateWithStats } from './memory-extraction-guard';
-import { classifyApiError } from '../services/error-classifier';
-import { tokenSetSimilarity } from './relevanceSearch';
-import { estimateTokens } from '../utils/tokenEstimation';
-import { logger } from '../services/logger';
-import type { LLMRequestConfig, LLMResponse } from '../api/protocol';
-import type { BudgetEnforcer } from '../services/budget';
-import { recordLlmExtraction, recordDedupSkipped, recordCircuitBroken } from './telemetry';
+import type { ChatMessage } from '../query/protocol.js';
+import type { AgentState } from '../state/types.js';
+import type { PostTurnHookContext } from '../hooks/postTurnHooks.js';
+import type { MemoryEntry, MemoryType, MemoryConfig, MemoryManifestEntry } from './types.js';
+import { FileMemoryService } from './FileMemoryService.js';
+import { getProjectMemoryPath } from './paths.js';
+import { buildExtractionPrompt } from './extractionPrompts.js';
+import { parseAndValidateWithStats } from './memory-extraction-guard.js';
+import { classifyApiError } from '../services/error-classifier.js';
+import { tokenSetSimilarity } from './relevanceSearch.js';
+import { estimateTokens } from '../utils/tokenEstimation.js';
+import { logger } from '../services/logger.js';
+import type { LLMRequestConfig, LLMResponse } from '../api/protocol.js';
+import type { BudgetEnforcer } from '../services/budget.js';
+import { recordLlmExtraction, recordDedupSkipped, recordCircuitBroken } from './telemetry.js';
 
 interface ExtractionState {
   lastExtractionCursor: number; // Index of last processed message

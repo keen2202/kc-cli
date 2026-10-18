@@ -3,7 +3,7 @@
 // profiles (which the existing tests rely on being real).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { logger } from './logger';
+import { logger } from './logger.js';
 
 // Force all real sandbox backends to be unavailable so resolveBackend falls back to noop.
 // This makes the S2 tests deterministic regardless of the host OS (Windows/Linux/macOS).
@@ -22,7 +22,7 @@ vi.mock('./sandbox-windows', () => ({
   WindowsSandbox: class { name = 'windows-sandbox'; isAvailable() { return false; } wrapCommand(c: string) { return c; } },
 }));
 
-import { SandboxManager } from './sandbox';
+import { SandboxManager } from './sandbox.js';
 
 describe('[S2] sandbox no-isolation warning + failIfNoSandbox', () => {
   beforeEach(() => {

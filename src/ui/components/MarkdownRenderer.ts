@@ -2,13 +2,13 @@
 // ChatMessagesView on the live render path. Pure string logic — no ink here.
 import chalk from 'chalk';
 import { createRequire } from 'node:module';
-import type { Theme } from '../theme';
+import type { Theme } from '../theme.js';
 
 // ESM-compatible require for lazy loading highlight.js (CommonJS module)
 const require = createRequire(import.meta.url);
 
 /** Map highlight.js token types to theme syntax colors. */
-const TOKEN_COLOR_MAP: Record<string, keyof import('../theme').ThemeSyntax> = {
+const TOKEN_COLOR_MAP: Record<string, keyof import('../theme.js').ThemeSyntax> = {
   'keyword': 'keyword',
   'built_in': 'keyword',
   'type': 'keyword',

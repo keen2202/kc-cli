@@ -1,9 +1,9 @@
 // Memory relevance search - finds most relevant memories for a query
 
-import type { MemoryManifestEntry, MemoryEntry } from './types';
-import { getAgeText } from '../utils/format';
-import { getCacheManager } from '../services/cache';
-import { tokenize } from '../utils/tokenize';
+import type { MemoryManifestEntry, MemoryEntry } from './types.js';
+import { getAgeText } from '../utils/format.js';
+import { getCacheManager } from '../services/cache/index.js';
+import { tokenize } from '../utils/tokenize.js';
 
 // Feedback tracking: maps memory fileName to reference count, bounded by LRU cache
 const feedbackMap = getCacheManager().getOrCreate<{ loaded: number; referenced: number }>(
@@ -360,4 +360,4 @@ export function tokenSetSimilarity(a: string, b: string): number {
 /**
  * Get human-readable age text
  */
-export { getAgeText } from '../utils/format';
+export { getAgeText } from '../utils/format.js';

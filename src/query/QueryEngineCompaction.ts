@@ -1,14 +1,14 @@
 // QueryEngine compaction phase logic
 
-import { logger } from '../services/logger';
-import type { ChatMessage, TurnTag } from '../query/protocol';
-import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate } from '../services/compaction/functional';
-import { estimateMessageTokensArray } from '../utils/tokenEstimation';
-import type { BaseApiClient } from '../api';
-import { classifyApiError, getRetryDelay } from '../services/error-classifier';
-import { StateValidator } from '../services/stateValidator';
-import { withTimeout } from '../utils/async-helpers';
-import { getErrorMessage } from '../utils/errors';
+import { logger } from '../services/logger.js';
+import type { ChatMessage, TurnTag } from '../query/protocol.js';
+import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate } from '../services/compaction/functional.js';
+import { estimateMessageTokensArray } from '../utils/tokenEstimation.js';
+import type { BaseApiClient } from '../api/index.js';
+import { classifyApiError, getRetryDelay } from '../services/error-classifier.js';
+import { StateValidator } from '../services/stateValidator.js';
+import { withTimeout } from '../utils/async-helpers.js';
+import { getErrorMessage } from '../utils/errors.js';
 
 /**
  * Configuration for compaction phase.

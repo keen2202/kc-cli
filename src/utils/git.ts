@@ -1,8 +1,8 @@
 // Shared Git utility - extracted from GitTool for reuse across modules
 
 import { spawn } from 'child_process';
-import { DEFAULT_MAX_BUFFER } from '../constants';
-import { createLogger } from '../services/logger';
+import { DEFAULT_MAX_BUFFER } from '../constants.js';
+import { createLogger } from '../services/logger.js';
 
 // Shell metacharacters and control chars that could enable command injection
 const SHELL_METACHAR_REGEX = /[;&|`$(){}!#~<>\n\r]/;

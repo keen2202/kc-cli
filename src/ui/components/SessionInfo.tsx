@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
-import { formatDuration, formatCount } from '../format-duration';
+import { formatDuration, formatCount } from '../format-duration.js';
 
 interface SessionInfoProps {
   sessionId?: string;

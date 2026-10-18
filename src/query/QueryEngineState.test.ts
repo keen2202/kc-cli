@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ConversationState } from './QueryEngineState';
-import type { ChatMessage } from './protocol';
+import { ConversationState } from './QueryEngineState.js';
+import type { ChatMessage } from './protocol.js';
 
 function makeMsg(id: string, role: 'user' | 'assistant' | 'system', content: string): ChatMessage {
   return { id, role, content, timestamp: Date.now() } as ChatMessage;

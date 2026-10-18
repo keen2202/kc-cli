@@ -1,9 +1,9 @@
-import type { ThemeTokens } from '../theme';
+import type { ThemeTokens } from '../theme.js';
 
 // LIVE runtime helper (T7 triage): renderThinkingChain is used by
 // ChatMessagesView. Data contracts (ThinkingChain et al.) live in
 // view-protocol — import them from there, never from this file.
-import type { ThinkingChain } from '../view-protocol';
+import type { ThinkingChain } from '../view-protocol.js';
 
 /** Rendering options for the thinking chain. */
 export interface ThinkingChainOptions {

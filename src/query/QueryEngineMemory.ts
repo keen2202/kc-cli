@@ -1,9 +1,9 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // QueryEngine memory integration module
 
-import { MemoryIntegration, createMemoryIntegration } from '../memory/integration';
-import type { MemoryIntegrationConfig } from '../memory/integration';
-import type { ToolDefinition } from '../tools/protocol';
+import { MemoryIntegration, createMemoryIntegration } from '../memory/integration.js';
+import type { MemoryIntegrationConfig } from '../memory/integration.js';
+import type { ToolDefinition } from '../tools/protocol.js';
 
 /**
  * Manages memory integration for QueryEngine.

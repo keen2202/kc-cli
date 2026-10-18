@@ -2,9 +2,9 @@
 // tests. The live status bar is the ink component in StatusBarView.tsx — do
 // not wire this back into the render path.
 import chalk from 'chalk';
-import type { Theme } from '../theme';
-import { formatCount, formatDurationSec } from '../format-duration';
-import type { StatusData } from '../statusline';
+import type { Theme } from '../theme.js';
+import { formatCount, formatDurationSec } from '../format-duration.js';
+import type { StatusData } from '../statusline.js';
 
 // T29 (M4): the shape mirrors statusline's StatusData; the extra fields are
 // legacy-only. Shared formatters come from ui/format-duration.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isConversationalMessage, estimateTaskComplexity } from './task-prompts';
+import { isConversationalMessage, estimateTaskComplexity } from './task-prompts.js';
 
 describe('isConversationalMessage', () => {
   it('detects Chinese greetings as conversational', () => {

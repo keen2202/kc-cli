@@ -25,10 +25,10 @@ import {
   PROVIDER_CAPABILITIES,
   MODEL_OVERRIDES,
   getCapabilities,
-} from './capabilities';
-import { AnthropicClient } from './AnthropicClient';
-import { OpenAICompatibleClient } from './OpenAICompatibleClient';
-import { OllamaClient } from './OllamaClient';
+} from './capabilities.js';
+import { AnthropicClient } from './AnthropicClient.js';
+import { OpenAICompatibleClient } from './OpenAICompatibleClient.js';
+import { OllamaClient } from './OllamaClient.js';
 
 // ── Frozen fixtures: entries involved in the pre-T16 drift ────────────────
 

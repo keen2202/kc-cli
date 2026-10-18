@@ -1,7 +1,7 @@
 // Tests for CacheManager
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CacheManager, getCacheManager } from './CacheManager';
+import { CacheManager, getCacheManager } from './CacheManager.js';
 
 describe('CacheManager', () => {
   let manager: CacheManager;

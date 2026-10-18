@@ -7,14 +7,14 @@
 // flow for the non-UI path: a best-effort snapshot after each completed
 // turn, plus list/load/new operations backing the /session command.
 
-import { FileMemoryService } from '../memory/FileMemoryService';
-import { SessionManager } from './sessionManager';
-import { logger } from './logger';
-import type { SessionSnapshot } from '../memory/types';
-import type { AgentState, AgentEvent } from '../state/types';
-import type { StreamEvent, ChatMessage } from '../query/protocol';
-import { getState, updateState } from '../bootstrap/state';
-import { getErrorMessage } from '../utils/errors';
+import { FileMemoryService } from '../memory/FileMemoryService.js';
+import { SessionManager } from './sessionManager.js';
+import { logger } from './logger.js';
+import type { SessionSnapshot } from '../memory/types.js';
+import type { AgentState, AgentEvent } from '../state/types.js';
+import type { StreamEvent, ChatMessage } from '../query/protocol.js';
+import { getState, updateState } from '../bootstrap/state.js';
+import { getErrorMessage } from '../utils/errors.js';
 
 /**
  * Minimal engine surface the REPL session service needs. QueryEngine

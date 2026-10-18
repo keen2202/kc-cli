@@ -1,19 +1,19 @@
 // Bash Tool - Shell command execution with security checks
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolUseContext, ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { hasPermissionsToUseTool } from '../../permissions/engine';
-import { isReadOnlyBashCommand } from '../../permissions/readonlyCommands';
-import { isExecError, getErrorMessage, isAbortError } from '../../utils/errors';
-import { buildSafeEnv } from '../../utils/env-sanitize';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolUseContext, ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { hasPermissionsToUseTool } from '../../permissions/engine.js';
+import { isReadOnlyBashCommand } from '../../permissions/readonlyCommands.js';
+import { isExecError, getErrorMessage, isAbortError } from '../../utils/errors.js';
+import { buildSafeEnv } from '../../utils/env-sanitize.js';
 import {
   applySandboxPreWrap,
   checkDangerousCommand,
   guardsWindowsFind,
   handleNonZeroExit,
-} from '../shared/command-execution';
+} from '../shared/command-execution.js';
 
 const BashInputSchema = z.object({
   command: z.string().describe('The bash command to execute'),

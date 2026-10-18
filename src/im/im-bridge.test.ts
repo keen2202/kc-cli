@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { IMBridge } from './im-bridge';
-import type { IMAdapter, IMBridgeConfig, IMMessage, EngineFactory } from './protocol';
-import type { QueryEngine } from '../query/QueryEngine';
+import { IMBridge } from './im-bridge.js';
+import type { IMAdapter, IMBridgeConfig, IMMessage, EngineFactory } from './protocol.js';
+import type { QueryEngine } from '../query/QueryEngine.js';
 
 // Mock QueryEngine
 const createMockEngine = () => ({

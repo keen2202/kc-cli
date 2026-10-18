@@ -12,13 +12,13 @@ import {
   checkDangerousCommand,
   guardsWindowsFind,
   handleNonZeroExit,
-} from './command-execution';
+} from './command-execution.js';
 import {
   SANDBOX_WRAPPED_MARKER,
   SANDBOX_SIGNATURE_KEY,
   createSandboxSignature,
-} from '../../executors/toolExecutor';
-import type { SandboxManagerLike } from '../protocol';
+} from '../../executors/toolExecutor.js';
+import type { SandboxManagerLike } from '../protocol.js';
 
 /** Recording SandboxManagerLike fixture (injection seam for pure testing). */
 function makeSandbox(overrides: Partial<SandboxManagerLike> = {}) {

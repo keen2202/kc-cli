@@ -6,7 +6,7 @@ import {
   initializeState,
   resetState,
   updateState,
-} from './state';
+} from './state.js';
 
 describe('createScopedState', () => {
   beforeEach(() => {

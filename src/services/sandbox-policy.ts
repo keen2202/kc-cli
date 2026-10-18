@@ -3,7 +3,7 @@
 // Allows fine-grained control over which tools run in the sandbox,
 // with support for tool-level and pattern-based rules.
 
-import { getCacheManager } from './cache';
+import { getCacheManager } from './cache/index.js';
 
 /**
  * Sandbox enforcement level for a specific tool.

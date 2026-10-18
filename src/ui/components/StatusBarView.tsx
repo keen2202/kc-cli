@@ -1,10 +1,10 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { useNowTick } from '../hooks/useNowTick';
-import { abbreviateModel, truncate, getBreakpoint } from '../layout';
-import { formatDurationSec } from '../format-duration';
+import { useTheme } from '../hooks/useTheme.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { useNowTick } from '../hooks/useNowTick.js';
+import { abbreviateModel, truncate, getBreakpoint } from '../layout.js';
+import { formatDurationSec } from '../format-duration.js';
 
 interface StatusBarProps {
   mode: 'idle' | 'streaming' | 'executing' | 'error' | 'overlay' | 'steer';

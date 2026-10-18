@@ -1,17 +1,17 @@
 // Memory integration for QueryEngine
 // Connects memory service to the query lifecycle
 
-import type { ChatMessage } from '../query/protocol';
-import type { MemoryConfig, MemoryEntry } from '../memory/types';
-import { DEFAULT_MEMORY_CONFIG } from '../memory/types';
-import { findRelevantMemories, invalidateScoreCache } from '../memory/relevanceSearch';
-import type { MemoryManifestEntry } from '../memory/types';
+import type { ChatMessage } from '../query/protocol.js';
+import type { MemoryConfig, MemoryEntry } from '../memory/types.js';
+import { DEFAULT_MEMORY_CONFIG } from '../memory/types.js';
+import { findRelevantMemories, invalidateScoreCache } from '../memory/relevanceSearch.js';
+import type { MemoryManifestEntry } from '../memory/types.js';
 import {
   extractMemoriesHybrid,
   type LlmExtractionClient,
-} from './memoryExtraction';
-import type { BudgetEnforcer } from '../services/budget';
-import { logger } from '../services/logger';
+} from './memoryExtraction.js';
+import type { BudgetEnforcer } from '../services/budget.js';
+import { logger } from '../services/logger.js';
 
 export interface MemoryIntegrationConfig {
   config?: Partial<MemoryConfig>;

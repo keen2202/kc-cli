@@ -1,6 +1,6 @@
 // YAML frontmatter parser for memory files
 
-import type { MemoryHeader, MemoryType } from './types';
+import type { MemoryHeader, MemoryType } from './types.js';
 
 const FRONTMATTER_REGEX = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/;
 const YAML_LINE_REGEX = /^(\w+):\s*(.*)$/;

@@ -1,3 +1,3 @@
-export { PluginManager } from './plugin-manager';
-export { discoverPlugins, loadPlugin } from './plugin-loader';
-export type { Plugin, PluginHooks, PluginManifest, PluginStatus } from './types';
+export { PluginManager } from './plugin-manager.js';
+export { discoverPlugins, loadPlugin } from './plugin-loader.js';
+export type { Plugin, PluginHooks, PluginManifest, PluginStatus } from './types.js';

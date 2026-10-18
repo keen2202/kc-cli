@@ -3,9 +3,9 @@
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
-import type { LSPDiagnostic, LSPHover, LSPLocation, LanguageId } from './types';
-import { getCacheManager } from '../services/cache';
-import { logger } from '../services/logger';
+import type { LSPDiagnostic, LSPHover, LSPLocation, LanguageId } from './types.js';
+import { getCacheManager } from '../services/cache/index.js';
+import { logger } from '../services/logger.js';
 
 interface LSPMessage {
   jsonrpc: '2.0';

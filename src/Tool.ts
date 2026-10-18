@@ -6,10 +6,10 @@ import type {
   ToolUseContext,
   ToolResult,
   ToolCallProgress,
-} from './tools/protocol';
-import type { PermissionResult } from './permissions/protocol';
-import { withToolErrorHandling } from './utils/errorHandling';
-import { getErrorMessage } from './utils/errors';
+} from './tools/protocol.js';
+import type { PermissionResult } from './permissions/protocol.js';
+import { withToolErrorHandling } from './utils/errorHandling.js';
+import { getErrorMessage } from './utils/errors.js';
 
 /**
  * Build a tool with sensible defaults.

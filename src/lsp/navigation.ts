@@ -1,8 +1,8 @@
 // LSP navigation provider - references, rename, workspace symbols
 
-import type { LSPPosition, LSPLocation } from './types';
-import type { DocumentManager } from './document-manager';
-import type { LSPClientManager } from './client';
+import type { LSPPosition, LSPLocation } from './types.js';
+import type { DocumentManager } from './document-manager.js';
+import type { LSPClientManager } from './client.js';
 
 export interface WorkspaceEdit {
   changes?: Record<string, TextEdit[]>;

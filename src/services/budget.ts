@@ -1,7 +1,7 @@
-import { KCError } from '../utils/errors';
-import type { ToolResult } from '../tools/protocol';
-import { estimateToolResultTokens } from '../utils/tokenEstimation';
-import { logger } from './logger';
+import { KCError } from '../utils/errors.js';
+import type { ToolResult } from '../tools/protocol.js';
+import { estimateToolResultTokens } from '../utils/tokenEstimation.js';
+import { logger } from './logger.js';
 
 /**
  * Budget configuration for token and cost enforcement.

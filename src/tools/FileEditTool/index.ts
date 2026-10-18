@@ -1,12 +1,12 @@
 // File Edit Tool - Patch/edit files with search-replace or line operations
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
-import { assertPathWithinWorkspace } from '../../utils/path';
-import { isExecError, getErrorMessage, getErrorStack } from '../../utils/errors';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { isExecError, getErrorMessage, getErrorStack } from '../../utils/errors.js';
 
 const FileEditInputSchema = z.object({
   file_path: z.string().describe('Path to file to edit'),
@@ -36,7 +36,7 @@ interface FileStamp {
  */
 async function applyEdits(
   input: FileEditInput,
-  context: import('../protocol').ToolUseContext,
+  context: import('../protocol.js').ToolUseContext,
   filePath: string,
 ): Promise<ToolResultType<string>> {
   // Check file exists via ExecutionEnv abstraction

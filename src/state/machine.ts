@@ -1,8 +1,8 @@
 // Agent state machine - validates and manages state transitions
 
-import type { AgentStateName } from './types';
-import { isValidTransition, VALID_TRANSITIONS } from './types';
-import type { ObservableStateStore } from './store';
+import type { AgentStateName } from './types.js';
+import { isValidTransition, VALID_TRANSITIONS } from './types.js';
+import type { ObservableStateStore } from './store.js';
 
 /**
  * Error thrown when an invalid state transition is attempted

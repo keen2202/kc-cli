@@ -3,8 +3,8 @@
 // and loaded on first Agent invocation via dynamic import.
 
 import { z } from 'zod';
-import { buildTool } from '../../Tool';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool } from '../../Tool.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 
 // Static metadata only. The runtime list remains available in impl.ts for
 // validation error messages; this entry must not import the orchestrator at

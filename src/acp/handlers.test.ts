@@ -1,7 +1,7 @@
 // Tests for ACP request handlers
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handleAgentRun, handleInitialize, type ACPHandlerState } from './handlers';
+import { handleAgentRun, handleInitialize, type ACPHandlerState } from './handlers.js';
 
 // Mock bootstrap modules used by handleAgentRun
 vi.mock('../bootstrap/state', () => ({

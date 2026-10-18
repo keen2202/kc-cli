@@ -9,8 +9,8 @@ import {
   evaluateRules,
   validateRule,
   ruleToSimpleString,
-} from './ruleParser';
-import type { EnhancedPermissionRule, RuleEvaluationContext, ConditionExpression } from './ruleParser';
+} from './ruleParser.js';
+import type { EnhancedPermissionRule, RuleEvaluationContext, ConditionExpression } from './ruleParser.js';
 
 describe('parseEnhancedRule', () => {
   it('parses simple string rule', () => {

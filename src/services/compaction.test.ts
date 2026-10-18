@@ -4,9 +4,9 @@ import {
   shouldCompact,
   MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES,
   COMPACTABLE_TOOLS,
-} from './compaction/functional';
-import type { ChatMessage } from '../query/protocol';
-import type { CompactConfig } from './compaction/functional';
+} from './compaction/functional.js';
+import type { ChatMessage } from '../query/protocol.js';
+import type { CompactConfig } from './compaction/functional.js';
 
 function makeMessages(count: number, contentLength: number = 100): ChatMessage[] {
   return Array.from({ length: count }, (_, i) => ({

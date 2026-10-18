@@ -1,12 +1,12 @@
 // Git Tool - Execute Git operations
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { DANGEROUS_GIT_PATTERNS, isReadOnlyGitCommand } from '../../permissions/readonlyCommands';
-import { isExecError, getErrorMessage } from '../../utils/errors';
-import { spawnGit, parseGitArgs } from '../../utils/git';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { DANGEROUS_GIT_PATTERNS, isReadOnlyGitCommand } from '../../permissions/readonlyCommands.js';
+import { isExecError, getErrorMessage } from '../../utils/errors.js';
+import { spawnGit, parseGitArgs } from '../../utils/git.js';
 
 const GitInputSchema = z.object({
   command: z.string().describe('Git command to execute (without "git" prefix)'),

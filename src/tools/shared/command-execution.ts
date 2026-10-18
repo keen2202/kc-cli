@@ -18,15 +18,15 @@
 // `context.sandbox` at their call sites, so observable behavior is unchanged
 // from the pre-extraction inline implementations.
 
-import { isDangerousBashCommand } from '../../permissions/readonlyCommands';
-import { normalizeCommand } from '../../permissions/commandNormalizer';
-import { isAlreadySandboxWrapped } from '../../executors/toolExecutor';
-import type { SandboxManagerLike } from '../protocol';
+import { isDangerousBashCommand } from '../../permissions/readonlyCommands.js';
+import { normalizeCommand } from '../../permissions/commandNormalizer.js';
+import { isAlreadySandboxWrapped } from '../../executors/toolExecutor.js';
+import type { SandboxManagerLike } from '../protocol.js';
 import {
   detectUnixFindOnWindows,
   getWindowsCommandHint,
   isCommandNotFoundOutput,
-} from '../BashTool/windows-compat';
+} from '../BashTool/windows-compat.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Windows `find` compatibility guard

@@ -1,8 +1,8 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { abbreviateModel, truncate } from '../layout';
+import { useTheme } from '../hooks/useTheme.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { abbreviateModel, truncate } from '../layout.js';
 
 interface HeaderBarProps {
   provider: string;

@@ -1,14 +1,14 @@
 // Sandbox isolation layer for command execution
 
-import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles';
-import { DockerSandbox } from './sandbox-docker';
-import { WindowsSandbox } from './sandbox-windows';
-import type { SandboxPolicy } from './sandbox-policy';
-import { DEFAULT_SANDBOX_POLICY, getToolPolicy, shouldSandbox, mergeSandboxPolicy } from './sandbox-policy';
-import { SandboxProbe, type ProbeResult } from './sandbox-probe';
-import { SandboxMonitor, type SandboxMetrics, type ResourceLimits } from './sandbox-monitor';
-import { ImageManager } from './sandbox-images';
-import { logger } from './logger';
+import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles.js';
+import { DockerSandbox } from './sandbox-docker.js';
+import { WindowsSandbox } from './sandbox-windows.js';
+import type { SandboxPolicy } from './sandbox-policy.js';
+import { DEFAULT_SANDBOX_POLICY, getToolPolicy, shouldSandbox, mergeSandboxPolicy } from './sandbox-policy.js';
+import { SandboxProbe, type ProbeResult } from './sandbox-probe.js';
+import { SandboxMonitor, type SandboxMetrics, type ResourceLimits } from './sandbox-monitor.js';
+import { ImageManager } from './sandbox-images.js';
+import { logger } from './logger.js';
 
 export type SandboxBackendName =
   | 'auto'

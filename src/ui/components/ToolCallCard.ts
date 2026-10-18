@@ -1,10 +1,10 @@
 import chalk from 'chalk';
-import type { Theme } from '../theme';
+import type { Theme } from '../theme.js';
 
 // LIVE runtime helpers (T7 triage): renderToolCallCard/renderToolCallCompact
 // are used by ChatMessagesView. The ToolCallData contract lives in
 // view-protocol — import it from there, never from this file.
-import type { ToolCallData } from '../view-protocol';
+import type { ToolCallData } from '../view-protocol.js';
 
 /** Rendering options for the chat tool card. */
 export interface ToolCallCardOptions {

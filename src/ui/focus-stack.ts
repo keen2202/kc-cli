@@ -10,7 +10,7 @@
  * Spec: docs/specs/ui-structural-hardening-spec.md §3.1.1 (T1).
  */
 
-import type { KeypressEvent } from './keypress';
+import type { KeypressEvent } from './keypress.js';
 
 export type FocusLayerId =
   | 'editor'

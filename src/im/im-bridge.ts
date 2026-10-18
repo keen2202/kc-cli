@@ -1,4 +1,4 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 import type {
   IMAdapter,
   IMMessage,
@@ -9,8 +9,8 @@ import type {
   IMNotificationTarget,
   EngineFactory,
   IMPlatform,
-} from './protocol';
-import type { AgentEvent } from '../state/types';
+} from './protocol.js';
+import type { AgentEvent } from '../state/types.js';
 
 interface IMSessionState {
   session: IMSession;

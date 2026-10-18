@@ -2,8 +2,8 @@
 // modules (streaming, execution, turn control). Extracted from QueryEngine
 // (architecture 4e) — pure object-literal factories, no behavior change.
 
-import type { AgentEvent } from '../state/types';
-import type { AssistantMessage, ToolCall, ToolResult } from './protocol';
+import type { AgentEvent } from '../state/types.js';
+import type { AssistantMessage, ToolCall, ToolResult } from './protocol.js';
 
 export function textDeltaEvent(text: string): AgentEvent {
   return { type: 'agent:text_delta', text, timestamp: Date.now() };

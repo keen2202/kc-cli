@@ -1,12 +1,12 @@
 // MCP module public API
 
-export { MCPClientManager } from './client-manager';
-export { convertMCPTool } from './tool-bridge';
-export { loadMCPConfig } from './config-loader';
-export type { LoadedMCPConfig, MCPServerOrigin } from './config-loader';
-export { MCPServerConfigSchema, MCPConfigSchema } from './schema';
-export { evaluateTrust, trustServer, isTrusted } from './trust-store';
-export type { TrustDecision, TrustRecord } from './trust-store';
+export { MCPClientManager } from './client-manager.js';
+export { convertMCPTool } from './tool-bridge.js';
+export { loadMCPConfig } from './config-loader.js';
+export type { LoadedMCPConfig, MCPServerOrigin } from './config-loader.js';
+export { MCPServerConfigSchema, MCPConfigSchema } from './schema.js';
+export { evaluateTrust, trustServer, isTrusted } from './trust-store.js';
+export type { TrustDecision, TrustRecord } from './trust-store.js';
 export type {
   MCPServerConfig,
   MCPConfig,
@@ -15,4 +15,4 @@ export type {
   MCPInitializeResult,
   MCPConnectionStatus,
   TransportType,
-} from './types';
+} from './types.js';

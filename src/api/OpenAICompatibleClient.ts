@@ -1,15 +1,15 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // OpenAI Compatible API Client
 // Supports: OpenAI (GPT), Qwen (DashScope), GLM (Zhipu AI), and other OpenAI-compatible APIs
 // Cache optimization: byte-stable serialization for DeepSeek auto-prefix caching
 
-import { BaseApiClient, ApiError } from './BaseApiClient';
-import type { LLMStreamEvent, LLMRequestConfig, LLMResponse, TokenUsage } from './BaseApiClient';
-import type { ChatMessage, ToolCall } from '../query/protocol';
-import type { ToolDefinition } from '../tools/protocol';
-import { canonicalStringify } from '../services/cachePrefix';
-import { ThinkingTagParser } from './ThinkingTagParser';
-import { getCapabilities } from './capabilities';
+import { BaseApiClient, ApiError } from './BaseApiClient.js';
+import type { LLMStreamEvent, LLMRequestConfig, LLMResponse, TokenUsage } from './BaseApiClient.js';
+import type { ChatMessage, ToolCall } from '../query/protocol.js';
+import type { ToolDefinition } from '../tools/protocol.js';
+import { canonicalStringify } from '../services/cachePrefix.js';
+import { ThinkingTagParser } from './ThinkingTagParser.js';
+import { getCapabilities } from './capabilities.js';
 
 export interface OpenAICompatibleConfig {
   apiKey: string;

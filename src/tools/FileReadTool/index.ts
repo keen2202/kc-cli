@@ -1,14 +1,14 @@
 // File Read Tool
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
 import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
-import { assertPathWithinWorkspace } from '../../utils/path';
-import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
 
 const FileReadInputSchema = z.object({
   path: z.string().describe('File path to read'),

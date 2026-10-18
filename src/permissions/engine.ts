@@ -6,16 +6,16 @@ import type {
   PermissionContext,
   PermissionRule,
   PermissionBehavior,
-} from '../permissions/protocol';
-import type { PluginPermissionRule } from '../plugins/types';
-import { getState } from '../bootstrap/state';
-import { containsProtectedPath, isSystemWriteDirectory } from './protectedPaths';
-import { parseRuleString } from './rules';
-import { splitSubCommands } from './commandNormalizer';
-import { classifier } from './classifier';
-import { getCacheManager } from '../services/cache';
-import { logger } from '../services/logger';
-import { isInternalUrl } from '../utils/ssrf';
+} from '../permissions/protocol.js';
+import type { PluginPermissionRule } from '../plugins/types.js';
+import { getState } from '../bootstrap/state.js';
+import { containsProtectedPath, isSystemWriteDirectory } from './protectedPaths.js';
+import { parseRuleString } from './rules.js';
+import { splitSubCommands } from './commandNormalizer.js';
+import { classifier } from './classifier.js';
+import { getCacheManager } from '../services/cache/index.js';
+import { logger } from '../services/logger.js';
+import { isInternalUrl } from '../utils/ssrf.js';
 
 export interface PermissionEngineConfig {
   alwaysDenyRules?: string[];

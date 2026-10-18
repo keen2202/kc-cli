@@ -4,8 +4,8 @@ import { execSync } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
-import type { SandboxBackend, SandboxOptions } from './sandbox';
-import { createLogger } from './logger';
+import type { SandboxBackend, SandboxOptions } from './sandbox.js';
+import { createLogger } from './logger.js';
 
 const logger = createLogger('sandbox:profiles');
 

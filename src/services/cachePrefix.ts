@@ -3,10 +3,10 @@
 //   Immutable Prefix (frozen) → Append-Only Log (messages) → Ephemeral Zone (per-turn)
 
 import { createHash } from 'node:crypto';
-import type { ToolDefinition } from '../tools/protocol';
+import type { ToolDefinition } from '../tools/protocol.js';
 // T17: strategy values are read from the capability registry (single source).
 // No cycle: api/capabilities → services/cache only; nothing imports back here.
-import { getCapabilities } from '../api/capabilities';
+import { getCapabilities } from '../api/capabilities.js';
 
 /**
  * Provider-specific cache strategy.

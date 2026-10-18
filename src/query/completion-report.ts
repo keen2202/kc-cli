@@ -16,7 +16,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { TokenUsage } from '../state/events';
+import type { TokenUsage } from '../state/events.js';
 
 /** Outcome of a single pre-exit verification gate (type-check or tests). */
 export interface VerificationGateReport {

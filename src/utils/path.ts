@@ -2,7 +2,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import { KCError } from './errors';
+import { KCError } from './errors.js';
 
 /**
  * The filesystem scope tools may operate in: the workspace itself plus its

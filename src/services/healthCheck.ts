@@ -1,8 +1,8 @@
 // Health Check Service - monitors API, LSP, and MCP service health
 
-import { CircuitBreakerRegistry } from './circuitBreaker';
-import { withTimeout } from '../utils/async-helpers';
-import { logger } from './logger';
+import { CircuitBreakerRegistry } from './circuitBreaker.js';
+import { withTimeout } from '../utils/async-helpers.js';
+import { logger } from './logger.js';
 
 export type ServiceStatus = 'healthy' | 'degraded' | 'unhealthy';
 

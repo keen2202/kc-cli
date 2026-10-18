@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { DockerSandbox } from './sandbox-docker';
-import type { SandboxOptions } from './sandbox';
+import { DockerSandbox } from './sandbox-docker.js';
+import type { SandboxOptions } from './sandbox.js';
 
 const baseOptions: SandboxOptions = {
   enabled: true,

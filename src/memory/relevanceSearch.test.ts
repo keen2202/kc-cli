@@ -6,8 +6,8 @@ import {
   resetRelevanceState,
   getFeedbackStats,
   getFeedbackMapSize,
-} from './relevanceSearch';
-import type { MemoryManifestEntry } from './types';
+} from './relevanceSearch.js';
+import type { MemoryManifestEntry } from './types.js';
 
 describe('relevanceSearch feedbackMap bounds', () => {
   beforeEach(() => {

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { z } from 'zod';
-import { Bootstrap, buildSystemPrompt, type BootstrapOptions } from './Bootstrap';
-import { resetState, initializeState } from './state';
-import { resetProfile } from './profiler';
-import { toolRegistry } from '../tools';
-import type { ToolDefinition } from '../tools/protocol';
+import { Bootstrap, buildSystemPrompt, type BootstrapOptions } from './Bootstrap.js';
+import { resetState, initializeState } from './state.js';
+import { resetProfile } from './profiler.js';
+import { toolRegistry } from '../tools.js';
+import type { ToolDefinition } from '../tools/protocol.js';
 
 // ── Minimal mock fixtures ──
 

@@ -1,13 +1,13 @@
 ﻿// Auto-compaction service (functional API) - manages conversation context window
 // Lives alongside the tiered engine classes; QueryEngineCompaction drives this API.
 
-import type { ChatMessage } from '../../query/protocol';
+import type { ChatMessage } from '../../query/protocol.js';
 import {
   estimateMessageTokensArray,
   estimateMessageTokens,
   calculateTokensSaved,
-} from '../../utils/tokenEstimation';
-import { buildSummaryPrompt, buildFallbackSummary } from './prompts';
+} from '../../utils/tokenEstimation.js';
+import { buildSummaryPrompt, buildFallbackSummary } from './prompts.js';
 
 // Compaction constants (from OpenHarness pattern)
 const AUTOCOMPACT_BUFFER_TOKENS = 13_000;
@@ -156,7 +156,7 @@ export function microcompact(
  */
 export async function fullCompact(
   messages: ChatMessage[],
-  apiClient: import('../../api/BaseApiClient').BaseApiClient,
+  apiClient: import('../../api/BaseApiClient.js').BaseApiClient,
   config: CompactConfig,
   systemPrompt: string = '',
   modifiedFiles?: string[]

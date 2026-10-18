@@ -14,13 +14,13 @@ import type {
   ShellOptions,
   AtomicWriteOptions,
   AtomicWriteResult,
-} from './execution-env';
-import { DEFAULT_MAX_BUFFER } from '../constants';
-import { logger } from './logger';
-import { getErrorMessage, isAbortError } from '../utils/errors';
-import { buildSafeEnv } from '../utils/env-sanitize';
-import { withFileLock } from './file-lock';
-import { createTracedExecutionEnv } from './execution-env';
+} from './execution-env.js';
+import { DEFAULT_MAX_BUFFER } from '../constants.js';
+import { logger } from './logger.js';
+import { getErrorMessage, isAbortError } from '../utils/errors.js';
+import { buildSafeEnv } from '../utils/env-sanitize.js';
+import { withFileLock } from './file-lock.js';
+import { createTracedExecutionEnv } from './execution-env.js';
 
 const execAsync = promisify(exec);
 

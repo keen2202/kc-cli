@@ -10,7 +10,7 @@
 // (resolved) path, so concurrent edits to the same file serialise while edits
 // to different files still run in parallel.
 
-import { Semaphore } from '../utils/semaphore';
+import { Semaphore } from '../utils/semaphore.js';
 
 interface LockEntry {
   semaphore: Semaphore;

@@ -11,11 +11,11 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { ToolUseContext } from '../protocol';
-import { getState } from '../../bootstrap/state';
-import { getCacheManager } from '../../services/cache';
+import { toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { ToolUseContext } from '../protocol.js';
+import { getState } from '../../bootstrap/state.js';
+import { getCacheManager } from '../../services/cache/index.js';
 import type { SqlInput } from './index.js';
 import { isReadOnlyQuery, rejectDangerousSql, resolveAllowed } from './index.js';
 

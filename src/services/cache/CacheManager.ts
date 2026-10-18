@@ -1,8 +1,8 @@
 // CacheManager - Global cache coordinator
 // Manages all TieredCache instances, provides unified metrics and adaptive tuning
 
-import { TieredCache, type CacheStats, type TieredCacheOptions } from './TieredCache';
-import { globalKVCacheMetrics } from '../../metrics/kvCacheMetrics';
+import { TieredCache, type CacheStats, type TieredCacheOptions } from './TieredCache.js';
+import { globalKVCacheMetrics } from '../../metrics/kvCacheMetrics.js';
 
 export type CacheCategory =
   | 'token'       // Token estimation cache

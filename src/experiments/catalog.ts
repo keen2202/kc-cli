@@ -3,7 +3,7 @@
 
 import { createHash } from 'crypto';
 import { z } from 'zod';
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 
 export const CATALOG_FORMAT = 'kc.experiments.v1';
 

@@ -1,5 +1,5 @@
-import type { AssistantMessage, PlanningFinding, PlanningPhaseConfig } from './protocol';
-import { buildSourcePathRegex } from '../constants';
+import type { AssistantMessage, PlanningFinding, PlanningPhaseConfig } from './protocol.js';
+import { buildSourcePathRegex } from '../constants.js';
 
 const PLANNING_SYSTEM_PROMPT = `## PLANNING PHASE
 
@@ -23,7 +23,19 @@ const PLANNING_COMPLETE_PATTERNS = [
   /\bproceed(?:ing)? (?:to|with) (?:implementation|editing|the fix)\b/i,
 ];
 
-const BLOCKED_TOOLS = new Set(['write', 'edit', 'git_commit']);
+// JTR-SPEC JR-01 / planning-phase guard: match the tool names the runtime
+// actually registers (`FileWrite`/`FileEdit`/`Git`), not only the historical
+// lowercase aliases. With only `write`/`edit` here, `evaluateComplete()` never
+// saw an attempted edit and `isToolAllowed()` never blocked the real tools.
+const BLOCKED_TOOLS = new Set([
+  'write',
+  'edit',
+  'git_commit',
+  'FileWrite',
+  'FileEdit',
+  'NotebookEdit',
+  'Git',
+]);
 
 export class PlanningPhaseHandler {
   private config: PlanningPhaseConfig;
@@ -126,4 +138,23 @@ export class PlanningPhaseHandler {
     this.turnCount = 0;
     this.findings = [];
   }
+}
+
+/**
+ * Defense-in-depth gate for the tool executor.
+ *
+ * JTR-SPEC JR-01: write tools are locked ONLY while the engine is actually in
+ * the planning phase. Previously the block check ignored the state machine, so
+ * enabling planning (the default) locked `FileWrite`/`FileEdit` for the whole
+ * session once the real tool names were covered — the main phase could never
+ * apply a patch.
+ */
+export function planningToolBlockMessage(
+  isPlanning: boolean,
+  handler: PlanningPhaseHandler,
+  toolName: string,
+): string | null {
+  if (!isPlanning || !handler.isEnabled) return null;
+  if (handler.isToolAllowed(toolName)) return null;
+  return handler.getBlockedToolMessage(toolName);
 }

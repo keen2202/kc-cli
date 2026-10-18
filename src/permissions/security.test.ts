@@ -1,10 +1,10 @@
 // Security tests for permission system
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { hasPermissionsToUseTool } from './engine';
-import { createSandboxSignature, verifySandboxSignature, SANDBOX_WRAPPED_MARKER, SANDBOX_SIGNATURE_KEY } from '../executors/toolExecutor';
-import { containsProtectedPath } from './protectedPaths';
-import { isReadOnlyBashCommand, DANGEROUS_BASH_PATTERNS } from './readonlyCommands';
+import { hasPermissionsToUseTool } from './engine.js';
+import { createSandboxSignature, verifySandboxSignature, SANDBOX_WRAPPED_MARKER, SANDBOX_SIGNATURE_KEY } from '../executors/toolExecutor.js';
+import { containsProtectedPath } from './protectedPaths.js';
+import { isReadOnlyBashCommand, DANGEROUS_BASH_PATTERNS } from './readonlyCommands.js';
 
 // Mock state at top level
 vi.mock('../bootstrap/state', () => ({
@@ -279,7 +279,7 @@ describe('Permission System Security', () => {
 
   describe('Permission Denial Limits', () => {
     it('tracks consecutive denials', async () => {
-      const { classifier } = await import('./classifier');
+      const { classifier } = await import('./classifier.js');
 
       // Reset classifier state
       classifier.reset();
@@ -294,7 +294,7 @@ describe('Permission System Security', () => {
     });
 
     it('resets denial count on allow', async () => {
-      const { classifier } = await import('./classifier');
+      const { classifier } = await import('./classifier.js');
 
       classifier.reset();
 

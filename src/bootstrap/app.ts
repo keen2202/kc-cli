@@ -1,9 +1,9 @@
-import { createProgram, type CLIDelegates } from './cli-config';
-import { initLogLevel, runAgent, type RunAgentOptions } from './init-sequence';
-import { loadDotEnv } from './config';
+import { createProgram, type CLIDelegates } from './cli-config.js';
+import { initLogLevel, runAgent, type RunAgentOptions } from './init-sequence.js';
+import { loadDotEnv } from './config.js';
 
-export { VERSION } from './cli-config';
-export { initLogLevel, runAgent, buildSystemPrompt } from './init-sequence';
+export { VERSION } from './cli-config.js';
+export { initLogLevel, runAgent, buildSystemPrompt } from './init-sequence.js';
 
 export async function main(
   modeHandlers: Pick<RunAgentOptions, 'onInteractiveUI' | 'onRunREPL' | 'onExecutePrompt' | 'onRunJSONMode'> & {

@@ -2,9 +2,9 @@
 
 import { spawn, type ChildProcess } from 'child_process';
 import { createRequire } from 'node:module';
-import type { JSONRPCRequest, JSONRPCResponse, JSONRPCNotification } from '../types';
-import { logger } from '../../services/logger';
-import { buildSafeEnv } from '../../utils/env-sanitize';
+import type { JSONRPCRequest, JSONRPCResponse, JSONRPCNotification } from '../types.js';
+import { logger } from '../../services/logger.js';
+import { buildSafeEnv } from '../../utils/env-sanitize.js';
 
 // ESM-compatible require for optionally loading the MCP SDK transport (CommonJS)
 const require = createRequire(import.meta.url);

@@ -3,32 +3,32 @@
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { ToolCall, ToolResult } from '../query/protocol';
-import type { ToolDefinition, ToolUseContext, UserInteractionHandler } from '../tools/protocol';
+import type { ToolCall, ToolResult } from '../query/protocol.js';
+import type { ToolDefinition, ToolUseContext, UserInteractionHandler } from '../tools/protocol.js';
 import type {
   PermissionResult,
   PermissionAskDecision,
   UIPermissionRequest,
   UIPermissionRequestHandler,
   FilePatchPreview,
-} from '../permissions/protocol';
-import type { ToolExecutionState } from '../state/types';
-import type { PluginHooks } from '../plugins/types';
-import { hasPermissionsToUseTool } from '../permissions/engine';
-import { isReadOnlyBashCommand } from '../permissions/readonlyCommands';
-import { getState } from '../bootstrap/state';
-import type { AgentToolRestriction } from '../orchestrator/protocol';
-import { SandboxManager } from '../services/sandbox';
-import { mergeSandboxPolicy } from '../services/sandbox-policy';
-import { createLocalExecutionEnv } from '../services/execution-env-local';
-import type { ExecutionEnv } from '../services/execution-env';
-import { Semaphore } from '../utils/semaphore';
-import { DEFAULT_TOOL_TIMEOUT_MS } from '../constants';
-import { getErrorMessage } from '../utils/errors';
-import { redactTruncated } from '../utils/redact';
-import { logger } from '../services/logger';
-import { classifyToolError } from '../services/error-classifier';
-import { getOperationAuditLog } from '../services/operation-audit-log';
+} from '../permissions/protocol.js';
+import type { ToolExecutionState } from '../state/types.js';
+import type { PluginHooks } from '../plugins/types.js';
+import { hasPermissionsToUseTool } from '../permissions/engine.js';
+import { isReadOnlyBashCommand } from '../permissions/readonlyCommands.js';
+import { getState } from '../bootstrap/state.js';
+import type { AgentToolRestriction } from '../orchestrator/protocol.js';
+import { SandboxManager } from '../services/sandbox.js';
+import { mergeSandboxPolicy } from '../services/sandbox-policy.js';
+import { createLocalExecutionEnv } from '../services/execution-env-local.js';
+import type { ExecutionEnv } from '../services/execution-env.js';
+import { Semaphore } from '../utils/semaphore.js';
+import { DEFAULT_TOOL_TIMEOUT_MS } from '../constants.js';
+import { getErrorMessage } from '../utils/errors.js';
+import { redactTruncated } from '../utils/redact.js';
+import { logger } from '../services/logger.js';
+import { classifyToolError } from '../services/error-classifier.js';
+import { getOperationAuditLog } from '../services/operation-audit-log.js';
 
 /**
  * Key used to mark tool input that has already had its command
@@ -55,8 +55,8 @@ const SESSION_SECRET = randomBytes(32);
  */
 function createPermissionAdapter(tool: ToolDefinition): (
   input: Record<string, unknown>,
-  context: import('../permissions/protocol').PermissionContext
-) => import('../permissions/protocol').PermissionResult {
+  context: import('../permissions/protocol.js').PermissionContext
+) => import('../permissions/protocol.js').PermissionResult {
   return (input, context) =>
     tool.checkPermissions
       ? tool.checkPermissions(

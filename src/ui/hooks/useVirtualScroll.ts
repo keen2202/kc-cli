@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useTerminalSize } from './useTerminalSize';
+import { useTerminalSize } from './useTerminalSize.js';
 
 /**
  * Configuration for the virtual scroll hook.

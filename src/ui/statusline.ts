@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { formatStatusLine } from './formatter';
+import { formatStatusLine } from './formatter.js';
 
 export interface StatusData {
   provider?: string;

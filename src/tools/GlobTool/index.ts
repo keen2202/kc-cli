@@ -1,12 +1,12 @@
 // Glob Tool - Find files by pattern matching
 
 import { z } from 'zod';
-import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
-import { assertPathWithinWorkspace } from '../../utils/path';
-import { walkDirectory } from '../../utils/fs-walk';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { walkDirectory } from '../../utils/fs-walk.js';
 
 const GlobInputSchema = z.object({
   pattern: z.string().describe('Glob pattern (e.g., "**/*.ts", "src/**/*.tsx")'),

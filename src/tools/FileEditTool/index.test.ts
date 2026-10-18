@@ -1,8 +1,8 @@
 // Tests for FileEditTool error handling alignment (Q4)
 
 import { describe, it, expect } from 'vitest';
-import { tool } from './index';
-import { createMockExecutionEnv } from '../../services/execution-env-mock';
+import { tool } from './index.js';
+import { createMockExecutionEnv } from '../../services/execution-env-mock.js';
 
 describe('FileEditTool error handling', () => {
   it('returns error for non-existent file path (explicit check)', async () => {

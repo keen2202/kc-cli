@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { UIEventBus } from '../event-bus';
-import type { ChatMessage, ThinkingChain, ToolCallData, SidebarData, LiveThinkingChain } from '../view-protocol';
-import { createSidebarData, classifyThinkingSteps, summarizeToolInput } from '../view-protocol';
-import { normalizeUIEvent } from '../event-normalizer';
-import { formatUserFacingError } from '../../utils/errors';
-import type { AgentEvent } from '../../state/types';
-import type { StreamEvent } from '../../query/protocol';
+import type { UIEventBus } from '../event-bus.js';
+import type { ChatMessage, ThinkingChain, ToolCallData, SidebarData, LiveThinkingChain } from '../view-protocol.js';
+import { createSidebarData, classifyThinkingSteps, summarizeToolInput } from '../view-protocol.js';
+import { normalizeUIEvent } from '../event-normalizer.js';
+import { formatUserFacingError } from '../../utils/errors.js';
+import type { AgentEvent } from '../../state/types.js';
+import type { StreamEvent } from '../../query/protocol.js';
 
 /** Live engine activity derived from the event stream (drives the status bar). */
 export type StreamActivity = 'idle' | 'streaming' | 'executing' | 'error';

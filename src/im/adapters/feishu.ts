@@ -1,6 +1,6 @@
-import { AutoReconnectService } from '../../services/autoReconnect';
-import { CircuitBreaker } from '../../services/circuitBreaker';
-import { logger } from '../../services/logger';
+import { AutoReconnectService } from '../../services/autoReconnect.js';
+import { CircuitBreaker } from '../../services/circuitBreaker.js';
+import { logger } from '../../services/logger.js';
 import { createRequire } from 'node:module';
 import type {
   IMAdapter,
@@ -8,7 +8,7 @@ import type {
   IMMessage,
   IMContent,
   IMPlatform,
-} from '../protocol';
+} from '../protocol.js';
 
 // ESM-compatible require for lazy loading the 'ws' package (CommonJS module)
 const require = createRequire(import.meta.url);

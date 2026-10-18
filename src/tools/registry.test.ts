@@ -3,7 +3,7 @@ import {
   ToolPriority,
   TOOL_MANIFEST,
   type ToolManifestEntry,
-} from './registry';
+} from './registry.js';
 
 describe('ToolPriority', () => {
   it('orders priorities correctly', () => {

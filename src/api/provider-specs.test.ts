@@ -10,12 +10,12 @@ import { describe, it, expect } from 'vitest';
 import {
   PROVIDER_SPECS,
   PROVIDER_IDS,
-} from './provider-specs';
-import type { LLMProvider } from './capabilities';
-import { createAPIClient } from './index';
-import { buildCacheStrategy } from '../services/cachePrefix';
-import { validateApiKey } from '../utils/api-key';
-import { ConfigSchema } from '../bootstrap/config';
+} from './provider-specs.js';
+import type { LLMProvider } from './capabilities.js';
+import { createAPIClient } from './index.js';
+import { buildCacheStrategy } from '../services/cachePrefix.js';
+import { validateApiKey } from '../utils/api-key.js';
+import { ConfigSchema } from '../bootstrap/config.js';
 
 /** Historical config.ts:14 z.enum — order preserved verbatim. */
 const LEGACY_CONFIG_ENUM = [

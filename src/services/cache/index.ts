@@ -5,11 +5,11 @@ import { createRequire } from 'node:module';
 // ESM-compatible require for lazy loading CacheManager within the dashboard helper
 const require = createRequire(import.meta.url);
 
-export { TieredCache, cacheKey, contentKey, type CacheEntry, type CacheStats, type TieredCacheOptions } from './TieredCache';
-export { CacheManager, getCacheManager, type CacheCategory, type GlobalCacheStats } from './CacheManager';
-export { stableHash } from './compression';
-export { CacheConsistencyManager, getConsistencyManager } from './consistency';
-export { FileContentCache } from './FileContentCache';
+export { TieredCache, cacheKey, contentKey, type CacheEntry, type CacheStats, type TieredCacheOptions } from './TieredCache.js';
+export { CacheManager, getCacheManager, type CacheCategory, type GlobalCacheStats } from './CacheManager.js';
+export { stableHash } from './compression.js';
+export { CacheConsistencyManager, getConsistencyManager } from './consistency.js';
+export { FileContentCache } from './FileContentCache.js';
 
 /**
  * Format a human-readable cache dashboard showing all cache hit rates

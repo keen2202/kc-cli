@@ -14,10 +14,10 @@
 
 import React from 'react';
 import { Box, Text } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { truncate } from '../layout';
-import { computeDiff } from '../diff-viewer';
-import type { FilePatchPreview } from '../../permissions/protocol';
+import { useTheme } from '../hooks/useTheme.js';
+import { truncate } from '../layout.js';
+import { computeDiff } from '../diff-viewer.js';
+import type { FilePatchPreview } from '../../permissions/protocol.js';
 
 export interface OperationItem {
   toolName: string;

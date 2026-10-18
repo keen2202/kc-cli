@@ -1,13 +1,13 @@
 // Tool registry and assembly
 
-import type { ToolDefinition, ToolName, ToolRegistry } from './tools/protocol';
-import { logger } from './services/logger';
+import type { ToolDefinition, ToolName, ToolRegistry } from './tools/protocol.js';
+import { logger } from './services/logger.js';
 import {
   TOOL_MANIFEST,
   ToolPriority,
   loadToolModule,
   type ToolManifestEntry,
-} from './tools/registry';
+} from './tools/registry.js';
 
 // Import eagerly-loaded tools statically (CRITICAL + HIGH priority)
 // These are always needed and benefit from static analysis / tree-shaking.

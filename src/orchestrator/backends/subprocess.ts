@@ -3,7 +3,7 @@
 
 import { fork, type ChildProcess } from 'child_process';
 import * as path from 'path';
-import { logger } from '../../services/logger';
+import { logger } from '../../services/logger.js';
 import { EventBus } from '../event-bus.js';
 import type { SubAgentBackend } from './types.js';
 import type {

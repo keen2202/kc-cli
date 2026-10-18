@@ -1,5 +1,5 @@
-import type { ApiKeyPattern, LLMProvider } from '../api/provider-specs';
-import { PROVIDER_SPECS } from '../api/provider-specs';
+import type { ApiKeyPattern, LLMProvider } from '../api/provider-specs.js';
+import { PROVIDER_SPECS } from '../api/provider-specs.js';
 
 /**
  * Validate an API key for the given provider.

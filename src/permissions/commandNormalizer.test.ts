@@ -4,8 +4,8 @@ import {
   splitSubCommands,
   detectBypassAttempts,
   prepareCommandForPermissionCheck,
-} from './commandNormalizer';
-import { isReadOnlyBashCommand, DANGEROUS_BASH_PATTERNS } from './readonlyCommands';
+} from './commandNormalizer.js';
+import { isReadOnlyBashCommand, DANGEROUS_BASH_PATTERNS } from './readonlyCommands.js';
 
 describe('normalizeCommand', () => {
   it('normalizes multi-spaces to single space', () => {

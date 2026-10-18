@@ -1,9 +1,9 @@
 // LSP completion provider
 // Provides code completion via textDocument/completion requests.
 
-import type { LSPPosition, LSPRange } from './types';
-import type { DocumentManager } from './document-manager';
-import type { LSPClientManager } from './client';
+import type { LSPPosition, LSPRange } from './types.js';
+import type { DocumentManager } from './document-manager.js';
+import type { LSPClientManager } from './client.js';
 
 export enum CompletionItemKind {
   Text = 1,

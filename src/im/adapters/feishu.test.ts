@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { FeishuAdapter } from './feishu';
-import type { IMAdapterConfig, IMMessage } from '../protocol';
+import { FeishuAdapter } from './feishu.js';
+import type { IMAdapterConfig, IMMessage } from '../protocol.js';
 
 // Mock fetch globally
 const mockFetch = vi.fn();

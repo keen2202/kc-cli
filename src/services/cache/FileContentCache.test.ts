@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { FileContentCache } from './FileContentCache';
+import { FileContentCache } from './FileContentCache.js';
 
 describe('FileContentCache', () => {
   let cache: FileContentCache;

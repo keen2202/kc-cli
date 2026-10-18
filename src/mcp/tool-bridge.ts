@@ -15,16 +15,16 @@
 //      remote server.
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../Tool';
+import { buildTool, toolResult, toolError } from '../Tool.js';
 import type {
   ToolDefinition,
   ToolResult as ToolResultType,
   ToolUseContext,
   ToolName,
-} from '../tools/protocol';
-import type { MCPTool, MCPToolResult } from './types';
-import type { MCPClientManager } from './client-manager';
-import { logger } from '../services/logger';
+} from '../tools/protocol.js';
+import type { MCPTool, MCPToolResult } from './types.js';
+import type { MCPClientManager } from './client-manager.js';
+import { logger } from '../services/logger.js';
 
 // ── H5: tool-name whitelist (trust boundary) ─────────────────────────────────
 

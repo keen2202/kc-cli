@@ -1,7 +1,7 @@
 // Branch management CLI commands for session tree
 
 import chalk from 'chalk';
-import type { QueryEngine } from '../query/QueryEngine';
+import type { QueryEngine } from '../query/QueryEngine.js';
 
 /**
  * Handle /branch command.

@@ -82,7 +82,7 @@ process.on('message', async (msg: ParentMessage) => {
 async function runAgentLoop(config: SubAgentSpawnConfig, cwd: string): Promise<void> {
 
   // Dynamically import QueryEngine (isolated in this process)
-  const { QueryEngine } = await import('../../query/QueryEngine');
+  const { QueryEngine } = await import('../../query/QueryEngine.js');
 
   const qe = new QueryEngine(
     {

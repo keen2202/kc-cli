@@ -14,9 +14,9 @@
 //       and a max-entries-per-run cap.
 
 import { z } from 'zod';
-import type { MemoryEntry, MemoryType } from './types';
-import { containsProtectedPath } from '../permissions/protectedPaths';
-import { logger } from '../services/logger';
+import type { MemoryEntry, MemoryType } from './types.js';
+import { containsProtectedPath } from '../permissions/protectedPaths.js';
+import { logger } from '../services/logger.js';
 
 // ── Quality / size thresholds (shared with the heuristic tier) ──────────────
 export const MIN_CONTENT_LENGTH = 20;

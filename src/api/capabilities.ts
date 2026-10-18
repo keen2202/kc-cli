@@ -1,7 +1,7 @@
 // Provider capability detection system
 // Defines and queries the capabilities of each LLM provider and model.
 
-import { getCacheManager } from '../services/cache';
+import { getCacheManager } from '../services/cache/index.js';
 
 /**
  * Provider-specific prompt caching strategy.
@@ -84,7 +84,7 @@ const DEFAULT_CAPABILITIES: ProviderCapabilities = {
  * Derived from the PROVIDER_SPECS table (T17) — the id set is owned there;
  * this alias keeps the historical name used across the codebase.
  */
-import type { ProviderId } from './provider-specs';
+import type { ProviderId } from './provider-specs.js';
 export type LLMProvider = ProviderId;
 
 export interface ProviderModelInfo {

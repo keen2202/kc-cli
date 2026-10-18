@@ -5,8 +5,8 @@
  * Each middleware calls next() to continue the chain, or skips to block.
  */
 
-import type { AgentEvent } from '../state/types';
-import type { StreamEvent } from '../query/protocol';
+import type { AgentEvent } from '../state/types.js';
+import type { StreamEvent } from '../query/protocol.js';
 
 export type UIEvent = AgentEvent | StreamEvent;
 

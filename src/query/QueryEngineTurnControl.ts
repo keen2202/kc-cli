@@ -3,16 +3,16 @@
 // progress checkpoints, periodic git auto-commit, anti-abandonment and
 // turn-budget extension. Pure move — event semantics preserved.
 
-import { logger } from '../services/logger';
-import { getOperationAuditLog } from '../services/operation-audit-log';
-import { getState } from '../bootstrap/state';
-import { autoCommitAll } from '../utils/git';
-import type { AgentEvent } from '../state/types';
-import type { AssistantMessage } from './protocol';
-import type { ConversationState } from './QueryEngineState';
-import type { FileContentCache } from '../services/cache/FileContentCache';
-import type { ImportanceTagger } from './QueryEngineImportance';
-import { textDeltaEvent } from './QueryEngineEvents';
+import { logger } from '../services/logger.js';
+import { getOperationAuditLog } from '../services/operation-audit-log.js';
+import { getState } from '../bootstrap/state.js';
+import { autoCommitAll } from '../utils/git.js';
+import type { AgentEvent } from '../state/types.js';
+import type { AssistantMessage } from './protocol.js';
+import type { ConversationState } from './QueryEngineState.js';
+import type { FileContentCache } from '../services/cache/FileContentCache.js';
+import type { ImportanceTagger } from './QueryEngineImportance.js';
+import { textDeltaEvent } from './QueryEngineEvents.js';
 
 /**
  * Progress signals for turn auto-extension, shared between the execution

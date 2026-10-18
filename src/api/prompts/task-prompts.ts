@@ -1,7 +1,7 @@
 // Task-specific prompt overlays
 
-import type { TaskType } from './types';
-import { tokenize, containsCjk } from '../../utils/tokenize';
+import type { TaskType } from './types.js';
+import { tokenize, containsCjk } from '../../utils/tokenize.js';
 
 // Pre-compiled regex patterns for task type detection (single test instead of multiple includes())
 const DEBUGGING_REGEX = /bug|error|fix|debug|not\s+working|fails|crash/;

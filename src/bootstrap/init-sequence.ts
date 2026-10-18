@@ -1,20 +1,20 @@
 import chalk from 'chalk';
 
-import { profileCheckpoint, getProfileReport } from './profiler';
-import { QueryEngine } from '../query/QueryEngine';
-import { formatBanner } from '../ui';
-import { setLogLevel } from '../services/logger';
-import { updateStatus } from '../ui/statusline';
-import { runWithScopedState } from './state';
-import { VERSION } from './cli-config';
-import { ReplSessionService } from '../services/replSession';
-import { getErrorMessage } from '../utils/errors';
-import type { SessionSnapshot } from '../memory/protocol';
-import type { ChatMessage } from '../query/protocol';
+import { profileCheckpoint, getProfileReport } from './profiler.js';
+import { QueryEngine } from '../query/QueryEngine.js';
+import { formatBanner } from '../ui/index.js';
+import { setLogLevel } from '../services/logger.js';
+import { updateStatus } from '../ui/statusline.js';
+import { runWithScopedState } from './state.js';
+import { VERSION } from './cli-config.js';
+import { ReplSessionService } from '../services/replSession.js';
+import { getErrorMessage } from '../utils/errors.js';
+import type { SessionSnapshot } from '../memory/protocol.js';
+import type { ChatMessage } from '../query/protocol.js';
 
 // Re-export for backward compatibility (moved to Bootstrap.ts)
-export { buildSystemPrompt } from './Bootstrap';
-import { Bootstrap, buildSystemPrompt } from './Bootstrap';
+export { buildSystemPrompt } from './Bootstrap.js';
+import { Bootstrap, buildSystemPrompt } from './Bootstrap.js';
 
 /** Apply LOG_LEVEL env var at startup. */
 export function initLogLevel(): void {
@@ -57,7 +57,13 @@ export interface ResumedSession {
 export async function runAgent(options: RunAgentOptions): Promise<void> {
   const { prompt, opts } = options;
 
-  console.log(formatBanner(VERSION));
+  // JTR-SPEC §5.9 / JR-09: stdout is the machine protocol. In JSON mode the
+  // banner is a diagnostic and must not corrupt NDJSON consumers.
+  if (opts.json || opts.jsonPretty) {
+    console.error(formatBanner(VERSION));
+  } else {
+    console.log(formatBanner(VERSION));
+  }
   profileCheckpoint('banner');
 
   // ── Phase 1-4: Delegate composition to Bootstrap ──

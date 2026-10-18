@@ -1,7 +1,7 @@
 // Provider-specific prompt templates
 // Each provider gets tailored instructions based on its strengths and conventions.
 
-import type { PromptTemplate } from './types';
+import type { PromptTemplate } from './types.js';
 
 const anthropicPrompt: PromptTemplate = {
   system: `You are a meticulous software engineer. Use <thinking> tags to reason step-by-step before taking action. Always verify your work by reading files after editing them.`,

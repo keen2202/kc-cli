@@ -4,7 +4,7 @@
 // Main entry point
 
 import chalk from 'chalk';
-import { getErrorMessage } from './utils/errors';
+import { getErrorMessage } from './utils/errors.js';
 import {
   EXIT,
   createRunOutcome,
@@ -12,26 +12,26 @@ import {
   isFailureEvent,
   markFailed,
   type RunOutcome,
-} from './utils/exit-codes';
-import { installGlobalCrashGuards } from './utils/crash-guards';
-import { createSerialQueue } from './utils/async-helpers';
+} from './utils/exit-codes.js';
+import { installGlobalCrashGuards } from './utils/crash-guards.js';
+import { createSerialQueue } from './utils/async-helpers.js';
 
-import { profileCheckpoint, getProfileReport } from './bootstrap/profiler';
-import { getState, updateState } from './bootstrap/state';
-import { loadConfig } from './bootstrap/config';
-import { toolRegistry, registerBuiltInTools } from './tools';
-import { QueryEngine } from './query/QueryEngine';
-import type { AgentEvent } from './state/types';
-import type { StreamEvent } from './query/protocol';
-import type { PermissionMode } from './permissions/protocol';
-import { formatToolResult } from './ui';
-import { Spinner } from './ui/spinner';
-import { handleBranch, handleCheckout, handleHistory } from './commands/branch';
-import { UserProfileService } from './services/userProfile';
-import type { UserLevel } from './services/userProfile';
-import { ReplSessionService } from './services/replSession';
+import { profileCheckpoint, getProfileReport } from './bootstrap/profiler.js';
+import { getState, updateState } from './bootstrap/state.js';
+import { loadConfig } from './bootstrap/config.js';
+import { toolRegistry, registerBuiltInTools } from './tools.js';
+import { QueryEngine } from './query/QueryEngine.js';
+import type { AgentEvent } from './state/types.js';
+import type { StreamEvent } from './query/protocol.js';
+import type { PermissionMode } from './permissions/protocol.js';
+import { formatToolResult } from './ui/index.js';
+import { Spinner } from './ui/spinner.js';
+import { handleBranch, handleCheckout, handleHistory } from './commands/branch.js';
+import { UserProfileService } from './services/userProfile.js';
+import type { UserLevel } from './services/userProfile.js';
+import { ReplSessionService } from './services/replSession.js';
 
-import { main } from './bootstrap/app';
+import { main } from './bootstrap/app.js';
 
 let currentSpinner: Spinner | null = null;
 
@@ -571,7 +571,7 @@ function registerCrashSnapshot(queryEngine: QueryEngine): void {
 main({
   onInteractiveUI: async ({ queryEngine, provider, model, maxTurns, resumedSession }) => {
     registerCrashSnapshot(queryEngine);
-    const { renderInkUI } = await import('./ui/renderer');
+    const { renderInkUI } = await import('./ui/renderer.js');
     renderInkUI({ queryEngine, provider, model, maxTurns, resumedSession });
   },
   onRunREPL: runREPL,

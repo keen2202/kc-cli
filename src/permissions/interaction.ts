@@ -1,10 +1,10 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // Permission interaction handler
 // Handles user prompts for permission decisions
 
 import chalk from 'chalk';
-import type { PermissionResult } from '../permissions/protocol';
-import type { ToolCall } from '../query/protocol';
+import type { PermissionResult } from '../permissions/protocol.js';
+import type { ToolCall } from '../query/protocol.js';
 import * as readline from 'readline';
 
 export interface PermissionHandlerOptions {

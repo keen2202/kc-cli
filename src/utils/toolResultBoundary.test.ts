@@ -1,7 +1,7 @@
 // Tests for S7: untrusted-content boundary wrapping
 
 import { describe, it, expect } from 'vitest';
-import { formatToolResultContent, wrapIfUntrustedSource, UNTRUSTED_SOURCE_TOOLS } from './toolResultBoundary';
+import { formatToolResultContent, wrapIfUntrustedSource, UNTRUSTED_SOURCE_TOOLS } from './toolResultBoundary.js';
 
 describe('[S7] formatToolResultContent', () => {
   it('[S7.1] marks untrusted content with trusted=false boundary', () => {

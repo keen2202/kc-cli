@@ -2,11 +2,11 @@
 
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import type { MemoryEntry } from './types';
-import { getProjectMemoryPath } from './paths';
-import { scanMemoryFiles, loadMemoryEntrypoint, formatMemoryManifest } from './scanner';
-import { findRelevantMemories, getMemoryFreshnessText } from './relevanceSearch';
-import { parseFrontmatter } from './frontmatter';
+import type { MemoryEntry } from './types.js';
+import { getProjectMemoryPath } from './paths.js';
+import { scanMemoryFiles, loadMemoryEntrypoint, formatMemoryManifest } from './scanner.js';
+import { findRelevantMemories, getMemoryFreshnessText } from './relevanceSearch.js';
+import { parseFrontmatter } from './frontmatter.js';
 
 /**
  * Build the complete memory prompt for injection into the system prompt

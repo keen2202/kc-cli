@@ -1,12 +1,12 @@
 // Tests for S5: bypass-resistant dangerous command detection
 
 import { describe, it, expect } from 'vitest';
-import { normalizeCommand } from './commandNormalizer';
+import { normalizeCommand } from './commandNormalizer.js';
 import {
   isDangerousBashCommand,
   isReadOnlyBashCommand,
   DANGEROUS_BASH_PATTERNS,
-} from './readonlyCommands';
+} from './readonlyCommands.js';
 
 describe('[S5] isDangerousBashCommand defeats obfuscation bypasses', () => {
   it('[S5] blocks space/var/$(...)/base64 wrapping', () => {

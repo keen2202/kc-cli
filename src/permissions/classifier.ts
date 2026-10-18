@@ -1,10 +1,10 @@
 // Auto classifier for permission decisions
 
-import type { PermissionResult, PermissionContext } from '../permissions/protocol';
-import { LOW_RISK_BASH_PATTERNS, MEDIUM_RISK_BASH_PATTERNS } from './readonlyCommands';
-import { containsProtectedPath } from './protectedPaths';
-import { normalizeCommand, splitSubCommands } from './commandNormalizer';
-import { withTimeout } from '../utils/async-helpers';
+import type { PermissionResult, PermissionContext } from '../permissions/protocol.js';
+import { LOW_RISK_BASH_PATTERNS, MEDIUM_RISK_BASH_PATTERNS } from './readonlyCommands.js';
+import { containsProtectedPath } from './protectedPaths.js';
+import { normalizeCommand, splitSubCommands } from './commandNormalizer.js';
+import { withTimeout } from '../utils/async-helpers.js';
 
 // Module-level constants (avoid allocation per call)
 const SAFE_TOOLS = new Set(['FileRead', 'Glob', 'Grep', 'Monitor']);

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { KeybindingManager } from '../keybinding-manager';
+import type { KeybindingManager } from '../keybinding-manager.js';
 
 /**
  * Hook that provides a function to resolve key events via the KeybindingManager.

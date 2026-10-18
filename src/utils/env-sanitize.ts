@@ -8,7 +8,7 @@
 // Never spread `process.env` underneath it — doing so re-introduces every
 // secret the filter just stripped (see round4 §2-S1/S2).
 
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 
 /** Variables a child process legitimately needs in order to function. */
 const ENV_ALLOWLIST = new Set([

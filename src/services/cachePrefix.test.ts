@@ -6,9 +6,9 @@ import {
   canonicalStringify,
   serializeToolCanonical,
   buildCacheStrategy,
-} from './cachePrefix';
-import type { ToolDefinition } from '../tools/protocol';
-import type { CacheStrategy } from '../api/capabilities';
+} from './cachePrefix.js';
+import type { ToolDefinition } from '../tools/protocol.js';
+import type { CacheStrategy } from '../api/capabilities.js';
 
 // Helper: create a minimal ToolDefinition for tests
 function makeTool(name: string, description: string, properties: Record<string, unknown> = {}): ToolDefinition {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { ImportanceTagger } from './QueryEngineImportance';
-import type { AssistantMessage } from './protocol';
+import { ImportanceTagger } from './QueryEngineImportance.js';
+import type { AssistantMessage } from './protocol.js';
 
 function makeMsg(content: string): AssistantMessage {
   return {

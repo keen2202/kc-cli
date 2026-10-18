@@ -10,7 +10,7 @@
  */
 
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
-import { FocusStack, type FocusLayer } from '../focus-stack';
+import { FocusStack, type FocusLayer } from '../focus-stack.js';
 
 const FocusStackContext = createContext<FocusStack | null>(null);
 

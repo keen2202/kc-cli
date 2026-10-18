@@ -1,7 +1,7 @@
 // Windows Sandbox (WSB) backend for KC-CLI
 // Uses Windows Sandbox for container-based isolation on Windows systems.
 
-import type { SandboxBackend, SandboxOptions } from './sandbox';
+import type { SandboxBackend, SandboxOptions } from './sandbox.js';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';

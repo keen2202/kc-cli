@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { computeOpenCodeLayout, getFrameHeight } from '../layout';
-import { toVisualLines, locateCursor } from '../visual-lines';
+import { useTheme } from '../hooks/useTheme.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { computeOpenCodeLayout, getFrameHeight } from '../layout.js';
+import { toVisualLines, locateCursor } from '../visual-lines.js';
 
 interface Attachment {
   path: string;

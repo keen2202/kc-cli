@@ -1,7 +1,7 @@
 import React, { type ReactNode } from 'react';
 import { Box } from 'ink';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { computeOpenCodeLayout, getFrameHeight } from '../layout';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { computeOpenCodeLayout, getFrameHeight } from '../layout.js';
 
 interface LayoutProps {
   headerBar: ReactNode;

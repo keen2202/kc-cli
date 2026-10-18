@@ -9,7 +9,7 @@ import type {
   MemoryType,
   SessionFilter,
   SessionSnapshot,
-} from './types';
+} from './types.js';
 import {
   getProjectMemoryPath,
   getMemoryFilePath,
@@ -25,10 +25,10 @@ import {
   ALLOWED_SESSION_EXTENSIONS,
   ensureGitignore,
   getKcCliBasePath,
-} from './paths';
-import { KCError } from '../utils/errors';
-import { parseFrontmatter, composeMemoryFile, validateMemoryType } from './frontmatter';
-import { invalidateScoreCache } from './relevanceSearch';
+} from './paths.js';
+import { KCError } from '../utils/errors.js';
+import { parseFrontmatter, composeMemoryFile, validateMemoryType } from './frontmatter.js';
+import { invalidateScoreCache } from './relevanceSearch.js';
 
 export class FileMemoryService implements MemoryService {
   /**

@@ -7,12 +7,12 @@
  * the LSP tool.
  */
 
-import { toolResult, toolError } from '../Tool';
-import type { ToolResult as ToolResultType } from '../tools/protocol';
-import type { ToolUseContext } from '../tools/protocol';
-import { DiagnosticCollector } from './diagnostics';
-import { LSPClientManager } from './client';
-import type { LSPDiagnostic, LSPHover, LSPLocation } from './types';
+import { toolResult, toolError } from '../Tool.js';
+import type { ToolResult as ToolResultType } from '../tools/protocol.js';
+import type { ToolUseContext } from '../tools/protocol.js';
+import { DiagnosticCollector } from './diagnostics.js';
+import { LSPClientManager } from './client.js';
+import type { LSPDiagnostic, LSPHover, LSPLocation } from './types.js';
 import type { LSPInput } from './tool.js';
 
 // Shared instances (module-level singletons within the impl)

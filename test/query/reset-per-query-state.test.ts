@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { initializeState } from '../../src/bootstrap/state';
 import type { SessionSnapshot } from '../../src/memory/types';
+import type { FileOperationJournal } from '../../src/state/file-operation-journal';
 
 function makeEngine() {
   return new QueryEngine(
@@ -64,6 +65,20 @@ function expectCleanState(engine: QueryEngine): void {
   // Budget counters were reset.
   const budget = e.budgetEnforcer as { getSessionUsage(): { tokens: number } };
   expect(budget.getSessionUsage().tokens).toBe(0);
+  // JT-07: the session undo journal must not survive a clear/restore.
+  const journal = e.fileJournal as FileOperationJournal;
+  expect(journal.size()).toBe(0);
+}
+
+/** Seed the engine's private undo journal as a real write would. */
+function dirtyJournal(engine: QueryEngine): void {
+  const journal = (engine as unknown as { fileJournal: FileOperationJournal }).fileJournal;
+  journal.record({
+    filePath: '/test/src/a.ts',
+    operation: 'write',
+    oldContent: 'before',
+    newContent: 'after',
+  });
 }
 
 beforeEach(() => {
@@ -81,6 +96,7 @@ describe('T32: resetPerQueryState shared by clear and restoreSession', () => {
     // Force the state machine out of idle via the public runtime control if any;
     // a dirty readHistory/modifiedFiles works for the field checks regardless.
     (engine as unknown as { modifiedFiles: Set<string> }).modifiedFiles.add('src/a.ts');
+    dirtyJournal(engine);
 
     engine.clear();
     expectCleanState(engine);
@@ -92,6 +108,7 @@ describe('T32: resetPerQueryState shared by clear and restoreSession', () => {
     (engine as unknown as { _aborted: boolean })._aborted = true;
     (engine as unknown as { modifiedFiles: Set<string> }).modifiedFiles.add('src/a.ts');
     (engine as unknown as { budgetEnforcer: { recordUsage(t: number): void } }).budgetEnforcer.recordUsage(500);
+    dirtyJournal(engine);
 
     const turnCount = engine.restoreSession(makeSnapshot());
 

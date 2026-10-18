@@ -1,4 +1,4 @@
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 import * as path from 'node:path';
 // Query Engine - Refactored with state machine pattern
 // Inspired by OpenHarness's query loop architecture
@@ -6,59 +6,59 @@ import * as path from 'node:path';
 // RuntimeControl, Decision, TurnControl, Streaming, Execution) handle
 // specific phases to keep QueryEngine as a facade.
 
-import type { ChatMessage, StreamEvent, AssistantMessage, QueryEngineConfig } from '../query/protocol';
-import type { SessionSnapshot } from '../memory/protocol';
-import type { ToolDefinition, ToolUseContext } from '../tools/protocol';
-import { AgentStateMachine } from '../state/machine';
-import { ObservableStateStore, createInitialState } from '../state/store';
-import { ToolExecutor } from '../executors/toolExecutor';
-import { FileOperationJournal } from '../state/file-operation-journal';
-import type { AgentEvent } from '../state/types';
-import { buildPermissionContext } from '../permissions/engine';
-import { getState } from '../bootstrap/state';
-import { executePostTurnHooks } from '../hooks/postTurnHooks';
-import { createAPIClient } from '../api';
-import type { BaseApiClient, LLMRequestConfig } from '../api';
-import { UserProfileService } from '../services/userProfile';
-import { getSystemPromptAdaptation } from '../services/behavioralAdapter';
-import { PromptCacheMetrics } from '../services/promptCacheMetrics';
-import { CachePrefixService, buildCacheStrategy } from '../services/cachePrefix';
-import { estimateTaskComplexity, isConversationalMessage } from '../api/prompts/task-prompts';
-import { KCError } from '../utils/errors';
-import { validateApiKey } from '../utils/api-key';
-import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget';
-import { queryOperationAudit } from '../services/operation-audit-log';
+import type { ChatMessage, StreamEvent, AssistantMessage, QueryEngineConfig } from '../query/protocol.js';
+import type { SessionSnapshot } from '../memory/protocol.js';
+import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
+import { AgentStateMachine } from '../state/machine.js';
+import { ObservableStateStore, createInitialState } from '../state/store.js';
+import { ToolExecutor } from '../executors/toolExecutor.js';
+import { FileOperationJournal } from '../state/file-operation-journal.js';
+import type { AgentEvent } from '../state/types.js';
+import { buildPermissionContext } from '../permissions/engine.js';
+import { getState } from '../bootstrap/state.js';
+import { executePostTurnHooks } from '../hooks/postTurnHooks.js';
+import { createAPIClient } from '../api/index.js';
+import type { BaseApiClient, LLMRequestConfig } from '../api/index.js';
+import { UserProfileService } from '../services/userProfile.js';
+import { getSystemPromptAdaptation } from '../services/behavioralAdapter.js';
+import { PromptCacheMetrics } from '../services/promptCacheMetrics.js';
+import { CachePrefixService, buildCacheStrategy } from '../services/cachePrefix.js';
+import { estimateTaskComplexity, isConversationalMessage } from '../api/prompts/task-prompts.js';
+import { KCError } from '../utils/errors.js';
+import { validateApiKey } from '../utils/api-key.js';
+import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
+import { queryOperationAudit } from '../services/operation-audit-log.js';
 import {
   buildAcceptanceReport,
   writeAcceptanceReport,
   skippedGate,
-} from './completion-report';
+} from './completion-report.js';
 
 // Sub-modules
-import { ConversationState } from './QueryEngineState';
-import { CompactionHandler } from './QueryEngineCompaction';
-import { forceTruncate, estimateTokensAfterCompaction } from '../services/compaction/functional';
-import { isContextOverflowError } from '../services/error-classifier';
-import { MemoryHandler } from './QueryEngineMemory';
-import { ErrorHandler } from './QueryEngineError';
-import { DecisionGates } from './QueryEngineDecision';
-import { afterStreamingTurn, type ProgressTracker } from './QueryEngineTurnControl';
-import { executeToolCalls } from './QueryEngineExecution';
-import { streamLLMTurn, buildApiMessages } from './QueryEngineStreaming';
-import { textDeltaEvent } from './QueryEngineEvents';
+import { ConversationState } from './QueryEngineState.js';
+import { CompactionHandler } from './QueryEngineCompaction.js';
+import { forceTruncate, estimateTokensAfterCompaction } from '../services/compaction/functional.js';
+import { isContextOverflowError } from '../services/error-classifier.js';
+import { MemoryHandler } from './QueryEngineMemory.js';
+import { ErrorHandler } from './QueryEngineError.js';
+import { DecisionGates } from './QueryEngineDecision.js';
+import { afterStreamingTurn, type ProgressTracker } from './QueryEngineTurnControl.js';
+import { executeToolCalls } from './QueryEngineExecution.js';
+import { streamLLMTurn, buildApiMessages } from './QueryEngineStreaming.js';
+import { textDeltaEvent } from './QueryEngineEvents.js';
 
-import { PlanningPhaseHandler } from './QueryEnginePlanning';
+import { PlanningPhaseHandler, planningToolBlockMessage } from './QueryEnginePlanning.js';
 
 import { v4 as uuidv4 } from 'uuid';
 
-import { FileContentCache } from '../services/cache/FileContentCache';
-import { ImportanceTagger } from './QueryEngineImportance';
-import { RuntimeControlHandler } from './QueryEngineRuntimeControl';
-import { computeSurfaceRuntime, buildConditionalInjection, CONDITIONAL_SURFACES } from '../api/prompts/instruction-surfaces';
-import type { ExperimentRuntime } from '../experiments/protocol';
+import { FileContentCache } from '../services/cache/FileContentCache.js';
+import { ImportanceTagger } from './QueryEngineImportance.js';
+import { RuntimeControlHandler } from './QueryEngineRuntimeControl.js';
+import { computeSurfaceRuntime, buildConditionalInjection, CONDITIONAL_SURFACES } from '../api/prompts/instruction-surfaces.js';
+import type { ExperimentRuntime } from '../experiments/protocol.js';
 
 // QueryEngineConfig moved to protocol.ts (4e); re-exported for API stability.
-export type { QueryEngineConfig } from './protocol';
+export type { QueryEngineConfig } from './protocol.js';
 
 /**
  * T24 phase 1: optional dependency-injection surface for QueryEngine.
@@ -79,7 +79,7 @@ export interface QueryEngineDeps {
    * T23: live lookup for tools registered after the executor was constructed
    * (background MCP connections). Wired by Bootstrap to the shared registry.
    */
-  dynamicToolSource?: import('../executors/toolExecutor').DynamicToolSource;
+  dynamicToolSource?: import('../executors/toolExecutor.js').DynamicToolSource;
   userProfile: UserProfileService;
   budgetEnforcer: BudgetEnforcer;
   cacheMetrics: PromptCacheMetrics;
@@ -313,13 +313,15 @@ export class QueryEngine {
     }
     this.runtimeControl = d.runtimeControl ?? new RuntimeControlHandler(runtimePolicy);
 
-    // Link planning handler to tool executor for defense-in-depth filtering
-    this.toolExecutor.setToolBlockCheck((toolName: string) => {
-      if (this.planningHandler.isEnabled && !this.planningHandler.isToolAllowed(toolName)) {
-        return this.planningHandler.getBlockedToolMessage(toolName);
-      }
-      return null;
-    });
+    // Link planning handler to tool executor for defense-in-depth filtering.
+    // The gate is state-scoped: it must never outlive the planning phase.
+    this.toolExecutor.setToolBlockCheck((toolName: string) =>
+      planningToolBlockMessage(
+        this.stateMachine.currentState === 'planning',
+        this.planningHandler,
+        toolName,
+      ),
+    );
   }
 
   /** Get the current API key (for startup validation). */
@@ -376,7 +378,7 @@ export class QueryEngine {
    * a tool requires explicit user authorization ('ask'). Pass null to detach.
    */
   setPermissionRequestHandler(
-    handler: import('../permissions/protocol').UIPermissionRequestHandler | null,
+    handler: import('../permissions/protocol.js').UIPermissionRequestHandler | null,
   ): void {
     this.toolExecutor.setPermissionRequestHandler(handler);
   }
@@ -1188,6 +1190,9 @@ export class QueryEngine {
     this.steerQueue = [];
     this.followUpQueue = [];
     this.modifiedFiles.clear();
+    // JT-07 / JTR-SPEC §5.5: a cleared or restored session must not inherit
+    // another session's undo history. Durable job-ledger reload is JT-08/JT-09.
+    this.fileJournal.clear();
     this.progress.lastModifiedTurn = 0;
     this.progress.lastProgressTurn = 0;
     this.decision.reset();

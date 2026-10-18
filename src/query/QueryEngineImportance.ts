@@ -1,5 +1,5 @@
-import type { ChatMessage, AssistantMessage, TurnImportance, TurnTag } from './protocol';
-import { buildSourcePathRegex } from '../constants';
+import type { ChatMessage, AssistantMessage, TurnImportance, TurnTag } from './protocol.js';
+import { buildSourcePathRegex } from '../constants.js';
 
 /**
  * Auto-tagging heuristics engine.

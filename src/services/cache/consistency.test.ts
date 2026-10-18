@@ -1,7 +1,7 @@
 // Tests for CacheConsistencyManager
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CacheConsistencyManager } from './consistency';
+import { CacheConsistencyManager } from './consistency.js';
 
 describe('CacheConsistencyManager', () => {
   let manager: CacheConsistencyManager;

@@ -1,22 +1,33 @@
-// File Restore Tool (T3 / H3) — undo file writes/edits recorded in the
-// session-scoped FileOperationJournal.
+// File Restore Tool (T3 / H3, hardened by JT-07) — undo file writes/edits
+// recorded in the session-scoped FileOperationJournal.
 //
 // Actions:
 //   - list       : show the undo history (read-only)
 //   - undo-last  : revert the most recent FileWrite/FileEdit/FileRestore
 //   - restore    : roll a specific file back to its session-start content
 //
-// Restores go through the T2 `writeFileAtomic` path (so they are themselves
-// backed up) and are appended to the journal, meaning an undo can be undone.
+// Safety invariants added by JT-07 (JTR-SPEC §5.5):
+//   * the target path derived from the journal is re-validated (workspace
+//     range, symlink resolution) before anything is touched;
+//   * undo only runs when the current content equals the recorded post-image,
+//     so a later user/sibling edit is a conflict instead of a silent overwrite;
+//   * verification and rollback happen under the same per-path lock;
+//   * restores go through `writeFileAtomic` and are journaled, so an undo can
+//     be undone.
 
 import { z } from 'zod';
 import * as path from 'path';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType, ToolUseContext } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import type { FileOperationEntry } from '../../state/file-operation-journal';
-import { assertPathWithinWorkspace } from '../../utils/path';
-import { getErrorMessage } from '../../utils/errors';
+import * as fs from 'fs';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType, ToolUseContext } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import {
+  hashFileContent,
+  type FileOperationEntry,
+} from '../../state/file-operation-journal.js';
+import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { isProtectedPath } from '../../permissions/protectedPaths.js';
+import { getErrorMessage } from '../../utils/errors.js';
 
 const FileRestoreInputSchema = z.object({
   action: z
@@ -32,11 +43,99 @@ const FileRestoreInputSchema = z.object({
 
 type FileRestoreInput = z.infer<typeof FileRestoreInputSchema>;
 
+/** Current filesystem state relevant to undo verification. */
+interface CurrentFileState {
+  exists: boolean;
+  content: string | null;
+  isDirectory: boolean;
+}
+
 /** Render a journal entry as a single human-readable history line. */
 function formatEntry(entry: FileOperationEntry): string {
   const when = new Date(entry.ts).toISOString();
   const size = entry.newContent === null ? 'deleted' : `${entry.newContent.length}B`;
-  return `#${entry.seq} [${entry.operation}] ${entry.filePath} (${size}, turn ${entry.turn}, ${when})`;
+  const owner = entry.jobId ? `, job ${entry.jobId}` : '';
+  return `#${entry.seq} [${entry.operation}] ${entry.filePath} (${size}, turn ${entry.turn}${owner}, ${when})`;
+}
+
+/** Read the current state without conflating a read error with "absent". */
+async function inspectCurrent(context: ToolUseContext, filePath: string): Promise<CurrentFileState> {
+  const exists = await context.env.fs.exists(filePath);
+  if (!exists) return { exists: false, content: null, isDirectory: false };
+
+  const stats = await context.env.fs.stat(filePath);
+  if (stats.isDirectory) return { exists: true, content: null, isDirectory: true };
+
+  const content = await context.env.fs.readFile(filePath, 'utf-8');
+  return { exists: true, content, isDirectory: false };
+}
+
+function assertWithinWorkspace(absolutePath: string, workspaceRoot: string): void {
+  const relative = path.relative(workspaceRoot, absolutePath);
+  if (
+    relative.length === 0 ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error(
+      `target "${absolutePath}" is outside the job workspace "${workspaceRoot}"`,
+    );
+  }
+}
+
+/**
+ * Resolve a journal-derived / user-supplied target, then re-run the workspace
+ * and symlink checks. The journal path is trusted only as *data*: it is a
+ * filesystem target and gets the same checks as an explicit tool input.
+ */
+function resolveRestoreTarget(rawPath: string, context: ToolUseContext): string {
+  const workspaceRoot = path.resolve(context.cwd);
+  const absolute = path.resolve(context.cwd, rawPath);
+  assertWithinWorkspace(absolute, workspaceRoot);
+  // Existing generic check: protected paths stay guarded by the engine, and
+  // symlink/junction escapes are resolved here.
+  assertPathWithinWorkspace(rawPath, context.cwd);
+
+  let realTarget: string;
+  try {
+    realTarget = fs.realpathSync.native(absolute);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    // The file is absent (a legitimate undo-of-create target): validate the
+    // nearest existing parent instead.
+    const realParent = fs.realpathSync.native(path.dirname(absolute));
+    assertWithinWorkspace(path.join(realParent, path.basename(absolute)), workspaceRoot);
+    return path.join(realParent, path.basename(absolute));
+  }
+  assertWithinWorkspace(realTarget, workspaceRoot);
+  return realTarget;
+}
+
+/** True only when the current state is exactly the recorded post-image. */
+function isPostImage(entry: FileOperationEntry, current: CurrentFileState): boolean {
+  if (entry.newContent === null) return !current.exists;
+  if (!current.exists || current.isDirectory) return false;
+  return current.content === entry.newContent;
+}
+
+function describeState(state: CurrentFileState): string {
+  if (!state.exists) return 'missing';
+  if (state.isDirectory) return 'a directory';
+  return `sha256:${hashFileContent(state.content)}`;
+}
+
+function assertPostImage(entry: FileOperationEntry, current: CurrentFileState, label: string): void {
+  if (current.isDirectory) {
+    throw new Error(`${label}: target is a directory, not a regular file`);
+  }
+  if (isPostImage(entry, current)) return;
+  const expected = entry.newHash ? `sha256:${entry.newHash}` : 'absent';
+  throw new Error(
+    `${label}: file changed after the recorded operation ` +
+      `(recorded post-image ${expected}, current ${describeState(current)}); refusing to overwrite. ` +
+      `Re-read the file and decide explicitly.`,
+  );
 }
 
 /**
@@ -50,21 +149,31 @@ async function applyRollback(
   targetContent: string | null,
   context: ToolUseContext,
 ): Promise<{ before: string | null; backupPath: string | null }> {
-  const existedBefore = await context.env.fs.exists(filePath);
-  const before = existedBefore ? await context.env.fs.readFile(filePath, 'utf-8') : null;
+  const current = await inspectCurrent(context, filePath);
 
   if (targetContent === null) {
     // The file did not exist at the baseline → undo means removing it again.
-    if (existedBefore) {
+    if (current.exists) {
       await context.env.fs.rm(filePath);
     }
-    return { before, backupPath: null };
+    return { before: current.content, backupPath: null };
   }
 
   const { backupPath } = await context.env.fs.writeFileAtomic(filePath, targetContent, {
     cwd: context.cwd,
   });
-  return { before, backupPath };
+  return { before: current.content, backupPath };
+}
+
+/** Run the verified rollback under the per-path lock when the backend has one. */
+async function withPathLock<T>(
+  context: ToolUseContext,
+  filePath: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return context.env.withFileLock
+    ? context.env.withFileLock(filePath, fn)
+    : fn();
 }
 
 export const tool = buildTool<FileRestoreInput, string>({
@@ -100,18 +209,44 @@ export const tool = buildTool<FileRestoreInput, string>({
         if (!entry) {
           return toolError('Nothing to undo: the session file-operation journal is empty.');
         }
-        const { before, backupPath } = await applyRollback(entry.filePath, entry.oldContent, context);
-        // Record the undo itself so it can be undone in turn.
-        journal.record({
-          filePath: entry.filePath,
-          operation: 'restore',
-          oldContent: before,
-          newContent: entry.oldContent,
-          backupPath,
+
+        const filePath = resolveRestoreTarget(entry.filePath, context);
+        // The derived target is not visible to the permission engine's protected
+        // path check (the input has no `file`). Refuse to auto-undo a protected
+        // path; the explicit `restore <file>` action carries the path so it goes
+        // through the normal approval flow.
+        if (isProtectedPath(filePath)) {
+          return toolError(
+            `Refusing to auto-undo protected path ${entry.filePath}; ` +
+              `use action='restore' with an explicit file target so the path can be authorized.`,
+          );
+        }
+
+        const outcome = await withPathLock(context, filePath, async () => {
+          const current = await inspectCurrent(context, filePath);
+          assertPostImage(entry, current, `undo #${entry.seq}`);
+          const { before, backupPath } = await applyRollback(filePath, entry.oldContent, context);
+          journal.record({
+            filePath,
+            operation: 'restore',
+            oldContent: before,
+            newContent: entry.oldContent,
+            backupPath,
+            turn: entry.turn,
+            ...(entry.agentId ? { agentId: entry.agentId } : {}),
+            ...(entry.jobId ? { jobId: entry.jobId } : {}),
+          });
+          return { before, backupPath };
         });
+
         const verb = entry.oldContent === null ? 'Removed (undid create of)' : 'Reverted';
         return toolResult(`${verb} ${entry.filePath} (undid operation #${entry.seq} [${entry.operation}]).`, {
-          metadata: { path: entry.filePath, undidSeq: entry.seq, backupPath },
+          metadata: {
+            path: entry.filePath,
+            undidSeq: entry.seq,
+            backupPath: outcome.backupPath,
+            verifiedPostImage: true,
+          },
         });
       }
 
@@ -120,22 +255,41 @@ export const tool = buildTool<FileRestoreInput, string>({
         return toolError("action 'restore' requires a 'file' argument.");
       }
       assertPathWithinWorkspace(input.file, context.cwd);
-      const filePath = path.resolve(context.cwd, input.file);
+      const filePath = resolveRestoreTarget(input.file, context);
       const baseline = journal.firstForFile(filePath);
       if (!baseline) {
         return toolError(`No recorded operations for ${input.file} this session; cannot restore.`);
       }
-      const { before, backupPath } = await applyRollback(filePath, baseline.oldContent, context);
-      journal.record({
-        filePath,
-        operation: 'restore',
-        oldContent: before,
-        newContent: baseline.oldContent,
-        backupPath,
+      const latest = journal.lastForFile(filePath);
+      if (!latest) {
+        return toolError(`No recorded operations for ${input.file} this session; cannot restore.`);
+      }
+
+      const outcome = await withPathLock(context, filePath, async () => {
+        const current = await inspectCurrent(context, filePath);
+        // Only the current post-image of the latest recorded operation may be
+        // rolled back; anything else is an external edit.
+        assertPostImage(latest, current, `restore of ${input.file}`);
+        const { before, backupPath } = await applyRollback(filePath, baseline.oldContent, context);
+        journal.record({
+          filePath,
+          operation: 'restore',
+          oldContent: before,
+          newContent: baseline.oldContent,
+          backupPath,
+          ...(latest.jobId ? { jobId: latest.jobId } : {}),
+        });
+        return { before, backupPath };
       });
+
       const verb = baseline.oldContent === null ? 'Removed (restored to pre-session absence)' : 'Restored';
       return toolResult(`${verb} ${input.file} to its session-start state.`, {
-        metadata: { path: filePath, restoredFromSeq: baseline.seq, backupPath },
+        metadata: {
+          path: filePath,
+          restoredFromSeq: baseline.seq,
+          backupPath: outcome.backupPath,
+          verifiedPostImage: true,
+        },
       });
     } catch (error) {
       return toolError(`File restore failed: ${getErrorMessage(error)}`);
@@ -162,7 +316,7 @@ export const tool = buildTool<FileRestoreInput, string>({
   isDestructive: (input) => input.action !== 'list',
 
   prompt: () =>
-    'Undo file changes made this session. Use action=list to review history, action=undo-last to revert the most recent write/edit, or action=restore with a file path to roll that file back to its session-start state.',
+    'Undo file changes made this session. Use action=list to review history, action=undo-last to revert the most recent write/edit, or action=restore with a file path to roll that file back to its session-start state. Undo refuses to overwrite a file that changed after the recorded operation.',
 
   getToolUseSummary: (input) =>
     input.action === 'restore' ? `Restoring: ${input.file ?? '(missing file)'}` : `File restore: ${input.action}`,

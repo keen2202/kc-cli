@@ -2,10 +2,10 @@
 // Priority 10 - targeted removal of large tool outputs without touching conversation flow.
 // Replaces large tool results with truncated versions.
 
-import type { ChatMessage } from '../../query/protocol';
-import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types';
-import { ok, err } from './types';
-import { estimateMessageTokensArray } from '../../utils/tokenEstimation';
+import type { ChatMessage } from '../../query/protocol.js';
+import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
+import { ok, err } from './types.js';
+import { estimateMessageTokensArray } from '../../utils/tokenEstimation.js';
 
 /** Threshold in characters for a tool result to be considered "large" */
 const LARGE_OUTPUT_THRESHOLD = 5000;

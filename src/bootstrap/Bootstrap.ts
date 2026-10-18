@@ -13,18 +13,18 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import chalk from 'chalk';
 
-import { profileCheckpoint, getProfileReport } from './profiler';
-import type { GlobalState } from './state';
-import { initializeState, getState, updateState, runWithScopedState } from './state';
-import { loadConfig, type Config, type ConfigLayer } from './config';
-import { createExperimentRuntime } from '../experiments/runtime';
-import type { ExperimentRuntime } from '../experiments/protocol';
-import { toolRegistry, registerBuiltInTools } from '../tools';
-import { QueryEngine } from '../query/QueryEngine';
-import type { LLMProvider } from '../api';
-import type { ToolDefinition } from '../tools/protocol';
-import type { PermissionMode } from '../permissions/protocol';
-import { setBareMode } from '../ui';
+import { profileCheckpoint, getProfileReport } from './profiler.js';
+import type { GlobalState } from './state.js';
+import { initializeState, getState, updateState, runWithScopedState } from './state.js';
+import { loadConfig, type Config, type ConfigLayer } from './config.js';
+import { createExperimentRuntime } from '../experiments/runtime.js';
+import type { ExperimentRuntime } from '../experiments/protocol.js';
+import { toolRegistry, registerBuiltInTools } from '../tools.js';
+import { QueryEngine } from '../query/QueryEngine.js';
+import type { LLMProvider } from '../api/index.js';
+import type { ToolDefinition } from '../tools/protocol.js';
+import type { PermissionMode } from '../permissions/protocol.js';
+import { setBareMode } from '../ui/index.js';
 import {
   MCPClientManager,
   convertMCPTool,
@@ -32,15 +32,15 @@ import {
   evaluateTrust,
   type MCPServerConfig,
   type LoadedMCPConfig,
-} from '../mcp';
-import { logger } from '../services/logger';
-import { getErrorMessage } from '../utils/errors';
-import { redactTruncated } from '../utils/redact';
-import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../api/prompts/system-prompt-sections';
-import { detectProjectLanguage } from '../utils/project-detect';
-import { isInsideGitRepo } from '../utils/git';
-import { withTimeout } from '../utils/async-helpers';
-import type { IMBridge } from '../im/im-bridge';
+} from '../mcp/index.js';
+import { logger } from '../services/logger.js';
+import { getErrorMessage } from '../utils/errors.js';
+import { redactTruncated } from '../utils/redact.js';
+import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../api/prompts/system-prompt-sections.js';
+import { detectProjectLanguage } from '../utils/project-detect.js';
+import { isInsideGitRepo } from '../utils/git.js';
+import { withTimeout } from '../utils/async-helpers.js';
+import type { IMBridge } from '../im/im-bridge.js';
 
 // ─── Options & Result types ───────────────────────────────────────────────────
 
@@ -374,10 +374,10 @@ export class Bootstrap {
     profileCheckpoint('mcp_initialized');
 
     // ── Phase 3c: Initialize plugins ──
-    let pluginManager: import('../plugins/plugin-manager').PluginManager | null = null;
+    let pluginManager: import('../plugins/plugin-manager.js').PluginManager | null = null;
     if (!bareMode) {
       try {
-        const { PluginManager } = await import('../plugins');
+        const { PluginManager } = await import('../plugins/index.js');
         pluginManager = new PluginManager();
         await pluginManager.loadAll(cwd);
         await pluginManager.initAll();
@@ -449,8 +449,8 @@ export class Bootstrap {
     let imBridge: IMBridge | null = null;
     if (this.options.im || config.im?.enabled) {
       try {
-        const { IMBridge: IMBridgeClass } = await import('../im/im-bridge');
-        const { FeishuAdapter } = await import('../im/adapters/feishu');
+        const { IMBridge: IMBridgeClass } = await import('../im/im-bridge.js');
+        const { FeishuAdapter } = await import('../im/adapters/feishu.js');
 
         const imConfig = config.im!;
         const engineFactory = async () => {

@@ -6,15 +6,15 @@
 //     QueryEngine as the LAST system segment (KV prefix-cache friendly),
 //     gated by `promptSurfaces.conditionalInjection` (default OFF).
 
-import type { ProviderCapabilities } from '../capabilities';
+import type { ProviderCapabilities } from '../capabilities.js';
 import type {
   PromptTemplate,
   TaskType,
   InstructionSurface,
   InstructionSurfaceRuntime,
-} from './types';
-import type { ToolDefinition } from '../../tools/protocol';
-import type { ConversationContext } from './prompt-builder';
+} from './types.js';
+import type { ToolDefinition } from '../../tools/protocol.js';
+import type { ConversationContext } from './prompt-builder.js';
 
 // ─── Static surface manifest (byte-equivalent to legacy PromptBuilder) ──────
 

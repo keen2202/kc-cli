@@ -4,7 +4,7 @@
 // LRU uses Map insertion order for O(1) get/set/evict
 
 import { createHash } from 'crypto';
-import { DEFAULT_MAX_BUFFER } from '../../constants';
+import { DEFAULT_MAX_BUFFER } from '../../constants.js';
 
 export interface CacheEntry<V> {
   value: V;

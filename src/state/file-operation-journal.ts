@@ -5,12 +5,29 @@
 // session-start state. The journal is held per QueryEngine instance, so sub
 // agents (which run on their own QueryEngine) get isolated histories and never
 // cross-contaminate each other's undo stacks.
+//
+// JT-07: every entry carries content hashes plus optional ownership
+// (agent/job/operation) and the FULL post-image. Undo verifies the current
+// content against that post-image before touching the file, so a later
+// user/sibling edit is a conflict rather than a silent overwrite.
+
+import { createHash } from 'node:crypto';
 
 /** The kind of mutation that produced a journal entry. */
 export type FileOperationKind = 'write' | 'edit' | 'restore';
 
+/** Optional provenance for one mutation (all fields are host-assigned). */
+export interface FileOperationOwnership {
+  /** Sub-agent / executor identity when the mutation is attributable. */
+  agentId?: string;
+  /** Job that owns the mutation once the job runtime is wired (JT-02/JT-08). */
+  jobId?: string;
+  /** Operation id from the controlled executor (JT-03/JT-08). */
+  operationId?: string;
+}
+
 /** A single recorded file mutation. */
-export interface FileOperationEntry {
+export interface FileOperationEntry extends FileOperationOwnership {
   /** Monotonic sequence number within this journal (1-based). */
   seq: number;
   /** Absolute path of the mutated file. */
@@ -21,6 +38,10 @@ export interface FileOperationEntry {
   oldContent: string | null;
   /** File content after the mutation; `null` when the file was removed. */
   newContent: string | null;
+  /** SHA-256 of `oldContent`; `null` when the file did not exist. */
+  oldHash: string | null;
+  /** SHA-256 of `newContent`; `null` when the file was removed. */
+  newHash: string | null;
   /** Path to the T2 `.bak` snapshot taken before the write, if any. */
   backupPath: string | null;
   /** Agent turn during which the mutation happened (0 for tool-initiated). */
@@ -30,7 +51,7 @@ export interface FileOperationEntry {
 }
 
 /** Arguments accepted by {@link FileOperationJournal.record}. */
-export interface RecordFileOperationInput {
+export interface RecordFileOperationInput extends FileOperationOwnership {
   filePath: string;
   operation: FileOperationKind;
   oldContent: string | null;
@@ -53,6 +74,12 @@ export interface FileOperationJournalReader {
   size(): number;
 }
 
+/** SHA-256 of a content string; `null` content hashes to `null`. */
+export function hashFileContent(content: string | null): string | null {
+  if (content === null) return null;
+  return createHash('sha256').update(content, 'utf-8').digest('hex');
+}
+
 export class FileOperationJournal implements FileOperationJournalReader {
   private entries: FileOperationEntry[] = [];
   private seqCounter = 0;
@@ -65,9 +92,14 @@ export class FileOperationJournal implements FileOperationJournalReader {
       operation: input.operation,
       oldContent: input.oldContent,
       newContent: input.newContent,
+      oldHash: hashFileContent(input.oldContent),
+      newHash: hashFileContent(input.newContent),
       backupPath: input.backupPath ?? null,
       turn: input.turn ?? 0,
       ts: Date.now(),
+      ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+      ...(input.jobId !== undefined ? { jobId: input.jobId } : {}),
+      ...(input.operationId !== undefined ? { operationId: input.operationId } : {}),
     };
     this.entries.push(entry);
     return entry;

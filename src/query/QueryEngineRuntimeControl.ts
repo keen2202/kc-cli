@@ -12,8 +12,8 @@
 // of the switch (lightweight, spec-mandated).
 
 import { createHash } from 'node:crypto';
-import type { RuntimeControlPolicy, RuntimeControlIntervention } from './protocol';
-import { logger } from '../services/logger';
+import type { RuntimeControlPolicy, RuntimeControlIntervention } from './protocol.js';
+import { logger } from '../services/logger.js';
 
 /** Tools considered read-only for the exploration-loop breaker. */
 const READ_ONLY_TOOLS = new Set([

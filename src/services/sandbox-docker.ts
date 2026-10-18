@@ -7,12 +7,12 @@
 // - Bind-mounted workspace as the only writable directory
 // - No-new-privileges security option
 
-import type { SandboxBackend, SandboxOptions } from './sandbox';
+import type { SandboxBackend, SandboxOptions } from './sandbox.js';
 import { execSync } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
 import { randomBytes } from 'crypto';
-import { SANDBOX_DOCKER_CHECK_TIMEOUT_MS } from '../constants';
+import { SANDBOX_DOCKER_CHECK_TIMEOUT_MS } from '../constants.js';
 
 const DEFAULT_IMAGE = 'node:22-alpine';
 

@@ -7,10 +7,10 @@ import {
   ToolExecutor,
   GLOBAL_TOOL_SEMAPHORE,
   OS_NETWORK_TOOLS,
-} from './toolExecutor';
-import { Semaphore } from '../utils/semaphore';
-import { initializeState, resetState } from '../bootstrap/state';
-import { createLocalExecutionEnv } from '../services/execution-env-local';
+} from './toolExecutor.js';
+import { Semaphore } from '../utils/semaphore.js';
+import { initializeState, resetState } from '../bootstrap/state.js';
+import { createLocalExecutionEnv } from '../services/execution-env-local.js';
 
 describe('Sandbox HMAC Signature', () => {
   it('creates a valid HMAC signature for a tool ID', () => {

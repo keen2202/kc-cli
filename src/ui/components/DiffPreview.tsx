@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { Box, Text } from 'ink';
-import { computeDiff, type DiffLine } from '../diff-viewer';
-import { useTerminalSize } from '../hooks/useTerminalSize';
-import { useTheme } from '../hooks/useTheme';
-import type { ThemeColors } from '../theme';
+import { computeDiff, type DiffLine } from '../diff-viewer.js';
+import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { useTheme } from '../hooks/useTheme.js';
+import type { ThemeColors } from '../theme.js';
 
 export interface FileDiff {
   filePath: string;

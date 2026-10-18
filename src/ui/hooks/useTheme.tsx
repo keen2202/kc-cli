@@ -6,7 +6,7 @@ import {
   type Theme,
   type ThemeTokens,
   type ThemeColors,
-} from '../theme';
+} from '../theme.js';
 
 interface ThemeContextValue {
   theme: Theme;

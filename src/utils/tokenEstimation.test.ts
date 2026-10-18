@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { estimateCompactionSavings } from './tokenEstimation';
+import { estimateCompactionSavings } from './tokenEstimation.js';
 
 describe('estimateCompactionSavings', () => {
   it('estimates positive savings when many failed attempts exist', () => {

@@ -5,11 +5,11 @@
 
 import React from 'react';
 import { Box, Text } from 'ink';
-import { useTheme } from '../hooks/useTheme';
-import { useFocusLayer } from '../hooks/useFocusLayer';
-import type { KeypressEvent } from '../keypress';
-import DiffPreview, { type FileDiff } from './DiffPreview';
-import type { FilePatchPreview } from '../../permissions/protocol';
+import { useTheme } from '../hooks/useTheme.js';
+import { useFocusLayer } from '../hooks/useFocusLayer.js';
+import type { KeypressEvent } from '../keypress.js';
+import DiffPreview, { type FileDiff } from './DiffPreview.js';
+import type { FilePatchPreview } from '../../permissions/protocol.js';
 
 export type PermissionDecision = 'allow' | 'allow_always' | 'deny';
 

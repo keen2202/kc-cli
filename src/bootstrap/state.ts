@@ -1,7 +1,7 @@
 // Global state management
 
-import type { PermissionMode } from '../permissions/protocol';
-import type { Config } from './config';
+import type { PermissionMode } from '../permissions/protocol.js';
+import type { Config } from './config.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AsyncLocalStorage } from 'async_hooks';

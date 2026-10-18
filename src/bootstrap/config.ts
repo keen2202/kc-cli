@@ -4,10 +4,10 @@ import { z } from 'zod';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
-import { logger } from '../services/logger';
+import { logger } from '../services/logger.js';
 // T17: provider id set is owned by the PROVIDER_SPECS table (import-free leaf
 // module — safe to evaluate this early at boot).
-import { PROVIDER_IDS } from '../api/provider-specs';
+import { PROVIDER_IDS } from '../api/provider-specs.js';
 
 export const ConfigSchema = z.object({
   // API Configuration

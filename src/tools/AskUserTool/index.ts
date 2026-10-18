@@ -2,9 +2,9 @@
 
 import * as readline from 'node:readline';
 import { z } from 'zod';
-import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
+import { readonlyAllow, buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 
 const AskUserInputSchema = z.object({
   question: z.string().describe('Question to ask the user'),

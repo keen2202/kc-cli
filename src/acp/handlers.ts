@@ -1,16 +1,16 @@
 // ACP Request Handlers - extracted from server.ts for separation of concerns
 
-import type { ACPRequest, ACPResponse, ACPNotification, ACPSessionInfo } from './types';
-import { QueryEngine } from '../query/QueryEngine';
-import { toolRegistry, registerBuiltInTools } from '../tools';
-import { initializeState, getState } from '../bootstrap/state';
-import type { GlobalState } from '../bootstrap/state';
-import { loadConfig } from '../bootstrap/config';
-import { VERSION } from '../bootstrap/cli-config';
-import type { AgentEvent } from '../state/types';
-import type { StreamEvent } from '../query/protocol';
-import type { LLMProvider } from '../api';
-import { getErrorMessage } from '../utils/errors';
+import type { ACPRequest, ACPResponse, ACPNotification, ACPSessionInfo } from './types.js';
+import { QueryEngine } from '../query/QueryEngine.js';
+import { toolRegistry, registerBuiltInTools } from '../tools.js';
+import { initializeState, getState } from '../bootstrap/state.js';
+import type { GlobalState } from '../bootstrap/state.js';
+import { loadConfig } from '../bootstrap/config.js';
+import { VERSION } from '../bootstrap/cli-config.js';
+import type { AgentEvent } from '../state/types.js';
+import type { StreamEvent } from '../query/protocol.js';
+import type { LLMProvider } from '../api/index.js';
+import { getErrorMessage } from '../utils/errors.js';
 import { v4 as uuidv4 } from 'uuid';
 
 export interface ACPHandlerState {

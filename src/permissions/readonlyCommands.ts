@@ -1,4 +1,4 @@
-import { normalizeCommand, splitSubCommands, expandShellWordSplits } from './commandNormalizer';
+import { normalizeCommand, splitSubCommands, expandShellWordSplits } from './commandNormalizer.js';
 
 // Centralized read-only and low-risk command patterns
 // Single source of truth used by BashTool, GitTool, and PermissionClassifier

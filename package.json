@@ -16,7 +16,7 @@
   "scripts": {
     "dev": "npx tsx src/main.ts",
     "kc": "npx tsx src/main.ts",
-    "build": "tsc",
+    "build": "node scripts/release/clean-dist.mjs && tsc -p tsconfig.build.json && node scripts/release/copy-assets.mjs",
     "prepack": "npm run build && npm run typecheck",
     "typecheck": "tsc --noEmit",
     "test": "npx vitest run",
@@ -24,6 +24,7 @@
     "test:watch": "npx vitest",
     "test:coverage": "npx vitest run --coverage",
     "test:ci": "npx vitest run --coverage --reporter=verbose",
+    "test:package": "node scripts/release/package-smoke.mjs",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
     "format": "eslint src --fix",

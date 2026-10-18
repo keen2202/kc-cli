@@ -2,7 +2,7 @@
 // Prevents cascading failures by tracking service health and rejecting requests
 // when a service is consistently failing.
 
-import { logger } from './logger';
+import { logger } from './logger.js';
 
 export type CircuitState = 'closed' | 'open' | 'half-open';
 

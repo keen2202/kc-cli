@@ -3,11 +3,11 @@
 // and loaded on first Sql invocation via dynamic import.
 
 import { z } from 'zod';
-import { buildTool } from '../../Tool';
-import type { PermissionResult } from '../../permissions/protocol';
+import { buildTool } from '../../Tool.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'node:path';
 import { realpathSync } from 'node:fs';
-import { getState } from '../../bootstrap/state';
+import { getState } from '../../bootstrap/state.js';
 
 const SqlInputSchema = z.object({
   query: z.string().describe('SQL query to execute'),

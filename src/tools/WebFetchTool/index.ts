@@ -1,13 +1,13 @@
 // Web Fetch Tool - Fetch content from URLs
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError, toolFailure } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { secondsToMs } from '../../utils/timeout';
-import { assertFetchableUrl } from '../../utils/ssrf';
-import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary';
-import { VERSION } from '../../bootstrap/cli-config';
+import { buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { secondsToMs } from '../../utils/timeout.js';
+import { assertFetchableUrl } from '../../utils/ssrf.js';
+import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
+import { VERSION } from '../../bootstrap/cli-config.js';
 import * as https from 'https';
 import * as http from 'http';
 

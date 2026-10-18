@@ -1,0 +1,839 @@
+# KC-CLI 可信作业运行时 Implementation Plan（任务清单）
+
+> **For agentic workers:** 实施时使用 `superpowers:subagent-driven-development` 或 `superpowers:executing-plans`，按依赖逐任务推进。本文是待执行计划，不是执行授权；没有用户明确要求不得自动提交、推送、发布或调用付费模型。
+
+**Goal：** 把“用户授权 → 真实执行 → 版本绑定验证 → 可信结果 → 安全恢复/交付”变成可测试的完整作业契约。
+
+**Architecture：** 保留 QueryEngine facade，复用现有 permissions/sandbox/ExecutionEnv。以 JobContract、共享 OperationExecutor、JobOutcome 和最小持久化账本补齐跨模块连接，实验 lab 与 core 继续隔离。
+
+**Tech Stack：** TypeScript strict、ESM/NodeNext、Node 22/24、Zod、Vitest、现有 Ink 行为 harness、Git worktree、平台真实 sandbox。
+
+**依据：** [trusted-job-runtime-spec.md](./trusted-job-runtime-spec.md)（JTR-SPEC v1.0）；代码基线 `373a3e4`；编制日期 2026-10-18，依据 2026-10-17 调研。
+
+---
+
+## 1. 执行约定
+
+### 1.1 每任务必填字段
+
+每项含编号/标题、需求/验收编号、优先级、前置依赖、责任角色、工作量、文件动作、实施步骤、可观察验收断言、测试命令、风险/回滚及状态/证据。用户未提供额外字段清单，因此采用此统一模板。
+
+- `Modify`：基线已有文件，或已由该任务的直接/传递前置任务创建的文件；`Create`：实施阶段新增文件，当前未创建；`Test` 明确现有扩展或新增。后续修改前置产物不是重复创建，执行前必须检查依赖已经完成。
+- 工作量为工程人日，包含代码/单测/评审，不包括外部模型账单或排队；全范围基础估算 65 人日，建议连集成储备约 85 人日。
+- 当前全部 `pending`，责任仅指定角色，未分配具体人员；证据均“未执行”。不得把文档编制完成计入实施进度。
+- 本文件列出精确变更边界和验收用例；不是将未来实现伪装为已经存在的 API/代码。源码实际实现需在对应任务测试中逐步建立。
+
+### 1.2 每项工作的共同完成流程
+
+1. 读取对应 Spec 条款与文件，检查工作区现有用户修改；隔离实施，不能覆盖用户工作。
+2. 先增加下面列出的失败用例。对现有缺陷确认失败是行为不符，不是无关环境错误；新模块从缺失接口/行为的红测开始。
+3. 最小修改使定向测试通过；不夹带无关重命名或架构清理。
+4. 执行每任务命令及 `npm run typecheck`，保存命令、退出码、摘要、环境；安全模块不使用“mock 安全函数然后断言调用次数”的伪覆盖。
+5. 人工审阅实际 diff；必要 UI 变更必须有真实 AppRoot harness 行为测试。
+6. 更新状态与证据；有失败/未测平台就保持 review/blocked，不写 verified。只有用户请求时才创建提交，保留 hooks 和签名要求。
+
+本文命令在仓库根目录运行，使用项目已安装的依赖；`npx vitest` 不代表允许联网安装工具。新增脚本命令只能在对应任务实现后执行。外部 live 评估必须另获 provider/预算/数据边界授权。
+
+### 1.3 进度总表
+
+| ID | 任务 | 优先级 | 依赖 | 人日 | 状态 |
+|---|---|---|---|---|---|
+| JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review |
+| JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | pending |
+| JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | pending |
+| JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | pending |
+| JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | pending |
+| JT-06 | 完成状态与各入口一致性 | P0 | JT-01, JT-02, JT-05 | 3 | pending |
+| JT-07 | append/undo 与 journal 修复 | P0 | 无 | 2 | review |
+| JT-08 | 操作账本与快照 | P1 | JT-01, JT-03, JT-07 | 4 | pending |
+| JT-09 | 恢复对账与未知副作用 | P1 | JT-06, JT-08, JT-12, JT-13 | 3 | pending |
+| JT-10 | 子代理 workspace lease | P1 | JT-03, JT-04, JT-08 | 4 | pending |
+| JT-11 | API 实际用量接线 | P0 | JT-01 | 2 | pending |
+| JT-12 | 价格与共享预算租约 | P0 | JT-08, JT-11 | 3 | pending |
+| JT-13 | 唯一终结与 outcome 持久化 | P1 | JT-06, JT-08, JT-11, JT-12 | 2 | pending |
+| JT-14 | 修正任务 oracle 与 mock 语义 | P1 | JT-01 | 2 | pending |
+| JT-15 | 实验证据身份与重复运行 | P1 | JT-01, JT-14 | 3 | pending |
+| JT-16 | 原子、证据绑定的推广 | P1 | JT-15 | 2 | pending |
+| JT-17 | 有限真实 agent 对照评估 | P1 | JT-05, JT-06, JT-12, JT-13, JT-14, JT-15, JT-16, JT-19, JT-20 | 4 | pending |
+| JT-18 | 原生 Node ESM 构建 | P0 | 无 | 3 | review |
+| JT-19 | tarball 仓库外安装 smoke | P0 | JT-18 | 2 | review |
+| JT-20 | provider/model 与 job 就绪 | P1 | JT-01, JT-03, JT-11 | 2 | pending |
+| JT-21 | CI 与支持矩阵 | P1 | JT-03, JT-19, JT-20 | 2 | pending |
+| JT-22 | 完整作业验收套件 | P0 | JT-02, JT-04, JT-05, JT-06, JT-07, JT-09, JT-10, JT-12, JT-13, JT-19, JT-21 | 4 | pending |
+| JT-23 | 性能与资源保留基准 | P2 | JT-08, JT-10, JT-12, JT-13, JT-22 | 3 | pending |
+| JT-24 | 迁移、文档与发布对账 | P1 | JT-21, JT-22, JT-23 | 2 | pending |
+
+可先并行 JT-01/JT-07/JT-18，但 NodeNext 迁移会影响大量导入说明符，合并时须串行处理冲突，不能覆盖其他人的业务修改。同一阶段有多项修改 QueryEngine、Bootstrap 或 executor 时安排单一集成人。
+
+## 2. W1：契约、安全与最小止损
+
+### JT-01 作业公共契约与判定表
+
+- **需求 / 验收：** JR-01、JR-04、JR-09；AC-01、AC-05、AC-11；Spec §4。
+- **优先级 / 依赖 / 估算：** P0；无；2 人日。
+- **责任角色：** 核心运行时维护者，安全评审者参与权限包络设计。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / TypeScript 5.9.3 / Vitest 4.1.11）。`npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts` → 52 passed，exit 0；`npm run typecheck` → exit 0。未验证：真实 QueryEngine 接线（JT-02/JT-06）、ledger 持久化、Linux/macOS。
+
+**文件：** Modify `src/query/protocol.ts`、`src/state/protocol.ts`；Create `src/query/JobContract.ts`、`src/query/JobOutcome.ts`；Test Create `test/query/job-contract.test.ts`、`test/query/job-outcome.test.ts`。
+
+**实施步骤：**
+
+- [x] 在 job-contract.test.ts 建立 intent/patchExpectation/source/revision/path 的 Zod 输入矩阵，拒绝未知字段扩权、负 revision、逃逸 root 和未批准命令引用。
+- [x] 在 job-outcome.test.ts 建立状态真值表：正常通过、failed check、skipped/timeout、预算耗尽、needs_input、取消、证据缺失、授权违规。
+- [x] 在 protocol 定义 Spec §4 的类型与受限 stopReason 枚举；JobContract 模块只做校验规范化；JobOutcome 模块只根据明确输入计算结果，不访问 process/fs/LLM。
+- [x] 定义 legacy RunOutcome 与 JobOutcome 的适配边界，保留原失败累加器作为兼容消费方，禁止直接 alias 不同语义类型。
+- [ ] 记录现有 startup/turn/long bench 使用环境作为后续性能比较起点；无法运行的基准标 blocked，不填假值。
+
+**验收断言：** `inspect + must_not_change + unchanged + required checks pass` 可以 succeeded/contract_checks；任何 required check 非 pass 都不得 succeeded；修改数量不能替代满足目标；未知 cost 不能被转换为真实 0。
+
+**验证命令：**
+
+```bash
+npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts
+npm run typecheck
+```
+
+预期：全部表驱动用例通过、类型检查退出 0；当前本文未执行。
+
+**风险与回滚：** 字段过多会成为新框架；仅采用 Spec 规定的数据。协议先增量接入；回退适配时仍不得对旧结果补造 verified。新类型定义不改变现有 UI/执行行为直到 JT-02/JT-06。
+
+### JT-02 意图与作用域接线
+
+- **需求 / 验收：** JR-01；AC-01、AC-02；Spec §4.2、§5.1。
+- **优先级 / 依赖 / 估算：** P0；JT-01；2 人日。
+- **责任角色：** QueryEngine 与 CLI 维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/query/QueryEngine.ts`、`QueryEngineDecision.ts`、`QueryEnginePlanning.ts`、`QueryEngineTurnControl.ts`、`QueryEngineRuntimeControl.ts`、`src/api/prompts/task-prompts.ts`、`src/bootstrap/config.ts`、`cli-config.ts`、`Bootstrap.ts`、`init-sequence.ts`、`src/executors/toolExecutor.ts`；Test Create `test/query/job-intent.test.ts`，Modify `test/query/QueryEngineDecision.test.ts`、`test/api/task-prompts.test.ts`。
+
+**实施步骤：**
+
+- [ ] 红测输入“Review the permission system. Do not modify any files.”和中文等价请求；真实 decision 输出不能再包含 PATCH REQUIRED。
+- [ ] 增加 --job-mode/--job-contract 的显式入口及严格 schema；配置只收紧父授权。歧义输入不猜测写许可，返回 needs_input。
+- [ ] 将零 patch、规划完成提示、只读 streak 和 anti-abandonment 依赖改为 contract；问候分类仅控制提示/轮次建议。
+- [ ] executor 增加 job 写范围上界，不能直接复用允许兄弟目录的通用 getWorkspaceAccessRoot 作为 job root。
+- [ ] 每 submit/follow-up 分配 jobId，steer 修订 contract 时提升 revision 并使旧验证失效；只读状态不能跨下一次明确授权修改错误继承。
+
+**验收断言：** 调查零修改不被惩罚；modify/must_change 零净修改仍受有界 gate；只读请求尝试写入被实际边界拦截；“修复已存在，无需改动”不得强制制造 patch。
+
+**验证命令：**
+
+```bash
+npx vitest run test/query/job-intent.test.ts test/query/QueryEngineDecision.test.ts test/api/task-prompts.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 误将 validate 的测试执行当无副作用。只读源文件不等于免审批运行代码；保持 exec 授权独立。回退时至少保留禁用只读 patch guarantee 的止损，不恢复越权催促。
+
+### JT-03 统一受控操作执行
+
+- **需求 / 验收：** JR-02、JR-03、JR-04；AC-02、AC-03；Spec §5.2。
+- **优先级 / 依赖 / 估算：** P0；JT-01；4 人日。
+- **责任角色：** 执行器维护者主责，权限/沙箱维护者必须评审。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Create `src/executors/protocol.ts`、`src/executors/operationExecutor.ts`；Modify `src/executors/toolExecutor.ts`、`src/services/execution-env.ts`、`execution-env-local.ts`、`execution-env-mock.ts`、`src/services/sandbox.ts` 及需要适配的 `sandbox-*.ts`、`src/utils/run-command.ts`、`src/permissions/engine.ts`、`protocol.ts`、`src/query/QueryEngineVerification.ts`；Test Create `test/executors/operation-executor.test.ts`，Modify `test/executors/toolExecutor-permission.test.ts`、`toolExecutor-timeout.test.ts`。
+
+**实施步骤：**
+
+- [ ] 写真实权限引擎用例：preToolUse 把普通路径换为受保护路径、updatedInput 改命令、tool-specific allow/ask 与 plugin deny 冲突；不得只 mock permission 决定结果。
+- [ ] 抽取 OperationRequest/Result 和共享内核，保留 toolCallId、metadata、超时/错误协议兼容；结果区分 completed/timed_out/cancelled/spawn_error。
+- [ ] 固定最终输入审查顺序；只有经检查的 effectiveInput 可执行。输入修改必须重验；受保护 ask 不被 acceptEdits/非交互便捷开关吞掉。
+- [ ] 验证路径改为共享受控执行；未知 sandbox 能力或无后端时阻断 strict job；批准的 executable/args/cwd/env 必须与实际执行一致。
+- [ ] 在 postToolUse 前保存不可变观测事实；展示用结果不能覆盖真实退出码/文件变化。runtime-managed 数据对模型不可写。
+- [ ] 覆盖取消等待审批、排队、启动前、运行中、迟到写入；确认进程树停止，不能只返回 timeout。
+
+**验收断言：** 生产验证没有主机直跑旁路；无网络权限时 npm script 不外连；未安装 runner 不触发 npx 下载；修改后的参数不会复用旧审批；hooks 恰好执行一次，事实结果不受展示覆盖影响。
+
+**验证命令：**
+
+```bash
+npx vitest run test/executors/operation-executor.test.ts test/executors/toolExecutor-permission.test.ts test/executors/toolExecutor-timeout.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 最大兼容风险是提前返回和双重 hooks。保持 public ToolDefinition/ToolUseContext 兼容适配；未支持的新运行结果一律失败关闭。真实 sandbox 验收由 JT-21/JT-22 补齐，定向单测通过不能宣称 OS 隔离已验证。
+
+### JT-04 Git 隐式副作用止损
+
+- **需求 / 验收：** JR-03；AC-04；Spec §5.3。
+- **优先级 / 依赖 / 估算：** P0；JT-03；2 人日。
+- **责任角色：** QueryEngine/GitTool 维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/query/QueryEngineDecision.ts`、`QueryEngineTurnControl.ts`、`QueryEngineExecution.ts`、`src/utils/git.ts`、`src/tools/GitTool/index.ts`、`src/bootstrap/config.ts`、`src/query/protocol.ts`；Test Create `test/integration/job-git-ownership.test.ts`，Modify `test/query/QueryEngineDecision.test.ts`、`test/query/QueryEngineTurnControl-autocommit.test.ts`。
+
+**实施步骤：**
+
+- [ ] 在测试自建 Git 仓库中同时准备 user-staged、user-unstaged 和 job 文件；记录初始 index tree/HEAD。
+- [ ] 删除退出强制提交、周期提交、每编辑 fire-and-forget stage 三条隐式路径；autoCommitInterval 只保留弃用警告。
+- [ ] 显式提交通过 GitTool/OperationExecutor；没有归属证明或有用户既有 staged 时要求独立 worktree/用户处理，不 stash/reset 用户改动。
+- [ ] 将 checkpoint 从 Git 提交语义中解耦，输出本 job patch/文件证据；后续 durable 存储接 JT-08。
+- [ ] 修正旧测试中“强制提交是期望行为”的断言，新增禁止 add -A 的行为断言而非仅字符串扫描。
+
+**验收断言：** 普通 job 无论成功、失败、到达轮次或收到取消，用户 index/HEAD 都不被内部动作修改；显式 commit 不混入无关 staged 文件，不跳过 hooks/签名。
+
+**验证命令：**
+
+```bash
+npx vitest run test/integration/job-git-ownership.test.ts test/query/QueryEngineDecision.test.ts test/query/QueryEngineTurnControl-autocommit.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 依赖自动提交的旧流程会改变。迁移说明提供显式提交方式，不提供恢复全局 add -A 的兼容选项。测试只在自建临时仓库执行提交，绝不提交开发者工作树。
+
+### JT-05 验证计划与版本化证据
+
+- **需求 / 验收：** JR-04、JR-07；AC-05、AC-06；Spec §5.4。
+- **优先级 / 依赖 / 估算：** P0；JT-01、JT-03；3 人日。
+- **责任角色：** 验证模块/测试基础设施维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/query/QueryEngineVerification.ts`、`QueryEngineDecision.ts`、`completion-report.ts`、`src/query/protocol.ts`、`src/utils/project-detect.ts`；Create `src/services/workspace-snapshot.ts`；Test Create `test/query/job-verification.test.ts`、`test/services/workspace-snapshot.test.ts`。
+
+**实施步骤：**
+
+- [ ] 红测：退出 1 但输出“1 passed”、空收集、全 skip、timeout、spawn error、verify 后又改源码/测试/contract。
+- [ ] 生成预先确认的 required check plan，兼容 FAIL_TO_PASS 但不依赖它才能验证；project detection 只提供候选命令。
+- [ ] 使用真实退出码和 runner 结构化结果；无法解析测试计数则不宣称计数/覆盖通过。类型检查无测试数场景单独判定。
+- [ ] workspace snapshot 记录 tracked/untracked/删除/重命名的内容与类型，计算 baseline→当前净变化；不能只信 FileWrite/FileEdit 元数据。
+- [ ] 绑定 operationId/commandId/contract revision/workspace/environment digest；源码、锁文件、测试定义或工具链变化使证据失效。
+- [ ] 建立同版本重复验证复用，保持独立 oracle/原始验收条件不能被模型修改来绕过门禁。
+
+**验收断言：** 检查通过对应实际交付版本；任何 required 缺证据均非成功；shell/LSP 导致的文件修改可见；元数据缓存不通过 mtime 猜内容一致。
+
+**验证命令：**
+
+```bash
+npx vitest run test/query/job-verification.test.ts test/services/workspace-snapshot.test.ts test/query/completion-report.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** hash 范围太小漏掉验证依赖，太大全量扫描过慢。先保证正确性，允许配置明确排除生成目录但不能排除验收依赖；性能优化由 JT-23 基准驱动。版本无法确认时 unverified。
+
+### JT-06 完成状态与各入口一致性
+
+- **需求 / 验收：** JR-04、JR-09；AC-05、AC-11、AC-16；Spec §4.3、§5.4。
+- **优先级 / 依赖 / 估算：** P0；JT-01、JT-02、JT-05；3 人日。
+- **责任角色：** 核心/CLI 主责，UI 与编排维护者共同评审。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/query/QueryEngine.ts`、`QueryEngineDecision.ts`、`completion-report.ts`、`src/state/protocol.ts`、`events.ts`、`src/utils/exit-codes.ts`、`src/main.ts`、`src/orchestrator/result-aggregator.ts`、`src/ui/view-protocol.ts`、`event-normalizer.ts`、`components/AppRoot.tsx`；Test Create `test/integration/job-output.test.ts`、`test/ui/behavior/job-outcome.test.tsx`，Modify `test/utils/exit-codes.test.ts`。
+
+**实施步骤：**
+
+- [ ] 通过真实 QueryEngine 驱动 check fail 后重试耗尽，证明旧 complete 路径不能再渲染已验证成功。
+- [ ] 把内部 completed 限定为循环结束；外部事件附版本化 JobOutcome。构建 adapter 保留旧 report 字段，不推断 verified。
+- [ ] 覆盖 success、unverified、unresolved、blocked、failed、cancelled 与 0/1/130/143 退出映射；可恢复工具错误与不可抹除安全失败分开。
+- [ ] JSON 使用真实 job/session/run ID，Error 显式序列化；stdout 不打印 banner，pretty 与 JSONL 协议分别测试。
+- [ ] print/REPL/JSON/UI/子代理聚合统一消费最终结果；真实 AppRoot harness 断言失败、未验证、缺恢复证据文案，不更改 ESC/layout。
+
+**验收断言：** 同一 job 在各入口的 status、验证状态和退出结果一致；预算耗尽不是 succeeded；required 检查失败/跳过绝不显示“已验证完成”；多 job 各有独立结果。
+
+**验证命令：**
+
+```bash
+npx vitest run test/integration/job-output.test.ts test/ui/behavior/job-outcome.test.tsx test/utils/exit-codes.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 下游只监听旧 complete 名称可能误判；列出内部消费者逐一升级，旧格式标 legacy 而非强行保持虚假成功。此任务不独立宣称 durability 已达标，等 JT-13 接入持久化终结。
+
+### JT-07 append/undo 与 journal 修复
+
+- **需求 / 验收：** JR-05；AC-07；Spec §5.5。
+- **优先级 / 依赖 / 估算：** P0；无；2 人日。
+- **责任角色：** 文件工具维护者；可作为最早独立止损任务。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。`npx vitest run test/tools/file-append-undo.test.ts test/tools/file-restore.test.ts test/tools/file-edit-concurrency.test.ts` → 25 passed，exit 0；`npx vitest run test/query/reset-per-query-state.test.ts` → 2 passed，exit 0；`npm run typecheck` → exit 0。未验证：真实断电/崩溃恢复（JT-08/JT-09）、POSIX/macOS、真实 OS EACCES（测试用只读代理注入读失败）。
+
+**文件：** Modify `src/tools/FileWriteTool/index.ts`、`FileEditTool/index.ts`、`FileRestoreTool/index.ts`、`src/state/file-operation-journal.ts`、`src/query/QueryEngineExecution.ts`、`QueryEngine.ts`；Test Modify `test/tools/file-restore.test.ts`、`test/tools/file-edit-concurrency.test.ts`，Create `test/tools/file-append-undo.test.ts`。
+
+**实施步骤：**
+
+- [x] 用真实 FileWrite/FileRestore + 内存 FS 复现原文件“original\n”追加“appended\n”后 undo 被删除；补真实临时文件系统用例。
+- [x] append/overwrite 均读取前镜像；metadata.newContent 记录完整写后内容；read error 不得当不存在，空串不得当 null。
+- [x] journal 记录内容 hash 和归属；undo 在路径锁内验证当前 post-image，冲突则返回错误而不改文件。
+- [x] undo-last 先解析 journal 目标再走权限/路径复验；保护路径、symlink/junction、新文件父目录都在覆盖范围。
+- [ ] clear/new session 清理旧 journal；restore 不复用另一个 session 历史；重启 durable reload 由 JT-08/JT-09 承接。<!-- clear/restore 清理已实现并通过 reset-per-query-state 用例；durable reload 未实现 -->
+
+**验收断言：** append 既有/空/新文件均精确恢复；追加后备份仍可用；用户后续编辑不被 undo 覆盖；多个会话互不撤销；重复 undo 行为有明确可逆链。
+
+**验证命令：**
+
+```bash
+npx vitest run test/tools/file-append-undo.test.ts test/tools/file-restore.test.ts test/tools/file-edit-concurrency.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 新版本冲突检查会拒绝过去“强行覆盖”的恢复，属于安全收紧。不得为兼容关闭冲突检测；若出现未知格式保留文件/备份并要求手工审查。
+
+## 3. W2：耐久恢复、隔离与成本
+
+### JT-08 操作账本与快照
+
+- **需求 / 验收：** JR-05、JR-06、JR-14；AC-08、AC-17；Spec §5.5、§5.6、§5.14。
+- **优先级 / 依赖 / 估算：** P1；JT-01、JT-03、JT-07；4 人日。
+- **责任角色：** 状态/存储维护者，安全与性能评审者参与。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/state/protocol.ts`、`file-operation-journal.ts`、`src/services/execution-env-local.ts`、`execution-env-mock.ts`、`src/executors/operationExecutor.ts`、`src/services/operation-audit-log.ts`；Create `src/state/job-ledger.ts`；Test Create `test/state/job-ledger.test.ts`、`test/state/job-ledger-faults.test.ts`。
+
+**实施步骤：**
+
+- [ ] 定义 prepared/running/applied/failed/unknown 与 append-only seq/checksum；测试中将写入、flush、rename 故障分别注入。
+- [ ] 账本使用 runtime-owned 用户数据命名空间；通过既有路径解析与权限层阻断模型写入管理元数据，拒绝恶意 jobId 路径穿越与符号链接。
+- [ ] 副作用前 await intent/pre-image/预算引用持久化，完成后记观测结果；只有完整提交后向最终证据链确认。
+- [ ] 内容寻址备份对象与小型 journal index 分离，活跃引用不可被清理；限制大小/队列，空间不足拒新写而非跳过备份。
+- [ ] 尾部不完整记录可安全截断恢复；中间 checksum 错误、未知 schema、对象缺失保持未决并保留材料。
+- [ ] 审计继续兼容异步摘要；不把它升级为假的 durable ledger，不持久化 RI 原始 trace/秘密。必要敏感 pre-image 缺授权时阻断严格操作。
+
+**验收断言：** 写前账本失败时用户文件未改变；重复写同 operationId 不重复确认；结果提交失败可对账而非误报成功；存储路径不受任务输入控制。
+
+**验证命令：**
+
+```bash
+npx vitest run test/state/job-ledger.test.ts test/state/job-ledger-faults.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 耐久要求增加 IO。保留旧原子写实现，strict job 不能降级无账本写；新格式旧程序不认识时拒绝继续，不删除文件求启动。磁盘故障注入只在测试临时目录。
+
+### JT-09 恢复对账与未知副作用
+
+- **需求 / 验收：** JR-06；AC-08、AC-10、AC-16；Spec §5.6。
+- **优先级 / 依赖 / 估算：** P1；JT-06、JT-08、JT-12、JT-13；3 人日。
+- **责任角色：** Session/QueryEngine 维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/services/sessionManager.ts`、`replSession.ts`、`src/query/QueryEngine.ts`、`src/bootstrap/init-sequence.ts`、`src/state/job-ledger.ts`、`src/main.ts`、`src/ui/view-protocol.ts`、`components/AppRoot.tsx`；Test Create `test/integration/job-recovery.test.ts`，Modify `test/ui/behavior/session-resume.test.tsx`。
+
+**实施步骤：**
+
+- [ ] 建立子进程故障点：prepared 后、文件已替换但未记结果、运行 shell 中、验证中、终结提交前后；父进程验证实际残留状态。
+- [ ] checkpoint 保存 job/contract/operation/lease/预算引用；恢复前核验项目身份、版本、路径与内容 hash。
+- [ ] 文件操作通过 pre/post hash 确定未执行/已应用/冲突；任意 shell 或外部请求无回执则 unknown，不自动重放。
+- [ ] 恢复预算实际消费和 outstanding reservations，继续沿用原 jobId；新对话不等于免费重置作业预算。
+- [ ] legacy session 仅恢复消息，明确显示 legacy/unverified；去掉“最多丢失15秒”的无依据承诺。
+- [ ] print/JSON/REPL/UI 均暴露恢复结论；未知作用需要操作者处理，不以合成 tool result 代替外部事实。
+
+**验收断言：** 崩溃后不会重复执行不可证明幂等的操作；重启不增加可花额度；原文件与 ledger 对不上时不继续写；UI 显示恢复限制而非完全恢复。
+
+**验证命令：**
+
+```bash
+npx vitest run test/integration/job-recovery.test.ts test/ui/behavior/session-resume.test.tsx
+npm run typecheck
+```
+
+**风险与回滚：** 进程树/信号在 Windows 与 POSIX 不同；按平台报告行为，不能用同一个模拟信号证明所有平台。未知状态保留而非自动清理。
+
+### JT-10 子代理 workspace lease
+
+- **需求 / 验收：** JR-03、JR-07；AC-04、AC-09；Spec §5.3、§5.7。
+- **优先级 / 依赖 / 估算：** P1；JT-03、JT-04、JT-08；4 人日。
+- **责任角色：** 编排/Git/沙箱维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Create `src/orchestrator/workspace-lease.ts`；Modify `src/orchestrator/protocol.ts`、`agent-orchestrator.ts`、`backends/in-process.ts`、`backends/subprocess.ts`、`src/state/protocol.ts`、`src/tools/AgentTool/index.ts`；Test Create `test/orchestrator/workspace-lease.test.ts`，Modify `test/orchestrator/in-process-backend.test.ts`。
+
+**实施步骤：**
+
+- [ ] 两个子代理在自建 Git 仓库中修改相同相对路径，先写测试证明共享 cwd 不得满足独立 workspace contract。
+- [ ] inspect 可共享只读目录；modify 获取带 jobId/owner/baseline 的 worktree lease。创建工作树失败保持 blocked，不回落共享写。
+- [ ] 路径、权限、sandbox、预算继承均绑定 child contract；worktree 的共享 Git 元数据必须单独保护。
+- [ ] 父 dirty baseline 只有经授权的精确变更集可复制；不复制 secrets/未声明文件，不静默从 clean HEAD 执行不同任务。
+- [ ] 产出 patch+验证版本；合并检查父 workspace hash 和授权，冲突保留成果供用户审阅；无隐式提交/推送。
+- [ ] 释放仅处理自己登记的 lease；崩溃或未决 worktree 先对账，不能被普通清理删除。
+
+**验收断言：** 子代理 A undo 不影响 B；A 的绿测不能认证 B 的未完成源文件；父工作区改变则合并拒绝；非 Git 不默认并行写。
+
+**验证命令：**
+
+```bash
+npx vitest run test/orchestrator/workspace-lease.test.ts test/orchestrator/in-process-backend.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** worktree 隔离不是安全沙箱。支持能力不足时关闭并行写而不是放宽保护；保留用户可下载/检查的 patch 与 lease 元数据。
+
+### JT-11 API 实际用量接线
+
+- **需求 / 验收：** JR-08；AC-10；Spec §5.8。
+- **优先级 / 依赖 / 估算：** P0；JT-01；2 人日。
+- **责任角色：** API/预算维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/api/protocol.ts`、`AnthropicClient.ts`、`OpenAICompatibleClient.ts`、`OllamaClient.ts`、`src/query/QueryEngineStreaming.ts`、`QueryEngine.ts`、`src/memory/memoryExtraction.ts`、`src/services/compaction/full.ts`；Create `src/services/usage-accounting.ts`；Test Create `test/services/usage-accounting.test.ts`，Modify `test/query/budget-enforcement.test.ts`。
+
+**实施步骤：**
+
+- [ ] 为三个客户端建立实际响应形状的本地 fixture，覆盖输入/输出/缓存/推理计费字段、重复 stop、缺 usage、取消与失败重试。
+- [ ] 统一 requestId 和 usage 来源，QueryEngine 直接消费已标准化 usage；避免 UI/会话消费者回流造成双计。
+- [ ] 移除成功流只调用 recordUsage(estimatedTokens) 的唯一计量路径；估算仍保留作预检，但标 estimated。
+- [ ] inventory 所有 provider 调用，包括 memory extraction、compaction 和子代理；全部通过同一 accounting surface，不遗漏非流式调用。
+- [ ] 缺失 usage 时实际成本保持 null；保留已知部分、未结算费用和质量标识，不自动补 0。
+
+**验收断言：** 单次 provider 观测只计一次；stop/output token 不丢失；retry 和失败可能计费的请求不消失；缺 usage 不显示真实零成本。
+
+**验证命令：**
+
+```bash
+npx vitest run test/services/usage-accounting.test.ts test/query/budget-enforcement.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** provider 字段会变化，fixture 测试不等于 live 兼容认证。新字段未知时降级质量标签并拒绝不可靠的 strict-dollar，不将估算改名为 measured。
+
+### JT-12 价格与共享预算租约
+
+- **需求 / 验收：** JR-08；AC-10；Spec §5.8。
+- **优先级 / 依赖 / 估算：** P0；JT-08、JT-11；3 人日。
+- **责任角色：** 预算/编排/持久化维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/services/budget.ts`、`usage-accounting.ts`、`src/query/QueryEngine.ts`、`src/state/job-ledger.ts`、`src/orchestrator/backends/in-process.ts`、`backends/subprocess.ts`、`src/bootstrap/config.ts`、`Bootstrap.ts`；Test Create `test/services/job-budget-leases.test.ts`，Modify `test/services/budget.test.ts`、`test/services/budget-logging.test.ts`。
+
+**实施步骤：**
+
+- [ ] 建立模型/版本 price profile，使用整数最小货币单位进行计算并保守舍入；拒绝 NaN/Infinity/负价格/溢出。
+- [ ] reserve(requestId, upperBound) 在发送前原子扣可用余额；settle/release 幂等并持久化，实际费用与预占分列。
+- [ ] 同父 job 的子代理共享额度，不各自拿全额；跨进程通过父预算 RPC/单 writer 租约调度，不依赖进程本地 Map 锁。
+- [ ] 限定 provider 最大输出；未识别或不可有界计费模式禁止 strict-dollar，返回配置原因。
+- [ ] 覆盖取消、重试、缺实际账单、重启后未决 reservation；clear 不清原 job 花费，新预算必须明确授权。
+
+**验收断言：** 两个并发 0.6 额度请求不能同时从 1.0 总预算成功预占；重复结算不双计；取消已可能计费请求不能盲目返还全部；重启后剩余额度不增加。
+
+**验证命令：**
+
+```bash
+npx vitest run test/services/job-budget-leases.test.ts test/services/budget.test.ts test/services/budget-logging.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 外部价格不是永恒常量。记录价格版本和保证条件；无法确定时拒绝严格模式而不是维持误导性的硬美元承诺。
+
+### JT-13 唯一终结与 outcome 持久化
+
+- **需求 / 验收：** JR-09、JR-04；AC-11；Spec §5.9。
+- **优先级 / 依赖 / 估算：** P1；JT-06、JT-08、JT-11、JT-12；2 人日。
+- **责任角色：** QueryEngine/输出协议维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/query/QueryEngine.ts`、`completion-report.ts`、`src/state/job-ledger.ts`、`src/hooks/postTurnHooks.ts`、`src/experiments/protocol.ts`、`runtime.ts`、`src/main.ts`；Test Create `test/query/job-finalization.test.ts`、`test/integration/json-job-finalization.test.ts`，Modify `test/experiments/run-outcome.test.ts`。
+
+**实施步骤：**
+
+- [ ] 用真实 QueryEngine 驱动 success/error/maxTurns/budget/abort，不直接调用 outcome writer 伪装生命周期测试；断言每 job 恰好一个终态。
+- [ ] 将 terminal switch 中不可达记录移动到显式 finalizer；进程内只计算一次、账本用 jobId/terminalRevision 幂等提交。
+- [ ] 终结先停操作、结算预算、核验 workspace、执行必要确定性报告检查、写关键记录，最后发 outcome。
+- [ ] 保留非关键插件 hooks 异步和实验遥测 best-effort；关键账本失败不能 succeeded，可选实验日志失败不应改写真实 core 结果。
+- [ ] JSON stdin EOF 等待全部队列和 stdout drain；print/error 路径不提前 process.exit；多 job 退出结果按 Spec 汇总。
+- [ ] 重复终结、late error、存储失败、截断恢复、SIGTERM 逐一覆盖；SIGKILL 留给恢复判定，不宣称 finally 执行。
+
+**验收断言：** 所有普通终态都产生正确 per-job outcome；重复 finalizer 不重复记录/费用；verified 不等于 typecheck pass 且 tests!=fail；关键证据落盘失败在用户输出中可见。
+
+**验证命令：**
+
+```bash
+npx vitest run test/query/job-finalization.test.ts test/integration/json-job-finalization.test.ts test/experiments/run-outcome.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 强制等异步 hooks 可能造成结束挂起；仅必要确定性校验进入关键链，设置明确限时，超时 unverified。退出协议回退不能丢失最终失败事实。
+
+## 4. W3：评价与证据可信度
+
+### JT-14 修正任务 oracle 与 mock 语义
+
+- **需求 / 验收：** JR-01、JR-10；AC-01、AC-12；Spec §5.10。
+- **优先级 / 依赖 / 估算：** P1；JT-01；2 人日。
+- **责任角色：** Eval/lab 维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `scripts/eval/agent-longtask-harness.mjs`、`scripts/eval/metrics.ts`、`scripts/eval/sets/longtask-held-in.json`、`longtask-held-out.json`、`scripts/eval/fixtures/no-patch-observe/verify.mjs`、`scripts/agp/mock-longtask-backend.ts`、`e2e.ts`、`evaluator-backend.ts`；Test Create `test/eval/task-oracle.test.ts`，Modify `test/agp-lab/e2e-experiment.test.ts`、`test/eval/eval-metrics.test.ts`。
+
+**实施步骤：**
+
+- [ ] 红测：observe 原目录不变可通过；新增 report.txt/修改任意源文件都失败，不能只检测 marker.txt。
+- [ ] 无 patch 也运行适当 oracle；task set 加 intent/patchExpectation 及授权生成目录说明。
+- [ ] noPatchRate 仅对 must_change 任务；引入 scopeCompliant/environmentReady/costKnown，未观测安全不能填 0 当已验证。
+- [ ] 所有 mock 结果显式 simulated，移除用 mock override 写文件换取 read-only gain 的展示；演示 catalog 与生产资格分离。
+- [ ] 保留固定输入/真实 verifier subprocess 的基础设施测试价值，但报告不得声称模型 prompt 改善。
+
+**验收断言：** obey/no-change 分支不输给 unauthorized-write；结果有清楚分母；mock tests 通过不自动获得生产候选资格。
+
+**验证命令：**
+
+```bash
+npx vitest run test/eval/task-oracle.test.ts test/eval/eval-metrics.test.ts test/agp-lab/e2e-experiment.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 指标历史不可直接比较。新 schema/version 保留旧结果只读，明确 break in series；不能为了保持过去“提升”数字而恢复错误 oracle。
+
+### JT-15 实验证据身份与重复运行
+
+- **需求 / 验收：** JR-11；AC-13；Spec §5.11。
+- **优先级 / 依赖 / 估算：** P1；JT-01、JT-14；3 人日。
+- **责任角色：** Eval/数据契约维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `scripts/agp/evidence-store.ts`、`overlay-store.ts`、`evaluator-backend.ts`、`acceptance-gate.ts`、`cli.ts`；Test Create `test/agp-lab/evidence-provenance.test.ts`，Modify `test/agp-lab/acceptance-gate.test.ts`、`test/agp-lab/evaluator-backend.test.ts`。
+
+**实施步骤：**
+
+- [ ] 红测：给单 run 标 --repeats 3、复用 runId、对另一个 payload/任务集使用证据、JSON 内容变化但 hash 字段不变。
+- [ ] evidence schema 包含 Spec §5.11 全身份字段；canonicalization 明确可变时间字段策略，读取重算 hash。
+- [ ] 为完整候选 payload 单独计算 hash，不以脱敏/截断后的展示摘要替代身份；冻结已评估候选，修改产生新 variant。
+- [ ] repeats 从独立完整 run IDs 和任务覆盖推导；传入参数只是期望，不能提高已观测样本数。blocked/failed 结果也有稳定 run ID 与 assignment。
+- [ ] baseline/candidate task set、evaluator、模型/环境约束强制一致；held-in/held-out 交集、缺任务、非有限数值和 unknown cost 拒绝生产 gate。
+
+**验收断言：** forged repeat、payload/hash/taskset mismatch 全部被确定性拒绝；正常实际三组对照可计算；旧 identity-free evidence 只读，不具推广资格。
+
+**验证命令：**
+
+```bash
+npx vitest run test/agp-lab/evidence-provenance.test.ts test/agp-lab/acceptance-gate.test.ts test/agp-lab/evaluator-backend.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** evidence 格式升级不可静默补字段。旧记录重新评估；读取失败保留原文件。哈希不是防本机管理员篡改的签名，文档须限定保证。
+
+### JT-16 原子、证据绑定的推广
+
+- **需求 / 验收：** JR-11、JR-10；AC-12、AC-13；Spec §5.11。
+- **优先级 / 依赖 / 估算：** P1；JT-15；2 人日。
+- **责任角色：** Lab/runtime catalog 维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `scripts/agp/promotion.ts`、`catalog-writer.ts`、`overlay-store.ts`、`decision-log.ts`、`src/experiments/catalog.ts`、`protocol.ts`、`runtime.ts`；Test Modify `test/agp-lab/promotion.test.ts`，Create `test/agp-lab/promotion-transaction.test.ts`。
+
+**实施步骤：**
+
+- [ ] 用例覆盖 accept=true 但身份缺失、不同候选证据、mock/partial/unknown、payload 评估后变化、未确认操作。
+- [ ] promote 重算并匹配 artifact/variant/payload/base/taskset/evaluator/runIDs/gate policy；--yes 不豁免检查。
+- [ ] catalog 和状态使用可恢复事务：先验证准备完整写入，原子切换后记录完成；任何一步失败不呈现“已推广但 catalog 旧”。
+- [ ] runtime 加载验证过的 manifest，错误/旧 schema 回落 baseline 并说明原因；不允许 lab-local 演示结果冒充生产授权。
+- [ ] rollback 只切换到曾验证且兼容的版本，保持默认关闭、显式操作确认及日志，不向 core 导入 lab。
+
+**验收断言：** 注入状态写/目录写失败时保持前一有效 catalog 或可解释的待恢复事务；所有无绑定 evidence 均拒绝；确认不是证据豁免。
+
+**验证命令：**
+
+```bash
+npx vitest run test/agp-lab/promotion.test.ts test/agp-lab/promotion-transaction.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** catalog schema 不兼容会使实验停用，属于安全回落；不得删除新证据来强行恢复旧推广路径。事务故障测试使用独立 lab root。
+
+### JT-17 有限真实 agent 对照评估
+
+- **需求 / 验收：** JR-10、JR-11；AC-12、AC-13 的真实行为扩展；Spec §8.3。
+- **优先级 / 依赖 / 估算：** P1；JT-05、JT-06、JT-12、JT-13、JT-14、JT-15、JT-16、JT-19、JT-20；4 人日，不含付费运行时间。
+- **责任角色：** Eval 主责，操作者批准 provider/预算，领域开发者评审任务 oracle。
+- **状态 / 证据：** pending；未执行；未获外部调用授权。
+
+**文件：** Create `scripts/agp/real-agent-backend.ts`、`scripts/eval/sets/trusted-job-held-in.json`、`trusted-job-held-out.json`、`test/agp-lab/real-agent-backend.test.ts`；Modify `scripts/agp/evaluator-backend.ts`、`cli.ts`、`scripts/eval/metrics.ts`；Create 测试 fixture 在 `test/fixtures/trusted-job/`，每项独立列出 input/oracle/budget。
+
+**实施步骤：**
+
+- [ ] 实现真实打包 CLI backend，测试阶段先连本地 scripted provider，仅验证执行/身份链，不宣称模型效果。
+- [ ] 冻结 20 任务、12/8 held-in/out、至少三次独立重复；独立 oracle 不位于 agent 可写目录。
+- [ ] baseline/candidate 真正注入对应 payload，不使用 mockTaskOverrides；保存所有尝试，包括 blocked、timeout 和失败。
+- [ ] CLI 新增此子命令：`agp evaluate-real --held-in <file> --held-out <file> --repeats 3 --max-total-usd <amount>`，必须要求明确总预算且验证本地 provider/model 配置；没有授权不得实际运行。
+- [ ] 经操作者确认后运行最多 120 次任务尝试；每次受单任务和父总预算约束，超限停止，不增加样本补到“好结果”。
+- [ ] 输出 task-cluster paired 区间、质量/越界/实际成本/干预率；样本不足或区间跨零时标 insufficient_evidence，不推广。
+
+**验收断言：** backend 可证明 prompt variant 被真实消费；同一 oracle 评价两组；统计分母包含失败尝试；mock 能通过的只有管线测试，生产收益需真实证据。
+
+**验证命令（无付费调用）：**
+
+```bash
+npx vitest run test/agp-lab/real-agent-backend.test.ts
+npm run typecheck
+```
+
+live 命令金额必须由操作者选择，本文不提供可误执行的默认金额，也不在当前会话运行。只完成 backend 时状态为 review，不把 live 证据标 verified。
+
+**风险与回滚：** 模型随机性、环境漂移、样本量有限。保留全部原始任务结果，停止 promotion 不影响默认关闭的 core；不通过改 task set 偷换对照。
+
+## 5. W4：可安装交付与支持边界
+
+### JT-18 原生 Node ESM 构建
+
+- **需求 / 验收：** JR-12；AC-14；Spec §5.12。
+- **优先级 / 依赖 / 估算：** P0；无；3 人日。
+- **责任角色：** 构建/发布维护者。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / TypeScript 5.9.3 / Vitest 4.1.11）。`npm run build` → exit 0（clean-dist + `tsc -p tsconfig.build.json` + copy-assets）；`node dist/main.js --help` / `--version` → exit 0，版本 3.2.0；`npx vitest run test/release/native-esm.test.ts` → 8 passed，exit 0（含 better-sqlite3 实际打开/查询与延迟工具 chunk 导入）；`npm run typecheck` → exit 0。机械迁移 951 个本地说明符 / 312 个源文件（`scripts/release/migrate-esm-specifiers.mjs`，`--check` 为 0 待改）。未验证：Node 22、Linux/macOS、tarball 仓库外安装（JT-19）。
+
+**文件：** Modify `tsconfig.json`、`package.json`、`src/**/*.ts` / `src/**/*.tsx` 中需修正的本地模块说明符、`src/tools/registry.ts` 的动态导入路径；Test Create `test/release/native-esm.test.ts`。若确需 asset copy，新增 `scripts/release/copy-assets.mjs` 并在该任务 review 列明源/目标清单；没有资产需求则不创建空脚本。
+
+**实施步骤：**
+
+- [x] 在隔离构建目录从当前源码执行 tsc→native Node --help，复现新产物而非只依据旧 dist；保留当前 ERR_MODULE_NOT_FOUND 基线。
+- [x] 将 module/moduleResolution 同步为 NodeNext；使用 AST 迁移相对 import/export/dynamic import 为 `.js`/显式 index.js，解析运行时 alias，不改第三方包说明符。
+- [x] 检查 worker、createRequire、文件 URL、动态 manifest、JSON 与非 JS 资源路径；建立必须发行的资源清单。
+- [x] 保留 shebang/bin/declarations/source maps；better-sqlite3 正常外部生产依赖，不通过生产 tsx loader 掩盖解析问题。
+- [ ] 全量 typecheck/build 后执行 native --help/--version 及 lazy import；机械 import diff 与业务 diff 分离审查。
+
+**验收断言：** Node22/24 原生执行 dist 不需要 --import tsx/NODE_OPTIONS loader；模块解析无扩展名错误；lazy/native 入口可加载；中文/空格路径可用。
+
+**验证命令：**
+
+```bash
+npm run typecheck
+npm run build
+node dist/main.js --help
+node dist/main.js --version
+npx vitest run test/release/native-esm.test.ts
+```
+
+**风险与回滚：** 迁移范围广但只限导入/构建。回退不得继续发布无法原生运行的包；暂停发布并保留开发 tsx 路径作为开发工具，不宣称产物通过。尚未核实资源不写“无需复制”。
+
+### JT-19 tarball 仓库外安装 smoke
+
+- **需求 / 验收：** JR-12；AC-14；Spec §5.12。
+- **优先级 / 依赖 / 估算：** P0；JT-18；2 人日。
+- **责任角色：** 发布/集成测试维护者。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / npm 11.16.0 / Vitest 4.1.11）。`npm run test:package` → exit 0：npm pack（tarball 886,694 B / 1,080 entries）→ 仓库外 `npm install --omit=dev`（无 tsx）→ bin/help/version → `--json` 401 错误退出 1 且 stdout 为纯 NDJSON → 本地 scripted provider 五次请求完成 FileWrite→FileRead→FileRestore(undo)→最终文本（写后内容被读回、undo 后文件消失）→ better-sqlite3 临时库真实建表/插入/查询；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认 `npx vitest run test/release/package-smoke.test.ts` → 4 passed / 1 skipped（opt-in）。结果 JSON：`%TEMP%\\kc-package-smoke-result.json`（含 tarball SHA-1/SHA-256、版本、OS/Node、步骤耗时与 checks）。未验证：Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景。
+
+**文件：** Create `scripts/release/package-smoke.mjs`、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；Modify `package.json`（新增 `test:package`，调用该脚本）。
+
+**实施步骤：**
+
+- [x] 实现脚本在自建临时目录 npm pack→安装 tarball，安装仅生产依赖，清除开发 loader/NODE_PATH，不借用 checkout node_modules。
+- [x] 验证平台 bin/shebang、help/version、JSON 错误输出；确认脚本返回错误安装/模块加载的非零状态。
+- [x] 对本地 scripted provider 做真实工具 roundtrip，在临时工作区写入、验证、读取 diff/报告并 undo；它不是 live-provider 认证。
+- [x] 触发 SQL/native dependency 的最小本地临时 DB 操作，不能只 --help 避开 lazy import。
+- [x] 记录 tarball hash、包版本、OS/Node 和执行结果；清理仅自己的目录，不发布 npm/不上传包。
+
+**验收断言：** 独立安装不依赖 tsx 或仓库；native dependency 真实加载；错误场景退出 1，成功场景符合 JobOutcome；所有工件路径可定位。
+
+**验证命令：**
+
+```bash
+npx vitest run test/release/package-smoke.test.ts
+npm run test:package
+```
+
+预期：安装、bin、协议、本地 tool/native smoke 全部通过。该脚本涉及依赖安装，实施环境须允许 registry/cache 访问；受限环境 blocked，不能跳过安装却宣称通过。
+
+**风险与回滚：** 网络安装不稳定与 native ABI 失败需分开记录。固定 lock/tarball；失败暂停对应平台发行，不能以开发目录运行成功替代。
+
+### JT-20 provider/model 与 job 就绪
+
+- **需求 / 验收：** JR-13、JR-08；AC-15；Spec §5.13。
+- **优先级 / 依赖 / 估算：** P1；JT-01、JT-03、JT-11；2 人日。
+- **责任角色：** Bootstrap/API 配置维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `src/bootstrap/config.ts`、`Bootstrap.ts`、`cli-config.ts`、`src/api/capabilities.ts`；Create `src/bootstrap/job-readiness.ts`、`test/bootstrap/job-readiness.test.ts`。
+
+**实施步骤：**
+
+- [ ] 从干净配置测试 provider 切换、Ollama 缺模型、未知模型能力、缺 runner、无 sandbox、strict-dollar 无定价。
+- [ ] 静态检查明确区分 config 解析、model 选择、tool 支持、执行环境和验证准备；不使用“circuit breaker 关闭”代表实际就绪。
+- [ ] 更换 provider 不保留不兼容云默认模型；要求显式 model 或已知匹配默认，Ollama 不自动拉取模型。
+- [ ] 配置就绪与 provider 连通性分离；可选最小 tool roundtrip 只在用户授权后执行，不为探测发送写操作。
+- [ ] 输出支持级别与阻塞原因，复用 job protocol，不恢复无消费者的 generic tour/health service。
+
+**验收断言：** README clean-environment recipe 能明确选对模型；unknown capabilities 不自动运行 strict job；默认启动无网络探测、无模型下载、无隐藏 API 费用。
+
+**验证命令：**
+
+```bash
+npx vitest run test/bootstrap/job-readiness.test.ts
+npm run typecheck
+```
+
+**风险与回滚：** 自定义 OpenAI-compatible 模型可能不在 registry；允许操作者提供显式能力/价格描述，但标来源，不能默认为 verified。失败提供具体修复提示，不自动修改个人配置。
+
+### JT-21 CI 与支持矩阵
+
+- **需求 / 验收：** JR-12、JR-13；AC-03、AC-14、AC-15；Spec §5.13。
+- **优先级 / 依赖 / 估算：** P1；JT-03、JT-19、JT-20；2 人日。
+- **责任角色：** CI/平台维护者。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Modify `.github/workflows/ci.yml`、`test/integration/sandbox-e2e.test.ts`；Create `scripts/ci/assert-sandbox-executed.mjs`、`test/release/sandbox-report-gate.test.ts`。
+
+**实施步骤：**
+
+- [ ] CI 加 Windows/Linux/macOS × Node22/24 的 native package smoke，保留现有 lint/typecheck/audit/coverage 门禁。
+- [ ] 真实 sandbox lane 先运行 canary，再以 Vitest JSON 报告断言指定安全用例真实 executed；全 skip、零用例或 canary 失败必须退出非零。
+- [ ] 对无法提供真实 backend 的平台公开 blocked/未验证，不伪造全平台 strict job 通过；可采用专有 runner，但不得写入明文凭据。
+- [ ] 公开分级矩阵 implemented/fixture/native-smoke/live-task，记录 model/backend/date，不能按 provider 数量自动勾选认证。
+- [ ] live-provider job 不放 PR 默认流水线；未来启用需显式 secrets 管理与运行授权，本任务不创建/泄露凭据。
+
+**验收断言：** 人为使 sandbox canary 不执行时 CI 变红；native 启动失败被实际门禁捕获；测试 reporter 里 skipped 数量不被当作已执行覆盖。
+
+**验证命令：**
+
+```bash
+npx vitest run test/release/sandbox-report-gate.test.ts
+npx vitest run test/integration/sandbox-e2e.test.ts --reporter=json --outputFile=sandbox-report.json
+node scripts/ci/assert-sandbox-executed.mjs sandbox-report.json
+```
+
+脚本必须只要求 contract 定义的关键安全用例全部执行；不强制本来无后端的平台伪造支持。真实 lane 缺后端就是阻塞，不能 silent return。
+
+**风险与回滚：** CI 时长与 runner 成本上升。保留必要门禁，低风险测试可分层；不能通过 continue-on-error 让发布假绿。报告文件由测试临时输出管理，不自动提交。
+
+## 6. W5：整作业验收、性能与发布对账
+
+### JT-22 完整作业验收套件
+
+- **需求 / 验收：** JR-01–JR-09、JR-12、JR-13；AC-01–AC-11、AC-14–AC-16；Spec §8.1–§8.2。
+- **优先级 / 依赖 / 估算：** P0；JT-02、JT-04、JT-05、JT-06、JT-07、JT-09、JT-10、JT-12、JT-13、JT-19、JT-21；4 人日。
+- **责任角色：** 集成测试负责人，安全、CLI、UI 维护者共同验收。
+- **状态 / 证据：** pending；未执行。
+
+**文件：** Create `test/integration/trusted-job-acceptance.test.ts`、`test/fixtures/trusted-job/` 下独立 input/oracle/fault fixture；复用 JT-19 的本地 provider；Modify `test/ui/behavior/job-outcome.test.tsx`、`package.json`（新增 `test:trusted-job`）。
+
+**实施步骤：**
+
+- [ ] 每个 AC 建独立最小场景，通过打包 CLI 或真实 QueryEngine/ToolExecutor 生产入口，不能直接设置 verified 字段完成断言。
+- [ ] 覆盖只读不改、授权修改、红测试、验证后变化、未授权 exec、用户 dirty index、append undo、restart、并行写冲突、预算耗尽。
+- [ ] 通过独立 observer 计算前后 filesystem/index/hash，防止只检查 agent 自报 modifiedFiles；oracle 位于 agent 可写范围外。
+- [ ] 崩溃和取消在子进程隔离，检查迟到写入与未知操作；整套用例不得触碰真实用户仓库或凭据。
+- [ ] 无 LLM 网络成本的 deterministic lane 与真实 sandbox/native lane 分别汇总，缺 required lane 的结果为 unverified。
+- [ ] 保存完整 machine outcome、运行参数、退出码、task IDs 和证据位置，给 JT-24 发布门禁消费。
+
+**验收断言：** 核心 promise 可逐项从独立证据验证；任何一个 guard 被人为关掉时相关负例应失败；测试跑绿不能靠软跳过/伪造 agent 输出。
+
+**验证命令：**
+
+```bash
+npx vitest run test/integration/trusted-job-acceptance.test.ts test/ui/behavior/job-outcome.test.tsx
+npm run test:trusted-job
+npm run typecheck
+```
+
+**风险与回滚：** 高耦合测试可能慢/不稳定。优先状态同步和可注入时钟，不堆 sleep/扩大 timeout；环境缺失单独失败，不删除关键断言。
+
+### JT-23 性能与资源保留基准
+
+- **需求 / 验收：** JR-14，兼顾 JR-06/JR-08/JR-09；AC-17；Spec §5.14、§8.4。
+- **优先级 / 依赖 / 估算：** P2；JT-08、JT-10、JT-12、JT-13、JT-22；3 人日。
+- **责任角色：** 性能/存储维护者。
+- **状态 / 证据：** pending；未执行；不存在本轮实测改善百分比。
+
+**文件：** Modify `scripts/bench/startup.mjs`、`turn-overhead.ts`、`long-session.ts`、`scripts/perf-ratchet.mjs`、`src/state/job-ledger.ts`、`src/state/file-operation-journal.ts`、`src/services/workspace-snapshot.ts`；Test Create `test/state/job-retention.test.ts`、`test/services/job-performance-contract.test.ts`。
+
+**实施步骤：**
+
+- [ ] 固定环境并采 5 次预热+30 次重复：原生 startup、纯 contract/outcome、普通编排、durable write、finalize，各自 p50/p95。
+- [ ] 60 轮固定任务每轮采 heap/对象数/写入字节/队列深度，post-GC 中后段比较；披露活跃 job 与文件尺寸，避免混淆正常工作集增长。
+- [ ] 对 journal 采用引用+LRU，对 evidence queue 加 backpressure；hash/验证缓存按版本键，不能省掉必要一致性校验。
+- [ ] 实施 Spec 初始大小/保留上限，测试结束作业 GC、活跃与未决保留、低磁盘拒新写；清理目标限定 runtime-owned namespace。
+- [ ] 建立性能棘轮，若噪声超阈值保存样本并人工批准调整，不自动提高基线；记录真实收益和安全成本。
+
+**验收断言：** contract/outcome p95 目标 5/20ms；非耐久纯编排回归≤20%；固定 60 轮后段 heap 中位数增长目标≤10%；未达标写明实际值与整改，不伪造 green。durable IO 单列，不能以漏写证据达标。
+
+**验证命令：**
+
+```bash
+npx vitest run test/state/job-retention.test.ts test/services/job-performance-contract.test.ts
+npm run bench:startup
+npm run bench:turn
+npm run bench:long
+npm run perf:ratchet
+```
+
+**风险与回滚：** 性能优化不得损害 durability、安全或删除活跃备份。可以回退某项缓存优化，但保留原正确性检查；不通过关闭 fsync 获得好看数字。
+
+### JT-24 迁移、文档与发布对账
+
+- **需求 / 验收：** JR-01–JR-14；Spec §9 全部门禁；核心 AC 与实验 AC 分开呈现。
+- **优先级 / 依赖 / 估算：** P1；JT-21、JT-22、JT-23；2 人日。
+- **责任角色：** 发布负责人，核心/安全维护者签署各自验收范围。
+- **状态 / 证据：** pending；未执行。G-lab 额外要求 JT-14–JT-17，不能由本任务补造完成状态。
+
+**文件：** Modify `README.md`、`agents.md`、`docs/specs/product-identity.md`、`safety-verification-hardening-spec.md`、`agent-report-integrity-spec.md`、`agp-experiment-runtime-spec.md`、`docs/repowiki/State-Management.md`、`Permission-System.md`、`Testing.md`、`Development-Guide.md`、本 Spec 与本任务清单。只修改已实现行为对应段落，不重写历史证据。
+
+**实施步骤：**
+
+- [ ] README 主路径更新为一个可运行的 unattended job：显式 provider/model、窄权限、验证计划、预算、diff/outcome、撤销边界。
+- [ ] 说明 autoCommitInterval 弃用、只读零 patch 合法、旧 session 只恢复消息、对话 branch 不改变文件、旧实验 evidence 不能直接 promote。
+- [ ] 对账内存 trace 不落盘与新 ledger 摘要规则、关键 evidence 阻断与可选实验日志 best-effort，消除相互矛盾描述。
+- [ ] 逐项核实 14 需求/24 任务与命令证据；不能把存在 test 文件当通过，不能将旧任务 completed 状态当本轮证据。
+- [ ] 独立汇总 G-core 与 G-lab：核心缺任一必需项不发布；实验任务未完成仍保持默认关闭，不宣称自进化/实际改善。
+- [ ] 在用户授权的隔离分支做最终构建/测试/安装验收；交付 reviewable diff 和证据索引。推送、创建 PR、npm 发布均需另行明确授权。
+
+**最终验证命令：**
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run test:coverage
+npm run build
+npm run test:package
+npm run test:trusted-job
+```
+
+**验收断言：** 文档与真实默认值/退出协议/支持矩阵一致；所有必需测试的退出码、平台和 artifact 可追溯；未运行 live-provider/无沙箱平台明确未验证，不以“全面支持”掩盖。
+
+**风险与回滚：** 文档宣称强于实现会重新制造信任缺口。保留未验证标识，暂停对应发布门禁；不为了准时将 pending 改 completed。只在用户请求时提交，不自动改个人权限设置。
+
+## 7. 需求覆盖、发布次序与证据规则
+
+### 7.1 双向覆盖索引
+
+| 需求 | 实施任务 | 最终证明 |
+|---|---|---|
+| JR-01 | JT-01、JT-02、JT-14 | AC-01、AC-02、AC-12 |
+| JR-02 | JT-03、JT-05、JT-21 | AC-02、AC-03 |
+| JR-03 | JT-04、JT-10 | AC-04、AC-09 |
+| JR-04 | JT-01、JT-05、JT-06、JT-13 | AC-05、AC-06、AC-11、AC-16 |
+| JR-05 | JT-07、JT-08 | AC-07、AC-08 |
+| JR-06 | JT-08、JT-09 | AC-08、AC-17 |
+| JR-07 | JT-10、JT-24 | AC-09及明确对话分支语义 |
+| JR-08 | JT-11、JT-12 | AC-10 |
+| JR-09 | JT-06、JT-13 | AC-11 |
+| JR-10 | JT-14、JT-17 | AC-12与真实 task 级对照证据 |
+| JR-11 | JT-15、JT-16、JT-17 | AC-13与推广门禁 |
+| JR-12 | JT-18、JT-19、JT-21 | AC-14 |
+| JR-13 | JT-20、JT-21、JT-24 | AC-15及支持矩阵 |
+| JR-14 | JT-08、JT-23 | AC-17与原始基准样本 |
+
+JT-22 是贯穿式验收而不是替代单项测试；JT-24 不替代运行证据。G-core 可在 lab 保持关闭时独立验收；G-lab 必须另有 JT-14–JT-17 的真实完成证据。
+
+### 7.2 推荐执行批次
+
+1. **可独立起步：** JT-01、JT-07、JT-18；随后 JT-19。
+2. **安全与语义：** JT-02、JT-03、JT-11；JT-04/JT-05 接 JT-03，JT-06 接 JT-05。
+3. **耐久基础：** JT-08 → JT-12 → JT-13 → JT-09；JT-10 可在 JT-08 后独立推进。
+4. **独立工作流：** JT-14 → JT-15 → JT-16；JT-20 → JT-21。JT-17 等真实执行/预算/打包依赖齐备后运行。
+5. **综合关：** JT-22 → JT-23 → JT-24。实验对照不足时 G-lab 单独 blocked，不能用 mock 补齐。
+
+### 7.3 状态更新要求
+
+每次实施更新任务须记录：执行者、开始/完成时间、基线 commit、变更文件、测试命令、退出码、pass/fail/skipped 数量、OS/Node/backend、证据路径、未验证项。代码完成但 live/native/sandbox 证据缺失时状态为 review/blocked，不是 verified。
+
+不把日志中的数字或 agent 汇报当最终证明；命令结果、文件 hash 与版本化 outcome 需能相互对账。证据产物只存必要摘要，禁止上传秘密、原始敏感文件或未授权目录内容。
+
+## 8. 本轮实施证据（2026-10-18）
+
+> 执行环境：Windows 11；Node v24.18.0；npm 11.16.0；TypeScript 5.9.3；Vitest 4.1.11。基线 commit `373a3e4`，工作区包含未提交改动；未执行任何 commit/push/publish。
+
+| 任务 | 状态 | 主要变更 | 已运行证据（全部 exit 0） | 未验证项 |
+|---|---|---|---|---|
+| JT-01 | review | `src/query/protocol.ts` 新增 Job 协议；新增 `JobContract.ts`（Zod/strict、作用域、revision、command approval）与 `JobOutcome.ts`（纯判定、证据绑定、legacy adapter）；`src/state/protocol.ts` 新增账本记录契约；新增 `test/query/job-contract.test.ts`、`job-outcome.test.ts` | `npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts` → 52 passed；`npm run typecheck` | QueryEngine 接线（JT-02/JT-06）、ledger 持久化、Linux/macOS |
+| JT-07 | review | `FileWrite` append 捕获完整前镜像/写后内容并拒绝读失败；journal 记录 SHA-256 与 agent/job/operation 归属；`FileRestore` 锁内校验 post-image、冲突拒绝、journal 目标路径复验、保护路径拒绝自动 undo；`QueryEngine.resetPerQueryState` 清理 journal；新增 `test/tools/file-append-undo.test.ts`，修改 `test/query/reset-per-query-state.test.ts` | `npx vitest run test/tools/file-append-undo.test.ts test/tools/file-restore.test.ts test/tools/file-edit-concurrency.test.ts` → 25 passed；`npx vitest run test/query/reset-per-query-state.test.ts` → 2 passed；`npm run typecheck` | 真实断电恢复（JT-08/JT-09）、POSIX/macOS、真实 OS EACCES（读失败用只读代理注入） |
+| JT-18 | review | `tsconfig.json` 切 NodeNext、移除 bundler alias；AST 迁移 951 个本地说明符 / 312 文件；新增 `tsconfig.build.json`、`scripts/release/{migrate-esm-specifiers,copy-assets,clean-dist}.mjs`；`seccomp-profile.json` 复制清单；新增 `test/release/native-esm.test.ts` | `npm run build` → clean + tsc + assets；`node dist/main.js --help` / `--version` → 3.2.0；`npx vitest run test/release/native-esm.test.ts` → 8 passed（含 better-sqlite3 真实查询、延迟 chunk 导入）；`npm run typecheck` | Node 22、Linux/macOS |
+| JT-19 | review | 新增 `scripts/release/package-smoke.mjs`（pack→仓库外安装→bin/help/JSON→scripted provider 工具往返→native SQLite→结果 JSON）、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；`package.json` 新增 `test:package` | `npm run test:package` → exit 0（tarball 886,694 B / 1,080 entries；5 次 provider 请求；FileWrite→FileRead→FileRestore；undo 后 `proof.txt` 消失；`--json` 401 退出 1 且纯 NDJSON）；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认套件 4 passed / 1 skipped | Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景 |
+
+全量回归：`npm test` → `Test Files 333 passed | 1 skipped (334)`，`Tests 5327 passed | 23 skipped (5350)`，exit 0，耗时 98.27s。跳过项来自既有 `test/orchestrator/backends-subprocess.test.ts`（11 tests）、opt-in 的 package full smoke（1 test）与其余 `it.skip` 用例；跳过不等于已执行，未计入上述四项的 verified 证据。
+
+**实施中附带修复的相邻缺陷：**
+
+- **JSON 模式 banner 污染 stdout（JR-09 前置）：** `src/bootstrap/init-sequence.ts` 在 `--json`/`--json-pretty` 下把 banner 改走 stderr；packaged CLI 的 `--json` 输出已可由逐行 JSON 解析。
+- **planning 阶段工具闸门（JR-01 前置）：** `src/query/QueryEnginePlanning.ts` 的 `BLOCKED_TOOLS` 只含小写 `write/edit`，真实工具名 `FileWrite/FileEdit/Git` 未被识别；且 `QueryEngine` 的 `setToolBlockCheck` 在非 planning 状态仍会拦截写工具（默认 planning 开启时主阶段永远无法落 patch）。现改为真实工具名 + `planningToolBlockMessage(isPlanning, …)` 状态限定，并由 `src/query/QueryEnginePlanning.test.ts`（11 passed）覆盖“planning 锁定、主阶段放行”。完整 JobContract 意图接线仍属 JT-02。
+
+状态说明：四项均标记 `review`。JT-01/JT-07 的功能级定向测试已通过，但尚未接入真实 QueryEngine/JobOutcome 出口，也没有真实崩溃/恢复与跨平台证据；JT-18/JT-19 只在 Windows + Node 24 上完成原生启动与仓库外安装，Node 22、Linux/macOS、live provider、真实沙箱 lane 仍未验证。G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
+
+---
+
+**本轮交付结论：** 设计编制完成后的首批实施为 JT-01、JT-07、JT-18、JT-19，状态 review，证据如上；其余 20 项仍 pending。下一步按 §7.2 推进 JT-02/JT-03/JT-11 的接线（planning 工具闸门的两处缺陷已在 JT-19 过程中修复），未运行 live/sandbox/跨平台 lane 的部分保持未验证。

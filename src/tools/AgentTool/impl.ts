@@ -6,13 +6,13 @@
  * they are deferred until the user actually invokes the Agent tool.
  */
 
-import { toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { ToolUseContext } from '../protocol';
-import type { SubAgentSpawnConfig } from '../../orchestrator/types';
+import { toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { ToolUseContext } from '../protocol.js';
+import type { SubAgentSpawnConfig } from '../../orchestrator/types.js';
 import { getOrchestrator } from '../../orchestrator/agent-orchestrator.js';
 import { createAgentConfig, listAgentTypes } from '../../orchestrator/agent-definitions.js';
-import { secondsToMs } from '../../utils/timeout';
+import { secondsToMs } from '../../utils/timeout.js';
 import type { AgentInput } from './index.js';
 
 export async function executeAgent(

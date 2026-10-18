@@ -1,9 +1,9 @@
 // LSP code actions provider - quick fixes, organize imports
 
-import type { LSPPosition, LSPRange } from './types';
-import type { DocumentManager } from './document-manager';
-import type { LSPClientManager } from './client';
-import type { WorkspaceEdit } from './navigation';
+import type { LSPPosition, LSPRange } from './types.js';
+import type { DocumentManager } from './document-manager.js';
+import type { LSPClientManager } from './client.js';
+import type { WorkspaceEdit } from './navigation.js';
 
 export enum CodeActionKind {
   QuickFix = 'quickfix',

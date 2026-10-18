@@ -1,10 +1,10 @@
-import type { Plugin, PluginHooks, PluginPermissionRule, PluginStatus } from './types';
-import type { ToolDefinition, ToolUseContext } from '../tools/protocol';
-import type { ChatMessage } from '../query/protocol';
-import type { IMAdapter } from '../im/protocol';
-import { logger } from '../services/logger';
-import { discoverPlugins, loadPlugin } from './plugin-loader';
-import { registerPostTurnHook } from '../hooks/postTurnHooks';
+import type { Plugin, PluginHooks, PluginPermissionRule, PluginStatus } from './types.js';
+import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
+import type { ChatMessage } from '../query/protocol.js';
+import type { IMAdapter } from '../im/protocol.js';
+import { logger } from '../services/logger.js';
+import { discoverPlugins, loadPlugin } from './plugin-loader.js';
+import { registerPostTurnHook } from '../hooks/postTurnHooks.js';
 
 interface LoadedPlugin {
   plugin: Plugin;

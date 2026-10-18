@@ -1,4 +1,4 @@
-import { logger } from '../../services/logger';
+import { logger } from '../../services/logger.js';
 // In-process backend for sub-agent execution
 // Uses AsyncLocalStorage for async context isolation
 
@@ -23,8 +23,8 @@ import {
   createChildPermissionContext,
 } from '../permission-cascader.js';
 import { ResultAggregator } from '../result-aggregator.js';
-import { createExecutionTrace, runWithExecutionTrace, type ExecutionTrace } from '../../services/execution-env';
-import { createScopedState, runWithScopedState, getState } from '../../bootstrap/state';
+import { createExecutionTrace, runWithExecutionTrace, type ExecutionTrace } from '../../services/execution-env.js';
+import { createScopedState, runWithScopedState, getState } from '../../bootstrap/state.js';
 import {
   BaseSubAgentBackend,
   createAgentIdCounter,
@@ -151,7 +151,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
       // Create QueryEngine for sub-agent
       // Cache the import to avoid repeated module resolution on every spawn
       if (!CachedQueryEngine) {
-        const mod = await import('../../query/QueryEngine');
+        const mod = await import('../../query/QueryEngine.js');
         CachedQueryEngine = mod.QueryEngine as unknown as typeof CachedQueryEngine;
       }
       const QueryEngineClass = CachedQueryEngine!;

@@ -1,10 +1,10 @@
 // Deploy Tool - Deploy applications to various environments
 
 import { z } from 'zod';
-import { buildTool, toolResult, toolError } from '../../Tool';
-import type { ToolResult as ToolResultType } from '../protocol';
-import type { PermissionResult } from '../../permissions/protocol';
-import { getErrorMessage } from '../../utils/errors';
+import { buildTool, toolResult, toolError } from '../../Tool.js';
+import type { ToolResult as ToolResultType } from '../protocol.js';
+import type { PermissionResult } from '../../permissions/protocol.js';
+import { getErrorMessage } from '../../utils/errors.js';
 
 const DeployInputSchema = z.object({
   target: z.enum(['local', 'docker', 'vercel', 'netlify', 'ssh', 'custom']).describe('Deployment target'),

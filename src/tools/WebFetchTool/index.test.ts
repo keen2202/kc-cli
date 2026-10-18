@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as http from 'http';
 import * as https from 'https';
-import { isInternalUrl } from '../../utils/ssrf';
+import { isInternalUrl } from '../../utils/ssrf.js';
 
 // Mock the HTTP modules before importing the tool
 vi.mock('http', () => {
@@ -21,7 +21,7 @@ vi.mock('https', () => {
   };
 });
 
-import { tool } from './index';
+import { tool } from './index.js';
 
 describe('WebFetchTool', () => {
   beforeEach(() => {

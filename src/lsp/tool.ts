@@ -3,8 +3,8 @@
 // tool-impl.ts and loaded on first LSP invocation via dynamic import.
 
 import { z } from 'zod';
-import { buildTool } from '../Tool';
-import type { PermissionResult } from '../permissions/protocol';
+import { buildTool } from '../Tool.js';
+import type { PermissionResult } from '../permissions/protocol.js';
 
 const LSPInputSchema = z.object({
   action: z.enum(['diagnostics', 'hover', 'definition']).describe('LSP action to perform'),
