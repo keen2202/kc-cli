@@ -205,11 +205,9 @@ export const ConfigSchema = z.object({
   // Minimum turns before the agent may exit (0 = disabled). Guards long tasks
   // against premature abandonment during read/exploration-heavy phases.
   minTurns: z.number().default(0),
-  // Periodic auto-commit checkpoint interval in turns (0 = disabled). Default
-  // ON (every 10 turns) so long-running task progress survives an
-  // interruption/crash between turns; commits are best-effort no-ops outside
-  // a git repository or when nothing changed.
-  autoCommitInterval: z.number().default(10),
+  // JT-04: deprecated and ignored. Kept at 0 so existing settings files still
+  // parse; the engine never mutates the user's index/HEAD implicitly.
+  autoCommitInterval: z.number().default(0),
 
   // General
   verbose: z.boolean().default(false),

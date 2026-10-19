@@ -5,7 +5,6 @@
 // Pure move of QueryEngine.decidingPhase — no behavior or event change.
 
 import { logger } from '../services/logger.js';
-import { autoCommitAll } from '../utils/git.js';
 import type {
   AssistantMessage,
   ChatMessage,
@@ -100,19 +99,8 @@ export class DecisionGates {
     // A read-only job ending with zero edits is success, not abandonment.
     const patchExpectation = ctx.patchExpectation ?? 'must_change';
 
-    // P0: Forced commit on exit — if agent wants to exit with uncommitted changes, force a commit.
-    // A must_not_change job has no authorized changes to commit (JT-04 removes
-    // this implicit commit entirely; until then it stays off for read-only jobs).
-    if (!hasToolCalls && ctx.modifiedFilesCount > 0 && patchExpectation !== 'must_not_change') {
-      try {
-        const committed = await autoCommitAll(ctx.cwd);
-        if (committed) {
-          logger.query.info(`[QueryEngine] Forced commit on exit: ${ctx.modifiedFilesCount} files`);
-        }
-      } catch {
-        // Non-fatal
-      }
-    }
+    // JT-04: implicit git commit on exit was removed. The user's index/HEAD are
+    // never mutated by the engine; explicit delivery goes through the Git tool.
 
     // Area 2: Patch Guarantee — zero-patch detection (B1).
     if (patchExpectation === 'must_change' && !hasToolCalls) {

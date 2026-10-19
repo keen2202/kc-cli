@@ -293,9 +293,9 @@ describe('loadEnvConfig', () => {
     const { ConfigSchema } = await import('../../src/bootstrap/config');
     const parsed = ConfigSchema.parse({});
     expect(parsed.minTurns).toBe(0);
-    // Long-task stability defaults: periodic auto-commit ON every 10 turns,
-    // auto-extend ON, ceiling 400 (0 = unbounded).
-    expect(parsed.autoCommitInterval).toBe(10);
+    // JT-04: auto-commit is deprecated and defaults off; auto-extend still ON,
+    // ceiling 400 (0 = unbounded).
+    expect(parsed.autoCommitInterval).toBe(0);
     expect(parsed.autoExtendTurns).toBe(true);
     expect(parsed.maxTurnsCeiling).toBe(400);
   });

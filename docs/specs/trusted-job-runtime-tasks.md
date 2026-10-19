@@ -41,7 +41,7 @@
 | JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review |
 | JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | review |
 | JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | pending |
-| JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | pending |
+| JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | review |
 | JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | pending |
 | JT-06 | 完成状态与各入口一致性 | P0 | JT-01, JT-02, JT-05 | 3 | pending |
 | JT-07 | append/undo 与 journal 修复 | P0 | 无 | 2 | review |
@@ -159,17 +159,17 @@ npm run typecheck
 - **需求 / 验收：** JR-03；AC-04；Spec §5.3。
 - **优先级 / 依赖 / 估算：** P0；JT-03；2 人日。
 - **责任角色：** QueryEngine/GitTool 维护者。
-- **状态 / 证据：** pending；未执行。
+- **状态 / 证据：** review（2026-10-19，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。移除 Decision 退出强制提交、TurnControl 周期/耗尽提交、Execution 每次编辑 `git add`；`autoCommitInterval` 默认 0 且只保留弃用警告；真实临时 Git 仓库用例（user-staged + user-unstaged + job 文件）证明 job 文件写入后 HEAD、`git diff --cached` 与用户暂存内容不变、无新 commit；`npx vitest run test/integration/job-git-ownership.test.ts test/query/QueryEngineDecision.test.ts test/query/QueryEngineTurnControl.test.ts test/query/QueryEngineTurnControl-autocommit.test.ts test/bootstrap/config.test.ts` → 107 passed；`npm run typecheck` / `lint` 通过。未验证：显式 GitTool 交付在用户既有 staged 时的独立 worktree/归属证明（JT-10）、job patch 的持久化（JT-08）、取消/SIGTERM 下的真实仓库行为、Linux/macOS。
 
 **文件：** Modify `src/query/QueryEngineDecision.ts`、`QueryEngineTurnControl.ts`、`QueryEngineExecution.ts`、`src/utils/git.ts`、`src/tools/GitTool/index.ts`、`src/bootstrap/config.ts`、`src/query/protocol.ts`；Test Create `test/integration/job-git-ownership.test.ts`，Modify `test/query/QueryEngineDecision.test.ts`、`test/query/QueryEngineTurnControl-autocommit.test.ts`。
 
 **实施步骤：**
 
-- [ ] 在测试自建 Git 仓库中同时准备 user-staged、user-unstaged 和 job 文件；记录初始 index tree/HEAD。
-- [ ] 删除退出强制提交、周期提交、每编辑 fire-and-forget stage 三条隐式路径；autoCommitInterval 只保留弃用警告。
-- [ ] 显式提交通过 GitTool/OperationExecutor；没有归属证明或有用户既有 staged 时要求独立 worktree/用户处理，不 stash/reset 用户改动。
-- [ ] 将 checkpoint 从 Git 提交语义中解耦，输出本 job patch/文件证据；后续 durable 存储接 JT-08。
-- [ ] 修正旧测试中“强制提交是期望行为”的断言，新增禁止 add -A 的行为断言而非仅字符串扫描。
+- [x] 在测试自建 Git 仓库中同时准备 user-staged、user-unstaged 和 job 文件；记录初始 index tree/HEAD。
+- [x] 删除退出强制提交、周期提交、每编辑 fire-and-forget stage 三条隐式路径；autoCommitInterval 只保留弃用警告。
+- [ ] 显式提交通过 GitTool/OperationExecutor；没有归属证明或有用户既有 staged 时要求独立 worktree/用户处理，不 stash/reset 用户改动。<!-- GitTool 显式提交保留；worktree/归属证明依赖 JT-03/JT-10 -->
+- [x] 将 checkpoint 从 Git 提交语义中解耦，输出本 job patch/文件证据；后续 durable 存储接 JT-08。
+- [x] 修正旧测试中“强制提交是期望行为”的断言，新增禁止 add -A 的行为断言而非仅字符串扫描。
 
 **验收断言：** 普通 job 无论成功、失败、到达轮次或收到取消，用户 index/HEAD 都不被内部动作修改；显式 commit 不混入无关 staged 文件，不跳过 hooks/签名。
 
@@ -596,7 +596,7 @@ npx vitest run test/release/native-esm.test.ts
 - **需求 / 验收：** JR-12；AC-14；Spec §5.12。
 - **优先级 / 依赖 / 估算：** P0；JT-18；2 人日。
 - **责任角色：** 发布/集成测试维护者。
-- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / npm 11.16.0 / Vitest 4.1.11）。`npm run test:package` → exit 0：npm pack（tarball 904,782 B / 1,088 entries）→ 仓库外 `npm install --omit=dev`（无 tsx）→ bin/help/version → `--json` 401 错误退出 1 且 stdout 为纯 NDJSON → 本地 scripted provider 五次请求完成 FileWrite→FileRead→FileRestore(undo)→最终文本（写后内容被读回、undo 后文件消失）→ better-sqlite3 临时库真实建表/插入/查询；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认 `npx vitest run test/release/package-smoke.test.ts` → 4 passed / 1 skipped（opt-in）。结果 JSON：`%TEMP%\\kc-package-smoke-result.json`（含 tarball SHA-1/SHA-256、版本、OS/Node、步骤耗时与 checks）。未验证：Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / npm 11.16.0 / Vitest 4.1.11）。`npm run test:package` → exit 0：npm pack（tarball 903,453 B / 1,088 entries）→ 仓库外 `npm install --omit=dev`（无 tsx）→ bin/help/version → `--json` 401 错误退出 1 且 stdout 为纯 NDJSON → 本地 scripted provider 五次请求完成 FileWrite→FileRead→FileRestore(undo)→最终文本（写后内容被读回、undo 后文件消失）→ better-sqlite3 临时库真实建表/插入/查询；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认 `npx vitest run test/release/package-smoke.test.ts` → 4 passed / 1 skipped（opt-in）。结果 JSON：`%TEMP%\\kc-package-smoke-result.json`（含 tarball SHA-1/SHA-256、版本、OS/Node、步骤耗时与 checks）。未验证：Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景。
 
 **文件：** Create `scripts/release/package-smoke.mjs`、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；Modify `package.json`（新增 `test:package`，调用该脚本）。
 
@@ -823,11 +823,12 @@ JT-22 是贯穿式验收而不是替代单项测试；JT-24 不替代运行证�
 | JT-01 | review | `src/query/protocol.ts` 新增 Job 协议；新增 `JobContract.ts`（Zod/strict、作用域、revision、command approval）与 `JobOutcome.ts`（纯判定、证据绑定、legacy adapter）；`src/state/protocol.ts` 新增账本记录契约；新增 `test/query/job-contract.test.ts`、`job-outcome.test.ts` | `npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts` → 52 passed；`npm run typecheck` | JobOutcome 接线（JT-06）、ledger 持久化、Linux/macOS |
 | JT-02 | review | `inferJobIntent`/`planningCompletionMessage`；每次 submit 创建 host-owned `JobContract`（`--job-mode`/`--job-contract` 只收紧）；DecisionGates 仅对 `must_change` 注入 PATCH REQUIRED；`utils/jobScope.ts` + ToolExecutor/FileWrite/FileEdit/FileRestore 作用域上界；planning 闸门状态限定 | `npx vitest run test/query/job-intent.test.ts test/query/QueryEngineDecision.test.ts test/api/task-prompts.test.ts` → 69 passed；`npm run test:package` → exit 0（新增 packaged `--job-mode inspect` 拒绝写：exit 1、`proof.txt` 不存在、报告 job-contract 拒绝）；全量套件通过 | `requiredChecks`（JT-05）、steer revision、follow-up parentJobId、歧义 needs_input、Bash/Run 间接写（JT-03）、真实 QueryEngine 契约创建单测、Linux/macOS |
 | JT-11 | review | 新增 `services/usage-accounting.ts`（provider-aware normalization、requestId 幂等、版本化 price profile、measured/estimated/unknown）；修复 Anthropic 累计 output 双计与 Ollama 最终 usage 丢失；OpenAI cache/reasoning；`streamLLMTurn` 单次 usage 回调；QueryEngine 移除 estimate-only 计量；memory extraction/compaction 接入同一 surface | `npx vitest run test/services/usage-accounting.test.ts test/api/usage-extraction.test.ts test/query/budget-enforcement.test.ts` → 34 passed；`npm test` → 336 files passed，5370 passed / 23 skipped；`npm run test:package` → exit 0；`npm run typecheck` / `lint` | live provider、价格/CLI 接线（JT-12）、父子与跨进程共享账本、Linux/macOS |
+| JT-04 | review | 移除 Decision 退出强制提交、TurnControl 周期/耗尽提交、Execution 每次编辑 `git add`；`autoCommitInterval` 默认 0 + 一次性弃用警告；新增真实 Git 仓库归属测试；旧 auto-commit 断言改为“绝不提交” | `npx vitest run test/integration/job-git-ownership.test.ts test/query/QueryEngineDecision.test.ts test/query/QueryEngineTurnControl.test.ts test/query/QueryEngineTurnControl-autocommit.test.ts test/bootstrap/config.test.ts` → 107 passed；`npm test` → 337 files passed，5365 passed / 23 skipped；`npm run typecheck` / `lint` | 显式 GitTool 的 worktree/归属证明（JT-10）、job patch 持久化（JT-08）、取消/SIGTERM 真实仓库、Linux/macOS |
 | JT-07 | review | `FileWrite` append 捕获完整前镜像/写后内容并拒绝读失败；journal 记录 SHA-256 与 agent/job/operation 归属；`FileRestore` 锁内校验 post-image、冲突拒绝、journal 目标路径复验、保护路径拒绝自动 undo；`QueryEngine.resetPerQueryState` 清理 journal；新增 `test/tools/file-append-undo.test.ts`，修改 `test/query/reset-per-query-state.test.ts` | `npx vitest run test/tools/file-append-undo.test.ts test/tools/file-restore.test.ts test/tools/file-edit-concurrency.test.ts` → 25 passed；`npx vitest run test/query/reset-per-query-state.test.ts` → 2 passed；`npm run typecheck` | 真实断电恢复（JT-08/JT-09）、POSIX/macOS、真实 OS EACCES（读失败用只读代理注入） |
 | JT-18 | review | `tsconfig.json` 切 NodeNext、移除 bundler alias；AST 迁移 951 个本地说明符 / 312 文件；新增 `tsconfig.build.json`、`scripts/release/{migrate-esm-specifiers,copy-assets,clean-dist}.mjs`；`seccomp-profile.json` 复制清单；新增 `test/release/native-esm.test.ts` | `npm run build` → clean + tsc + assets；`node dist/main.js --help` / `--version` → 3.2.0；`npx vitest run test/release/native-esm.test.ts` → 8 passed（含 better-sqlite3 真实查询、延迟 chunk 导入）；`npm run typecheck` | Node 22、Linux/macOS |
-| JT-19 | review | 新增 `scripts/release/package-smoke.mjs`（pack→仓库外安装→bin/help/JSON→scripted provider 工具往返→只读 job 拒绝写→native SQLite→结果 JSON）、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；`package.json` 新增 `test:package` | `npm run test:package` → exit 0（tarball 904,782 B / 1,088 entries；5 次 provider 请求完成 FileWrite→FileRead→FileRestore，undo 后 `proof.txt` 消失；`--job-mode inspect` 写尝试被拒、exit 1；`--json` 401 退出 1 且纯 NDJSON；native SQLite 查询成功）；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认套件 4 passed / 1 skipped | Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景 |
+| JT-19 | review | 新增 `scripts/release/package-smoke.mjs`（pack→仓库外安装→bin/help/JSON→scripted provider 工具往返→只读 job 拒绝写→native SQLite→结果 JSON）、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；`package.json` 新增 `test:package` | `npm run test:package` → exit 0（tarball 903,453 B / 1,088 entries；5 次 provider 请求完成 FileWrite→FileRead→FileRestore，undo 后 `proof.txt` 消失；`--job-mode inspect` 写尝试被拒、exit 1；`--json` 401 退出 1 且纯 NDJSON；native SQLite 查询成功）；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认套件 4 passed / 1 skipped | Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景 |
 
-全量回归：`npm test` → `Test Files 336 passed | 1 skipped (337)`，`Tests 5370 passed | 23 skipped (5393)`，exit 0。跳过项来自既有 `test/orchestrator/backends-subprocess.test.ts`（11 tests）、opt-in 的 package full smoke（1 test）与其余 `it.skip` 用例；跳过不等于已执行，未计入上述六项中任何一项的 verified 证据。
+全量回归：`npm test` → `Test Files 337 passed | 1 skipped (338)`，`Tests 5365 passed | 23 skipped (5388)`，exit 0。跳过项来自既有 `test/orchestrator/backends-subprocess.test.ts`（11 tests）、opt-in 的 package full smoke（1 test）与其余 `it.skip` 用例；跳过不等于已执行，未计入上述七项中任何一项的 verified 证据。
 
 **实施中附带修复的相邻缺陷：**
 
@@ -835,8 +836,8 @@ JT-22 是贯穿式验收而不是替代单项测试；JT-24 不替代运行证�
 - **provider usage 提取缺陷（JR-08 前置）：** Anthropic `message_delta` 的 `output_tokens` 是累计值，原实现把它加到 `message_start` 的初始值上（双计）；Ollama 在 `done` 时提前 `return`，使最终 `prompt_eval_count/eval_count` 的 usage 永远不可达（丢失）。两者均已修复，并由 `test/api/usage-extraction.test.ts` 的本地响应 fixture 覆盖。
 - **planning 阶段工具闸门（JR-01 前置）：** `src/query/QueryEnginePlanning.ts` 的 `BLOCKED_TOOLS` 只含小写 `write/edit`，真实工具名 `FileWrite/FileEdit/Git` 未被识别；且 `QueryEngine` 的 `setToolBlockCheck` 在非 planning 状态仍会拦截写工具（默认 planning 开启时主阶段永远无法落 patch）。现改为真实工具名 + `planningToolBlockMessage(isPlanning, …)` 状态限定，并由 `src/query/QueryEnginePlanning.test.ts`（11 passed）覆盖“planning 锁定、主阶段放行”。该修复已纳入 JT-02；steer/follow-up/needs_input 仍待后续补齐。
 
-状态说明：六项均标记 `review`。JT-01/JT-02/JT-07/JT-11 的功能级定向测试已通过，但 JobOutcome 出口、JobContract 的 steer/follow-up 修订、真实 provider 用量/价格、真实崩溃/恢复与跨平台证据仍缺；JT-18/JT-19 只在 Windows + Node 24 上完成原生启动与仓库外安装。G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
+状态说明：七项均标记 `review`。JT-01/JT-02/JT-04/JT-07/JT-11 的功能级定向测试已通过，但 JobOutcome 出口、JobContract 的 steer/follow-up 修订、显式交付的 worktree/归属、真实 provider 用量/价格、真实崩溃/恢复与跨平台证据仍缺；JT-18/JT-19 只在 Windows + Node 24 上完成原生启动与仓库外安装。G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
 
 ---
 
-**本轮交付结论：** 实施为 JT-01、JT-02、JT-07、JT-11、JT-18、JT-19，状态 review，证据如上；其余 18 项仍 pending。下一步按 §7.2 推进 JT-03（共享 OperationExecutor，解除 JT-04/JT-05/JT-13 依赖）与 JT-12（价格/预算租约），再进入 JT-08 账本；未运行 live/sandbox/跨平台 lane 的部分保持未验证。
+**本轮交付结论：** 实施为 JT-01、JT-02、JT-04、JT-07、JT-11、JT-18、JT-19，状态 review，证据如上；其余 17 项仍 pending。下一步仍是 JT-03（共享 OperationExecutor，解除 JT-05/JT-13 依赖）；其后再进入 JT-08 账本与 JT-12 价格/预算租约。未运行 live/sandbox/跨平台 lane 的部分保持未验证。

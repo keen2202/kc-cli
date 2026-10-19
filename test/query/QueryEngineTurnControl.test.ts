@@ -342,54 +342,30 @@ describe('afterStreamingTurn — progress checkpoints', () => {
   });
 });
 
-describe('afterStreamingTurn — periodic auto-commit (P0)', () => {
+describe('afterStreamingTurn — no periodic auto-commit (JT-04)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     gitMock.autoCommitAll.mockResolvedValue(true);
   });
 
-  it('auto-commits on the configured interval and yields a visible checkpoint event', async () => {
+  it('never commits on the deprecated interval and yields no checkpoint event', async () => {
     const fx = makeFixture({ autoCommitInterval: 5 });
     const events = await fx.run(10);
 
-    expect(gitMock.autoCommitAll).toHaveBeenCalledTimes(1);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledWith('/mock-project', expect.stringContaining('checkpoint at turn 10'));
-    const texts = deltaTexts(events);
-    expect(texts).toContain('[Auto-commit checkpoint at turn 10]');
-  });
-
-  it('does not auto-commit when disabled or off-cycle', async () => {
-    const disabled = makeFixture({ autoCommitInterval: 0 });
-    await disabled.run(10);
     expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
-
-    const offCycle = makeFixture({ autoCommitInterval: 5 });
-    await offCycle.run(7);
-    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
+    expect(deltaTexts(events)).not.toContain('Auto-commit');
   });
 
-  it('yields no checkpoint event when there was nothing to commit', async () => {
-    gitMock.autoCommitAll.mockResolvedValue(false);
-    const fx = makeFixture({ autoCommitInterval: 5 });
-    const events = await fx.run(5);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledTimes(1);
-    expect(events.filter(e => e.type === 'agent:text_delta')).toHaveLength(0);
-  });
-
-  it('a failing git commit never interrupts the turn — later bookkeeping still runs', async () => {
-    gitMock.autoCommitAll.mockRejectedValue(new Error('git: fatal not a git repository'));
+  it('never commits even when interval is enabled and the turn limit is reached', async () => {
     const fx = makeFixture({
       autoCommitInterval: 5,
-      minTurns: 8,
-      messages: [assistantMsg('done for now')], // text-only → anti-abandonment applies
+      maxTurns: 20,
+      modifiedFiles: ['src/a.ts'],
+      messages: [assistantMsg('out of turns')],
     });
-    // Must resolve (not throw) despite the git rejection…
-    const events = await fx.run(5);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledTimes(1);
-    // …and the anti-abandonment steer AFTER the failed commit still fired,
-    // proving the turn continued to its normal end-of-turn bookkeeping.
-    expect(fx.steers.some(s => s.includes('[Anti-Abandonment]'))).toBe(true);
-    expect(events.every(e => e.type !== 'agent:error')).toBe(true);
+    const events = await fx.run(20);
+    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
+    expect(deltaTexts(events)).not.toContain('Auto-committed');
   });
 });
 
@@ -522,35 +498,21 @@ describe('afterStreamingTurn — turn-budget extension at exhaustion', () => {
     expect(fx.budget.maxTurns).toBe(20);
   });
 
-  describe('stop-path auto-commit on exhaustion', () => {
+  describe('no stop-path auto-commit on exhaustion (JT-04)', () => {
     beforeEach(() => {
       vi.clearAllMocks();
       gitMock.autoCommitAll.mockResolvedValue(true);
     });
 
-    it('commits pending work and reports the committed file count', async () => {
+    it('stops at max turns without committing pending work', async () => {
       const fx = makeFixture({
         maxTurns: 20,
         modifiedFiles: ['src/a.ts', 'src/b.ts'],
         messages: [assistantMsg('out of turns')],
       });
       const events = await fx.run(20);
-      expect(gitMock.autoCommitAll).toHaveBeenCalledWith('/mock-project');
-      const texts = deltaTexts(events);
-      expect(texts).toContain('[Auto-committed 2 modified file(s)]');
-    });
-
-    it('stays silent when there was nothing to commit, and survives git failures', async () => {
-      gitMock.autoCommitAll.mockResolvedValue(false);
-      const quiet = makeFixture({ maxTurns: 20, modifiedFiles: ['src/a.ts'], messages: [assistantMsg('done')] });
-      const quietEvents = await quiet.run(20);
-      expect(deltaTexts(quietEvents).includes('Auto-committed')).toBe(false);
-
-      gitMock.autoCommitAll.mockRejectedValue(new Error('git unavailable'));
-      const failing = makeFixture({ maxTurns: 20, modifiedFiles: ['src/a.ts'], messages: [assistantMsg('done')] });
-      // Non-fatal: the generator completes instead of throwing.
-      const failingEvents = await collect(afterStreamingTurn(failing.deps, 20, failing.budget));
-      expect(failingEvents.length).toBeGreaterThan(0);
+      expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
+      expect(deltaTexts(events)).not.toContain('Auto-committed');
     });
   });
 });

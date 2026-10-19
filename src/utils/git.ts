@@ -158,6 +158,8 @@ export function resetGitWarnDebounce(): void {
 
 /**
  * Auto-stage a file via git add (fire-and-forget, best-effort).
+ * @deprecated JT-04: the engine no longer stages user files implicitly. Kept
+ * only for explicit callers/tests; do not reconnect it to the query loop.
  * T4 (H4): the FIRST failure (spawn error or non-zero exit) is surfaced via a
  * debounced logger.warn so a broken Git safety net is observable rather than
  * silently swallowed. Subsequent failures stay quiet to avoid log spam.
@@ -195,6 +197,8 @@ export function autoStageFile(filePath: string, cwd: string): Promise<void> {
  * Only commits if there are staged changes.
  * T4 (H4): the FIRST failure is surfaced via a debounced logger.warn instead of
  * being silently swallowed.
+ * @deprecated JT-04: the engine no longer commits the user workspace
+ * implicitly. Explicit delivery must go through the Git tool or the user.
  */
 export async function autoCommitAll(cwd: string, message?: string): Promise<boolean> {
   const commitMessage = (message ?? 'kc-cli auto-commit: turn limit reached').replace(/"/g, "'");

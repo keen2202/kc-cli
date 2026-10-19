@@ -281,7 +281,7 @@ describe('DecisionGates — anti-abandonment and forced commit ordering', () => 
     expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 
-  it('at exactly minTurns the anti-abandonment gate releases and the exit path runs', async () => {
+  it('at exactly minTurns the anti-abandonment gate releases without committing', async () => {
     const gates = new DecisionGates();
     const { ctx } = makeCtx({
       turnCount: 3,
@@ -291,17 +291,17 @@ describe('DecisionGates — anti-abandonment and forced commit ordering', () => 
       patchGuarantee: pgConfig({ enabled: false }),
     });
     await expect(gates.decide(ctx)).resolves.toBe(false);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledTimes(1);
+    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 });
 
-describe('DecisionGates — forced git commit on exit (P0)', () => {
+describe('DecisionGates — no implicit git commit on exit (JT-04)', () => {
   beforeEach(() => {
     initializeState({ cwd: '/mock-project' });
     vi.clearAllMocks();
   });
 
-  it('commits once with the engine cwd when exiting with uncommitted changes', async () => {
+  it('never commits uncommitted job changes on exit', async () => {
     gitMock.autoCommitAll.mockResolvedValue(true);
     const gates = new DecisionGates();
     const { ctx } = makeCtx({
@@ -311,12 +311,10 @@ describe('DecisionGates — forced git commit on exit (P0)', () => {
       patchGuarantee: pgConfig({ enabled: false }),
     });
     await expect(gates.decide(ctx)).resolves.toBe(false);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledTimes(1);
-    expect(gitMock.autoCommitAll).toHaveBeenCalledWith('/mock-project');
+    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 
-  it('does not commit when the assistant still has pending tool calls', async () => {
-    gitMock.autoCommitAll.mockResolvedValue(true);
+  it('never commits when the assistant still has pending tool calls', async () => {
     const gates = new DecisionGates();
     const { ctx } = makeCtx({
       turnCount: 5,
@@ -328,32 +326,7 @@ describe('DecisionGates — forced git commit on exit (P0)', () => {
     expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 
-  it('continues normally when there is nothing to commit (autoCommitAll resolves false)', async () => {
-    gitMock.autoCommitAll.mockResolvedValue(false);
-    const gates = new DecisionGates();
-    const { ctx } = makeCtx({
-      turnCount: 5,
-      modifiedFilesCount: 1,
-      messages: [assistantMsg('done')],
-      patchGuarantee: pgConfig({ enabled: false }),
-    });
-    await expect(gates.decide(ctx)).resolves.toBe(false);
-  });
-
-  it('swallows a git failure — the exit decision is not interrupted (non-fatal)', async () => {
-    gitMock.autoCommitAll.mockRejectedValue(new Error('git: not a repository'));
-    const gates = new DecisionGates();
-    const { ctx } = makeCtx({
-      turnCount: 5,
-      modifiedFilesCount: 1,
-      messages: [assistantMsg('done')],
-      patchGuarantee: pgConfig({ enabled: false }),
-    });
-    await expect(gates.decide(ctx)).resolves.toBe(false);
-  });
-
-  it('skips the forced commit entirely for conversational exits', async () => {
-    gitMock.autoCommitAll.mockResolvedValue(true);
+  it('never commits for conversational exits', async () => {
     const gates = new DecisionGates();
     const { ctx } = makeCtx({
       turnCount: 2,

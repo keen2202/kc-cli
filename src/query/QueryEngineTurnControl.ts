@@ -4,9 +4,6 @@
 // turn-budget extension. Pure move — event semantics preserved.
 
 import { logger } from '../services/logger.js';
-import { getOperationAuditLog } from '../services/operation-audit-log.js';
-import { getState } from '../bootstrap/state.js';
-import { autoCommitAll } from '../utils/git.js';
 import type { AgentEvent } from '../state/types.js';
 import type { AssistantMessage } from './protocol.js';
 import type { ConversationState } from './QueryEngineState.js';
@@ -42,50 +39,20 @@ export interface TurnControlDeps {
   /** Conversational-query exemption (greetings/small talk skip the steers). */
   conversational: boolean;
   importanceTagging: boolean;
-  autoCommitInterval: number;
+  /**
+   * @deprecated JT-04: implicit auto-commit was removed. The field is accepted
+   * for one release so old callers do not crash, but it never commits.
+   */
+  autoCommitInterval?: number;
   minTurns: number;
   cwd: string;
   steer(message: string): void;
 }
 
 /**
- * H1 (round3): surface a failed auto-commit instead of silently swallowing it.
- * Auto-commit is best-effort — a failure must never interrupt the turn — but
- * it protects the rollback safety net, so every failure is (a) warn-logged
- * under the `query` module and (b) recorded in the operation audit trail so a
- * completed session can be reconstructed. Audit recording itself is
- * best-effort and mirrors toolExecutor.recordOperationAudit.
- */
-function surfaceAutoCommitFailure(context: string, err: unknown): void {
-  logger.query.warn('[auto-commit] failed', {
-    context,
-    error: err instanceof Error ? err.message : String(err),
-  });
-  try {
-    let sessionId = 'unknown';
-    try {
-      sessionId = getState().sessionId;
-    } catch {
-      // Bootstrap state not initialized (e.g. unit tests) — keep 'unknown'.
-    }
-    getOperationAuditLog().record({
-      sessionId,
-      tool: 'git',
-      inputSummary: context,
-      permissionDecision: 'allow',
-      sandboxed: false,
-      isError: true,
-      durationMs: 0,
-    });
-  } catch {
-    // Auditing must never disrupt the turn (same contract as toolExecutor).
-  }
-}
-
-/**
  * Run all cross-turn bookkeeping after a streaming turn completes:
  * progress signal, importance tagging, phase reminders, progress checkpoints,
- * periodic auto-commit, anti-abandonment and turn-budget extension.
+ * anti-abandonment and turn-budget extension.
  */
 export async function* afterStreamingTurn(
   deps: TurnControlDeps,
@@ -173,19 +140,8 @@ export async function* afterStreamingTurn(
     });
   }
 
-  // P0: Periodic auto-commit (every N turns when there are uncommitted changes)
-  if (deps.autoCommitInterval > 0 && turnCount > 0 && turnCount % deps.autoCommitInterval === 0) {
-    try {
-      const committed = await autoCommitAll(deps.cwd, `kc-cli auto-commit: checkpoint at turn ${turnCount}`);
-      if (committed) {
-        logger.query.info(`[QueryEngine] Periodic auto-commit at turn ${turnCount}`);
-        yield textDeltaEvent(`[Auto-commit checkpoint at turn ${turnCount}]\n`);
-      }
-    } catch (err) {
-      // H1 (round3): non-fatal — surface instead of swallowing.
-      surfaceAutoCommitFailure(`periodic auto-commit checkpoint at turn ${turnCount}`, err);
-    }
-  }
+  // JT-04: periodic auto-commit was removed. `autoCommitInterval` is accepted
+  // as a deprecated field but never mutates the user's index/HEAD.
 
   // P1: Anti-abandonment — inject encouragement when agent tries to exit too early
   if (deps.minTurns > 0 && turnCount < deps.minTurns && !deps.conversational) {
@@ -212,18 +168,7 @@ export async function* afterStreamingTurn(
     } else {
       logger.query.warn(`[QueryEngine] Max turns (${budget.maxTurns}) reached, forcing completion`);
       yield textDeltaEvent(`\n[Reached maximum turn limit (${budget.maxTurns}) — stopping]\n`);
-
-      // Auto-commit on turn budget exhaustion (Phase 5.3)
-      try {
-        const committed = await autoCommitAll(deps.cwd);
-        if (committed) {
-          logger.query.info('[QueryEngine] Auto-committed changes on turn limit');
-          yield textDeltaEvent(`[Auto-committed ${deps.modifiedFiles.size} modified file(s)]\n`);
-        }
-      } catch (err) {
-        // H1 (round3): non-fatal — surface instead of swallowing.
-        surfaceAutoCommitFailure('auto-commit on turn limit reached', err);
-      }
+      // JT-04: no auto-commit on exhaustion; delivery is an explicit user action.
     }
   }
 }

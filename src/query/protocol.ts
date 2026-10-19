@@ -198,7 +198,10 @@ export interface QueryEngineConfig {
   maxTurnsCeiling?: number;
   /** Minimum turns before agent is allowed to exit (prevents early abandonment) */
   minTurns?: number;
-  /** Auto-commit interval in turns (0 = disabled; engine-local default 0, production default flows from config) */
+  /**
+   * @deprecated JT-04: implicit auto-commit was removed. The field is accepted
+   * for config compatibility but is ignored by the engine.
+   */
   autoCommitInterval?: number;
 
   /**

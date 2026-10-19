@@ -819,7 +819,6 @@ export class QueryEngine {
                 progress: this.progress,
                 conversational: this.activeQueryConversational,
                 importanceTagging: this.config.contextEfficiency?.importanceTagging ?? true,
-                autoCommitInterval: this.config.autoCommitInterval || 0,
                 minTurns: this.config.minTurns || 0,
                 cwd: getState().cwd,
                 steer: (m) => this.steer(m),

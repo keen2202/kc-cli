@@ -1,11 +1,9 @@
 // Tool-call execution phase, extracted from QueryEngine (architecture 4e):
-// parallel tool execution, file-modification tracking + undo journal (T3/H3),
-// git auto-stage (T4/H4) and runtime-control bookkeeping (harness-evolution
-// T2/H2). Pure move of QueryEngine.executingPhase — no behavior or event change.
+// parallel tool execution, file-modification tracking + undo journal (T3/H3)
+// and runtime-control bookkeeping (harness-evolution T2/H2). JT-04 removed the
+// implicit git auto-stage path.
 
 import { v4 as uuidv4 } from 'uuid';
-import { getState } from '../bootstrap/state.js';
-import { autoStageFile } from '../utils/git.js';
 import type { AgentEvent } from '../state/types.js';
 import type { AssistantMessage, ChatMessage, StreamEvent, ToolResult } from './protocol.js';
 import type { ToolExecutor } from '../executors/toolExecutor.js';
@@ -125,12 +123,8 @@ export async function* executeToolCalls(deps: ExecutionDeps): AsyncGenerator<Str
             backupPath: (metadata?.backupPath ?? null) as string | null,
             turn: deps.getTurnCount(),
           });
-          // Auto-stage file (fire-and-forget git add). T4 (H4): skip when the
-          // workspace is known to be non-Git so we don't spawn a doomed
-          // `git add` (Bootstrap already surfaced the safety-net warning once).
-          if (getState().isGitRepo !== false) {
-            void autoStageFile(filePath, getState().cwd);
-          }
+          // JT-04: no implicit `git add` / commit. The user's index/HEAD stay
+          // untouched; explicit delivery goes through the Git tool.
         }
       }
     }

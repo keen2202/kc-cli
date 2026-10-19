@@ -28,8 +28,10 @@ describe('T21: bootstrap failure paths route through logger', () => {
     expect(flat).toContain('logger.mcp.warn( `Plugin MCP server "${pluginServer.serverId}" failed to connect`,');
     expect(flat).toContain("logger.mcp.error('Suppressed error during MCP init'");
     expect(flat).toContain("logger.plugins.error('Suppressed error during plugin init'");
-    expect(flat).toContain("logger.services.warn( 'No Git repository detected");
-    expect(flat).toContain('logger.services.error(`IM bridge failed to start');
+    expect(flat).toContain("logger.services.error(`IM bridge failed to start");
+    // JT-04: the old "No Git repository / auto-stage safety net" warning is
+    // gone; the deprecated interval now warns instead.
+    expect(flat).toContain("logger.services.warn( 'autoCommitInterval is deprecated and ignored");
     // AGP init logging was removed in experiment-runtime T13.
   });
 

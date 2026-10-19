@@ -41,7 +41,6 @@ import { getErrorMessage } from '../utils/errors.js';
 import { redactTruncated } from '../utils/redact.js';
 import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../api/prompts/system-prompt-sections.js';
 import { detectProjectLanguage } from '../utils/project-detect.js';
-import { isInsideGitRepo } from '../utils/git.js';
 import { withTimeout } from '../utils/async-helpers.js';
 import type { IMBridge } from '../im/im-bridge.js';
 
@@ -273,11 +272,18 @@ export class Bootstrap {
     profileCheckpoint('state_init');
 
     // ── Phase 2: Load configuration ──
-    // Fire the git probe concurrently: it is independent of config loading and
-    // tool registration; awaited only where its result is consumed (below).
-    const gitProbe = isInsideGitRepo(cwd);
     const { config, layers } = await loadConfig(cwd);
     updateState({ config });
+
+    // JT-04: autoCommitInterval is deprecated. Warn once if an existing
+    // settings file still enables it; never honor it.
+    if (config.autoCommitInterval > 0) {
+      logger.services.warn(
+        'autoCommitInterval is deprecated and ignored: the engine no longer stages or commits the user workspace. ' +
+          'Use the Git tool (or the user) for explicit delivery.',
+        { autoCommitInterval: config.autoCommitInterval },
+      );
+    }
 
     // JT-02: explicit operator job controls. The suggestion is validated here
     // (host boundary) and may only narrow the contract inferred per submit.
@@ -299,24 +305,8 @@ export class Bootstrap {
     const apiBaseUrl = config.apiBaseUrl;
     profileCheckpoint('config_load');
 
-    // ── Phase 2.5: Probe Git rollback safety net (T4 / H4) ──
-    // A non-Git workspace means autoStageFile/autoCommitAll cannot provide a
-    // recovery history. Surface a one-time warning so the user knows rollback
-    // depends solely on the T2 `.kc-cli/backups/` snapshots (via FileRestore),
-    // instead of the safety net failing silently.
-    const isGitRepo = await gitProbe;
-    updateState({ isGitRepo });
-    if (!isGitRepo && !bareMode) {
-      // M9a: failure-path warnings go through the logger (stderr, structured),
-      // not bare console.warn — human-readable output is preserved via the
-      // logger's dev formatter.
-      logger.services.warn(
-        'No Git repository detected in this workspace. ' +
-          'The auto-stage/commit safety net is unavailable; file rollback will rely on ' +
-          '.kc-cli/backups/ snapshots (use the FileRestore tool to undo edits).',
-      );
-    }
-    profileCheckpoint('git_detect');
+    // JT-04: the engine no longer stages or commits the user workspace. File
+    // rollback relies on the journal/backups, not on Git history.
 
     // ── Phase 3a: Register built-in tools ──
     if (!bareMode) {
@@ -608,7 +598,6 @@ export class Bootstrap {
         autoExtendTurns: autoExtend,
         maxTurnsCeiling,
         minTurns: config.minTurns,
-        autoCommitInterval: config.autoCommitInterval,
         sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
         noninteractiveAskPolicy,
         jobMode,
