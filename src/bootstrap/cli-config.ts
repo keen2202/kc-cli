@@ -37,6 +37,8 @@ export function createProgram(delegates: CLIDelegates): Command {
     .option('--provider <provider>', 'LLM provider (anthropic/openai/ollama)')
     .option('--max-turns <number>', 'Maximum number of agent turns')
     .option('--max-budget <amount>', 'Maximum budget in USD')
+    .option('--job-mode <mode>', 'Job intent: inspect|modify|validate (may only tighten inference)')
+    .option('--job-contract <path>', 'Job contract suggestion (may only narrow the inferred job)')
     .option('--auto-extend-turns', 'Automatically extend turn budget when progress is detected')
     .option('-v, --verbose', 'Enable verbose output')
     .option('--print', 'Print response and exit (non-interactive)')

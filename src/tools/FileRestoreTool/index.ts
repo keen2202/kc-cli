@@ -27,6 +27,7 @@ import {
 } from '../../state/file-operation-journal.js';
 import { assertPathWithinWorkspace } from '../../utils/path.js';
 import { isProtectedPath } from '../../permissions/protectedPaths.js';
+import { isPathWithinJobScope } from '../../utils/jobScope.js';
 import { getErrorMessage } from '../../utils/errors.js';
 
 const FileRestoreInputSchema = z.object({
@@ -211,6 +212,14 @@ export const tool = buildTool<FileRestoreInput, string>({
         }
 
         const filePath = resolveRestoreTarget(entry.filePath, context);
+        // JT-02: the derived journal target is a write; it must stay inside the
+        // job's write scope (a must_not_change job cannot undo/write at all).
+        if (context.jobContract && !isPathWithinJobScope(context.jobContract, filePath)) {
+          return toolError(
+            `Refusing to undo ${entry.filePath}: target is outside the job write scope ` +
+              `(intent ${context.jobContract.intent}, patchExpectation ${context.jobContract.patchExpectation}).`,
+          );
+        }
         // The derived target is not visible to the permission engine's protected
         // path check (the input has no `file`). Refuse to auto-undo a protected
         // path; the explicit `restore <file>` action carries the path so it goes
@@ -256,6 +265,12 @@ export const tool = buildTool<FileRestoreInput, string>({
       }
       assertPathWithinWorkspace(input.file, context.cwd);
       const filePath = resolveRestoreTarget(input.file, context);
+      if (context.jobContract && !isPathWithinJobScope(context.jobContract, filePath)) {
+        return toolError(
+          `Refusing to restore ${input.file}: target is outside the job write scope ` +
+            `(intent ${context.jobContract.intent}, patchExpectation ${context.jobContract.patchExpectation}).`,
+        );
+      }
       const baseline = journal.firstForFile(filePath);
       if (!baseline) {
         return toolError(`No recorded operations for ${input.file} this session; cannot restore.`);

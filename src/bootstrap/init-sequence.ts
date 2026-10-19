@@ -80,6 +80,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     autoExtendTurns: opts.autoExtendTurns,
     im: opts.im,
     dangerouslySkipPermissions: opts.dangerouslySkipPermissions || false,
+    // JT-02: explicit job controls; Bootstrap validates/narrows them.
+    jobMode: opts.jobMode,
+    jobContractPath: opts.jobContract,
     // Commander inverts --no-experiments → opts.experiments === false when passed.
     noExperiments: opts.experiments === false,
     experimentPin: opts.experiment,

@@ -7,6 +7,9 @@
 //   request 3 → FileRestore(undo-last)
 //   request 4 → final text
 //
+// `mode: 'write'` keeps returning FileWrite after the planning turn so the
+// packaging smoke can prove `--job-mode inspect` rejects a write attempt.
+//
 // `mode: 'error'` answers every request with 401 so the packaging smoke can
 // verify the machine-readable failure path and exit code.
 
@@ -103,7 +106,7 @@ function nextToolCall(body) {
 
 /**
  * Start the fixture server. Port 0 picks a free port.
- * @param {{ mode?: 'ok' | 'error'; host?: string; port?: number }} [options]
+ * @param {{ mode?: 'ok' | 'error' | 'write'; host?: string; port?: number }} [options]
  */
 export async function startProviderServer(options = {}) {
   const { mode = 'ok', host = '127.0.0.1', port = 0 } = options;
@@ -139,6 +142,17 @@ export async function startProviderServer(options = {}) {
     // request, then performs the real tool roundtrip in the main phase.
     if (requestCount === 1) {
       respondWithText(res, 'Here is my plan: create proof.txt, read it, then undo the write. Plan complete.');
+      return;
+    }
+
+    if (mode === 'write') {
+      // Used by the read-only enforcement scenario: the model keeps trying to
+      // write, and the job contract must reject every attempt.
+      respondWithToolCall(res, {
+        id: `call_write_${requestCount}`,
+        name: 'FileWrite',
+        args: { path: 'proof.txt', content: 'unauthorized write\n' },
+      });
       return;
     }
 

@@ -10,6 +10,7 @@
  */
 
 import * as path from 'path';
+import { readFileSync } from 'fs';
 import { createHash } from 'crypto';
 import chalk from 'chalk';
 
@@ -21,6 +22,8 @@ import { createExperimentRuntime } from '../experiments/runtime.js';
 import type { ExperimentRuntime } from '../experiments/protocol.js';
 import { toolRegistry, registerBuiltInTools } from '../tools.js';
 import { QueryEngine } from '../query/QueryEngine.js';
+import { parseJobContractSuggestion } from '../query/JobContract.js';
+import type { JobContractSuggestion, JobIntent } from '../query/protocol.js';
 import type { LLMProvider } from '../api/index.js';
 import type { ToolDefinition } from '../tools/protocol.js';
 import type { PermissionMode } from '../permissions/protocol.js';
@@ -66,6 +69,10 @@ export interface BootstrapOptions {
   noExperiments?: boolean;
   /** T9: --experiment artifactId=variantId single-run pin (informational). */
   experimentPin?: string;
+  /** JT-02: --job-mode inspect|modify|validate (may only tighten inference). */
+  jobMode?: string;
+  /** JT-02: --job-contract <path> non-trusted scope suggestion. */
+  jobContractPath?: string;
 }
 
 export interface BootstrapResult {
@@ -163,6 +170,42 @@ export class Bootstrap {
     return config.noninteractiveAskPolicy ?? 'deny';
   }
 
+  /** JT-02: validate --job-mode before any job runs. */
+  private parseJobModeOption(): JobIntent | undefined {
+    const raw = this.options.jobMode?.trim();
+    if (!raw) return undefined;
+    if (raw === 'inspect' || raw === 'modify' || raw === 'validate') return raw;
+    throw new Error(
+      `Invalid --job-mode "${raw}"; expected inspect, modify or validate.`,
+    );
+  }
+
+  /**
+   * JT-02: load --job-contract as a non-trusted suggestion. Unknown fields and
+   * malformed paths fail closed; the engine enforces "narrow only".
+   */
+  private loadJobContractSuggestion(cwd: string): JobContractSuggestion | undefined {
+    const raw = this.options.jobContractPath?.trim();
+    if (!raw) return undefined;
+    const filePath = path.resolve(cwd, raw);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(filePath, 'utf-8'));
+    } catch (error) {
+      throw new Error(
+        `Failed to read --job-contract "${raw}": ${getErrorMessage(error)}`,
+      );
+    }
+    const suggestion = parseJobContractSuggestion(parsed);
+    if (suggestion.requiredChecks && suggestion.requiredChecks.length > 0) {
+      throw new Error(
+        '--job-contract requiredChecks are not available yet: command approval is part of JT-05. ' +
+          'Remove requiredChecks or wait for the verification-plan wiring.',
+      );
+    }
+    return suggestion;
+  }
+
   /**
    * Whether the process can prompt the user. The trust gate needs this: with no
    * TTY there is nobody to ask, so untrusted project servers must stay stopped
@@ -235,6 +278,11 @@ export class Bootstrap {
     const gitProbe = isInsideGitRepo(cwd);
     const { config, layers } = await loadConfig(cwd);
     updateState({ config });
+
+    // JT-02: explicit operator job controls. The suggestion is validated here
+    // (host boundary) and may only narrow the contract inferred per submit.
+    const jobMode = this.parseJobModeOption();
+    const jobContractSuggestion = this.loadJobContractSuggestion(cwd);
 
     // O4 / D1: the default budget stance is "unlimited" — a deliberate product
     // decision. Make it explicit (verbose only) instead of silently relying on
@@ -466,6 +514,8 @@ export class Bootstrap {
               systemPrompt: buildSystemPrompt(sessionTools),
               sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
               noninteractiveAskPolicy: this.resolveNoninteractiveAskPolicy(config),
+              jobMode,
+              ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
               // Flow the configured memory section (incl. llmExtraction
               // toggle) into the engine's memory integration.
               memory: { config: config.memory },
@@ -561,6 +611,8 @@ export class Bootstrap {
         autoCommitInterval: config.autoCommitInterval,
         sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
         noninteractiveAskPolicy,
+        jobMode,
+        ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
         // Flow the configured memory section (incl. llmExtraction toggle)
         // into the engine's memory integration.
         memory: { config: config.memory },

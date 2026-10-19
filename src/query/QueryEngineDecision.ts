@@ -6,7 +6,13 @@
 
 import { logger } from '../services/logger.js';
 import { autoCommitAll } from '../utils/git.js';
-import type { AssistantMessage, ChatMessage, PatchGuaranteeConfig } from './protocol.js';
+import type {
+  AssistantMessage,
+  ChatMessage,
+  JobIntent,
+  PatchExpectation,
+  PatchGuaranteeConfig,
+} from './protocol.js';
 import {
   verifyBeforeExit,
   verifyTypeCheckBeforeExit,
@@ -22,6 +28,10 @@ export interface DecisionContext {
   minTurns: number;
   /** Conversational-query exemption (greetings/small talk skip the gates). */
   conversational: boolean;
+  /** JT-02: job intent; defaults preserve pre-contract behavior. */
+  intent?: JobIntent;
+  /** JT-02: only must_change requires a net patch. Defaults to must_change. */
+  patchExpectation?: PatchExpectation;
   cwd: string;
   modifiedFilesCount: number;
   patchGuarantee?: PatchGuaranteeConfig;
@@ -86,8 +96,14 @@ export class DecisionGates {
       return true; // Force agent to continue
     }
 
-    // P0: Forced commit on exit — if agent wants to exit with uncommitted changes, force a commit
-    if (!hasToolCalls && ctx.modifiedFilesCount > 0) {
+    // JT-02: only an explicit must_change contract requires a net patch.
+    // A read-only job ending with zero edits is success, not abandonment.
+    const patchExpectation = ctx.patchExpectation ?? 'must_change';
+
+    // P0: Forced commit on exit — if agent wants to exit with uncommitted changes, force a commit.
+    // A must_not_change job has no authorized changes to commit (JT-04 removes
+    // this implicit commit entirely; until then it stays off for read-only jobs).
+    if (!hasToolCalls && ctx.modifiedFilesCount > 0 && patchExpectation !== 'must_not_change') {
       try {
         const committed = await autoCommitAll(ctx.cwd);
         if (committed) {
@@ -98,8 +114,8 @@ export class DecisionGates {
       }
     }
 
-    // Area 2: Patch Guarantee — zero-patch detection (B1)
-    if (!hasToolCalls) {
+    // Area 2: Patch Guarantee — zero-patch detection (B1).
+    if (patchExpectation === 'must_change' && !hasToolCalls) {
       const pgConfig: PatchGuaranteeConfig = {
         enabled: ctx.patchGuarantee?.enabled ?? true,
         maxZeroPatchRetries: ctx.patchGuarantee?.maxZeroPatchRetries ?? 3,

@@ -6,7 +6,15 @@ import * as path from 'node:path';
 // RuntimeControl, Decision, TurnControl, Streaming, Execution) handle
 // specific phases to keep QueryEngine as a facade.
 
-import type { ChatMessage, StreamEvent, AssistantMessage, QueryEngineConfig } from '../query/protocol.js';
+import type {
+  ChatMessage,
+  StreamEvent,
+  AssistantMessage,
+  QueryEngineConfig,
+  JobContract,
+  JobIntent,
+  PatchExpectation,
+} from '../query/protocol.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
 import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
 import { AgentStateMachine } from '../state/machine.js';
@@ -23,7 +31,12 @@ import { UserProfileService } from '../services/userProfile.js';
 import { getSystemPromptAdaptation } from '../services/behavioralAdapter.js';
 import { PromptCacheMetrics } from '../services/promptCacheMetrics.js';
 import { CachePrefixService, buildCacheStrategy } from '../services/cachePrefix.js';
-import { estimateTaskComplexity, isConversationalMessage } from '../api/prompts/task-prompts.js';
+import { estimateTaskComplexity, inferJobIntent, isConversationalMessage, planningCompletionMessage } from '../api/prompts/task-prompts.js';
+import {
+  applyJobContractSuggestion,
+  createJobContract,
+  type JobScopeDraft,
+} from './JobContract.js';
 import { KCError } from '../utils/errors.js';
 import { validateApiKey } from '../utils/api-key.js';
 import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
@@ -171,6 +184,12 @@ export class QueryEngine {
   // machinery (phase steers, anti-abandonment, patch guarantee) so a plain
   // answer with zero tool calls completes normally. Set per submitMessage().
   private activeQueryConversational = false;
+
+  // JT-02: host-owned contract for the current submit (one job per submit).
+  // The contract carries intent/patchExpectation/scope; it never grants
+  // permissions by itself.
+  private activeJob: JobContract | null = null;
+  private jobSequence = 0;
 
   // T3: Budget enforcement
   private budgetEnforcer: BudgetEnforcer;
@@ -447,6 +466,86 @@ export class QueryEngine {
     // Q&A turns (classified as task-like, modifying no files) exhaust the
     // budget and poison every subsequent query with model_no_patch.
     this.decision.reset();
+    // JT-02: a new submit starts a new job; the previous contract must not
+    // leak intent/scope into it.
+    this.activeJob = null;
+  }
+
+  /** The contract for the current submit (null when idle). */
+  getActiveJobContract(): JobContract | null {
+    return this.activeJob;
+  }
+
+  /**
+   * Build the host-owned contract for one submit. Identity and source are
+   * assigned here (never read from user/model text); the inferred intent is
+   * only a candidate and can be tightened by `--job-mode` / `--job-contract`.
+   */
+  private createActiveJob(userMessage: string): JobContract {
+    const inference = inferJobIntent(userMessage);
+
+    let intent: JobIntent = inference.intent;
+    let patchExpectation: PatchExpectation = inference.patchExpectation;
+
+    // An explicit "do not modify" instruction always wins; --job-mode can
+    // otherwise pin the operator's intent. A read-only mode can never widen a
+    // conflicting inferred intent.
+    if (!inference.explicitReadOnly && this.config.jobMode) {
+      intent = this.config.jobMode;
+      if (intent === 'modify') {
+        patchExpectation = inference.intent === 'modify'
+          ? inference.patchExpectation
+          : 'must_change';
+      } else {
+        patchExpectation = 'must_not_change';
+      }
+    }
+
+    const baseDraft: JobScopeDraft = {
+      intent,
+      patchExpectation,
+      writablePaths: [],
+      requiredChecks: [],
+    };
+    const scope = this.config.jobContractSuggestion
+      ? applyJobContractSuggestion(baseDraft, this.config.jobContractSuggestion)
+      : baseDraft;
+
+    const rawSessionId = getState().sessionId || 'session';
+    const sessionId = this.safeJobId(rawSessionId);
+    const jobId = `job-${uuidv4()}`;
+    const source = scope.intent === 'modify' ? 'explicit' : 'inferred_restricted';
+
+    const contract = createJobContract(
+      {
+        intent: scope.intent,
+        patchExpectation: scope.patchExpectation,
+        workspaceRoot: path.resolve(getState().cwd),
+        baselineId: `baseline-${sessionId}-${this.jobSequence}`,
+        writablePaths: scope.writablePaths,
+        requiredChecks: scope.requiredChecks,
+      },
+      {
+        identity: { jobId, sessionId },
+        source,
+        // Acceptance commands require a separate operator approval; the
+        // inference layer never self-approves a commandId.
+        approvedCommandIds: new Set<string>(),
+      },
+    );
+
+    this.activeJob = contract;
+    logger.query.info(
+      `[QueryEngine] Job contract ${contract.jobId} rev ${contract.revision}: ` +
+        `intent=${contract.intent} patchExpectation=${contract.patchExpectation} source=${contract.source}`,
+    );
+    return contract;
+  }
+
+  /** Keep ids within the safe regex used by JobContract. */
+  private safeJobId(value: string): string {
+    const cleaned = value.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 120);
+    return /^[A-Za-z0-9]/.test(cleaned) ? cleaned : `s-${cleaned || 'session'}`;
   }
 
   /**
@@ -460,6 +559,9 @@ export class QueryEngine {
     // Classify once per query: conversational messages (greetings, small talk,
     // simple Q&A) are exempt from the SWE-bench task machinery below.
     this.activeQueryConversational = isConversationalMessage(userMessage);
+
+    // JT-02: create the job contract for this submit before any model call.
+    this.createActiveJob(userMessage);
 
     // Add user message
     const userMsg: ChatMessage = {
@@ -573,7 +675,7 @@ export class QueryEngine {
                 this.conversation.addMessage({
                   id: `planning_findings_${Date.now()}`,
                   role: 'system',
-                  content: `## Planning Phase Complete\n\nKey findings:\n\n${summary}\n\nYou may now edit files. Proceed with implementation.`,
+                  content: `${planningCompletionMessage(this.activeJob?.intent ?? 'inspect')}\n\nKey findings:\n\n${summary}`,
                   timestamp: Date.now(),
                 });
               }
@@ -1059,6 +1161,8 @@ export class QueryEngine {
       turnCount,
       minTurns,
       conversational: this.activeQueryConversational,
+      intent: this.activeJob?.intent,
+      patchExpectation: this.activeJob?.patchExpectation,
       cwd: getState().cwd,
       modifiedFilesCount: this.modifiedFiles.size,
       patchGuarantee: this.config.patchGuarantee,
@@ -1113,6 +1217,7 @@ export class QueryEngine {
       sandbox: this.toolExecutor.getSandboxManager(),
       env: this.toolExecutor.getExecutionEnv(),
       journal: this.fileJournal,
+      ...(this.activeJob ? { jobContract: this.activeJob } : {}),
     };
   }
 
@@ -1197,6 +1302,7 @@ export class QueryEngine {
     this.progress.lastProgressTurn = 0;
     this.decision.reset();
     this.planningHandler.reset();
+    this.activeJob = null;
     this.fileContentCache.invalidateAll();
     this.readHistory.clear();
     this.editHistory.clear();

@@ -7,6 +7,7 @@ import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
 import { assertPathWithinWorkspace } from '../../utils/path.js';
 import { isExecError, getErrorMessage, getErrorStack } from '../../utils/errors.js';
+import { evaluateJobToolScope } from '../../utils/jobScope.js';
 
 const FileEditInputSchema = z.object({
   file_path: z.string().describe('Path to file to edit'),
@@ -133,6 +134,15 @@ export const tool = buildTool<FileEditInput, string>({
     try {
       const filePath = path.resolve(context.cwd, input.file_path);
       assertPathWithinWorkspace(input.file_path, context.cwd);
+
+      if (context.jobContract) {
+        const scope = evaluateJobToolScope(context.jobContract, 'FileEdit', {
+          file_path: filePath,
+        });
+        if (!scope.allowed) {
+          return toolError(scope.reason ?? `Edit outside job scope: ${filePath}`);
+        }
+      }
 
       // R1: the read-modify-write below must be exclusive for this path, or two
       // concurrent agents read the same content and the second write erases the

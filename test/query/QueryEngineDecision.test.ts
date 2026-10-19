@@ -98,6 +98,8 @@ interface CtxSpec {
   modifiedFilesCount?: number;
   patchGuarantee?: PatchGuaranteeConfig;
   messages?: ChatMessage[];
+  intent?: 'inspect' | 'modify' | 'validate';
+  patchExpectation?: 'must_not_change' | 'may_change' | 'must_change';
 }
 
 function makeCtx(spec: CtxSpec = {}): { ctx: DecisionContext; steers: string[]; addedMessages: ChatMessage[] } {
@@ -108,6 +110,8 @@ function makeCtx(spec: CtxSpec = {}): { ctx: DecisionContext; steers: string[]; 
     turnCount: spec.turnCount ?? 5,
     minTurns: spec.minTurns ?? 0,
     conversational: spec.conversational ?? false,
+    ...(spec.intent ? { intent: spec.intent } : {}),
+    ...(spec.patchExpectation ? { patchExpectation: spec.patchExpectation } : {}),
     cwd: '/mock-project',
     modifiedFilesCount: spec.modifiedFilesCount ?? 0,
     patchGuarantee: spec.patchGuarantee,
@@ -185,6 +189,74 @@ describe('DecisionGates — continue vs end turn', () => {
       patchGuarantee: pgConfig({ enabled: false }),
     });
     await expect(gates.decide(ctx)).resolves.toBe(false);
+  });
+});
+
+describe('DecisionGates — job intent / patch expectation (JT-02)', () => {
+  beforeEach(() => {
+    initializeState({ cwd: '/mock-project' });
+    vi.clearAllMocks();
+    gitMock.autoCommitAll.mockResolvedValue(true);
+  });
+
+  it('does not inject PATCH REQUIRED for an inspect job with zero edits', async () => {
+    const gates = new DecisionGates();
+    const { ctx, steers } = makeCtx({
+      turnCount: 5,
+      intent: 'inspect',
+      patchExpectation: 'must_not_change',
+      modifiedFilesCount: 0,
+      messages: [assistantMsg('I reviewed the permission system; no files were changed.')],
+    });
+
+    await expect(gates.decide(ctx)).resolves.toBe(false);
+    expect(steers).toHaveLength(0);
+    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
+  });
+
+  it('does not inject PATCH REQUIRED for a may_change job with zero edits', async () => {
+    const gates = new DecisionGates();
+    const { ctx, steers } = makeCtx({
+      turnCount: 5,
+      intent: 'modify',
+      patchExpectation: 'may_change',
+      modifiedFilesCount: 0,
+      messages: [assistantMsg('The bug was already fixed; no change was needed.')],
+    });
+
+    await expect(gates.decide(ctx)).resolves.toBe(false);
+    expect(steers).toHaveLength(0);
+  });
+
+  it('still applies the bounded zero-patch gate for must_change', async () => {
+    const gates = new DecisionGates();
+    const { ctx, steers } = makeCtx({
+      turnCount: 5,
+      intent: 'modify',
+      patchExpectation: 'must_change',
+      modifiedFilesCount: 0,
+      messages: [assistantMsg('Done.')],
+      patchGuarantee: pgConfig(),
+    });
+
+    await expect(gates.decide(ctx)).resolves.toBe(true);
+    expect(steers).toHaveLength(1);
+    expect(steers[0]).toContain('PATCH REQUIRED');
+  });
+
+  it('never force-commits a must_not_change job even if a file was touched', async () => {
+    const gates = new DecisionGates();
+    const { ctx } = makeCtx({
+      turnCount: 5,
+      intent: 'inspect',
+      patchExpectation: 'must_not_change',
+      modifiedFilesCount: 1,
+      messages: [assistantMsg('Done.')],
+      patchGuarantee: pgConfig({ enabled: false }),
+    });
+
+    await expect(gates.decide(ctx)).resolves.toBe(false);
+    expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 });
 

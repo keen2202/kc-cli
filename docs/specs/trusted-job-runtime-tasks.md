@@ -39,7 +39,7 @@
 | ID | 任务 | 优先级 | 依赖 | 人日 | 状态 |
 |---|---|---|---|---|---|
 | JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review |
-| JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | pending |
+| JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | review |
 | JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | pending |
 | JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | pending |
 | JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | pending |
@@ -102,17 +102,17 @@ npm run typecheck
 - **需求 / 验收：** JR-01；AC-01、AC-02；Spec §4.2、§5.1。
 - **优先级 / 依赖 / 估算：** P0；JT-01；2 人日。
 - **责任角色：** QueryEngine 与 CLI 维护者。
-- **状态 / 证据：** pending；未执行。
+- **状态 / 证据：** review（2026-10-18，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。`npx vitest run test/query/job-intent.test.ts test/query/QueryEngineDecision.test.ts test/api/task-prompts.test.ts` → 69 passed，exit 0（真实 `inferJobIntent` + `DecisionGates`：中英文只读请求零 `PATCH REQUIRED`；must_change 仍受有界 gate）；`npm run test:package` → exit 0，新增 packaged `--job-mode inspect` 场景：模型持续请求 FileWrite，实际被 job contract 拒绝（`readonlyBlocked=true`、exit 1、`proof.txt` 不存在）；`npm test` → 334 files passed，5349 passed / 23 skipped；`npm run typecheck`、`npm run lint` 通过。未验证：`--job-contract` 的 `requiredChecks`（待 JT-05 命令审批）、steer 修订 revision、follow-up 的 parentJobId、歧义输入的 needs_input/blocked、Bash/Run 的间接写作用域（JT-03）、真实 QueryEngine 契约创建的单测、Linux/macOS。
 
 **文件：** Modify `src/query/QueryEngine.ts`、`QueryEngineDecision.ts`、`QueryEnginePlanning.ts`、`QueryEngineTurnControl.ts`、`QueryEngineRuntimeControl.ts`、`src/api/prompts/task-prompts.ts`、`src/bootstrap/config.ts`、`cli-config.ts`、`Bootstrap.ts`、`init-sequence.ts`、`src/executors/toolExecutor.ts`；Test Create `test/query/job-intent.test.ts`，Modify `test/query/QueryEngineDecision.test.ts`、`test/api/task-prompts.test.ts`。
 
 **实施步骤：**
 
-- [ ] 红测输入“Review the permission system. Do not modify any files.”和中文等价请求；真实 decision 输出不能再包含 PATCH REQUIRED。
-- [ ] 增加 --job-mode/--job-contract 的显式入口及严格 schema；配置只收紧父授权。歧义输入不猜测写许可，返回 needs_input。
-- [ ] 将零 patch、规划完成提示、只读 streak 和 anti-abandonment 依赖改为 contract；问候分类仅控制提示/轮次建议。
-- [ ] executor 增加 job 写范围上界，不能直接复用允许兄弟目录的通用 getWorkspaceAccessRoot 作为 job root。
-- [ ] 每 submit/follow-up 分配 jobId，steer 修订 contract 时提升 revision 并使旧验证失效；只读状态不能跨下一次明确授权修改错误继承。
+- [x] 红测输入“Review the permission system. Do not modify any files.”和中文等价请求；真实 decision 输出不能再包含 PATCH REQUIRED。
+- [x] 增加 --job-mode/--job-contract 的显式入口及严格 schema；配置只收紧父授权。<!-- 歧义输入当前默认 inspect；needs_input/blocked 交互路径仍未实现 -->
+- [ ] 将零 patch、规划完成提示、只读 streak 和 anti-abandonment 依赖改为 contract；问候分类仅控制提示/轮次建议。<!-- 零 patch 与规划完成提示已按 contract；read-only streak / anti-abandonment 仍为全局策略 -->
+- [x] executor 增加 job 写范围上界，不能直接复用允许兄弟目录的通用 getWorkspaceAccessRoot 作为 job root。
+- [ ] 每 submit/follow-up 分配 jobId，steer 修订 contract 时提升 revision 并使旧验证失效；只读状态不能跨下一次明确授权修改错误继承。<!-- 每 submit 新 jobId 已实现；steer/follow-up revision 与 parentJobId 未实现 -->
 
 **验收断言：** 调查零修改不被惩罚；modify/must_change 零净修改仍受有界 gate；只读请求尝试写入被实际边界拦截；“修复已存在，无需改动”不得强制制造 patch。
 
@@ -820,20 +820,21 @@ JT-22 是贯穿式验收而不是替代单项测试；JT-24 不替代运行证�
 
 | 任务 | 状态 | 主要变更 | 已运行证据（全部 exit 0） | 未验证项 |
 |---|---|---|---|---|
-| JT-01 | review | `src/query/protocol.ts` 新增 Job 协议；新增 `JobContract.ts`（Zod/strict、作用域、revision、command approval）与 `JobOutcome.ts`（纯判定、证据绑定、legacy adapter）；`src/state/protocol.ts` 新增账本记录契约；新增 `test/query/job-contract.test.ts`、`job-outcome.test.ts` | `npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts` → 52 passed；`npm run typecheck` | QueryEngine 接线（JT-02/JT-06）、ledger 持久化、Linux/macOS |
+| JT-01 | review | `src/query/protocol.ts` 新增 Job 协议；新增 `JobContract.ts`（Zod/strict、作用域、revision、command approval）与 `JobOutcome.ts`（纯判定、证据绑定、legacy adapter）；`src/state/protocol.ts` 新增账本记录契约；新增 `test/query/job-contract.test.ts`、`job-outcome.test.ts` | `npx vitest run test/query/job-contract.test.ts test/query/job-outcome.test.ts` → 52 passed；`npm run typecheck` | JobOutcome 接线（JT-06）、ledger 持久化、Linux/macOS |
+| JT-02 | review | `inferJobIntent`/`planningCompletionMessage`；每次 submit 创建 host-owned `JobContract`（`--job-mode`/`--job-contract` 只收紧）；DecisionGates 仅对 `must_change` 注入 PATCH REQUIRED；`utils/jobScope.ts` + ToolExecutor/FileWrite/FileEdit/FileRestore 作用域上界；planning 闸门状态限定 | `npx vitest run test/query/job-intent.test.ts test/query/QueryEngineDecision.test.ts test/api/task-prompts.test.ts` → 69 passed；`npm run test:package` → exit 0（新增 packaged `--job-mode inspect` 拒绝写：exit 1、`proof.txt` 不存在、报告 job-contract 拒绝）；全量套件通过 | `requiredChecks`（JT-05）、steer revision、follow-up parentJobId、歧义 needs_input、Bash/Run 间接写（JT-03）、真实 QueryEngine 契约创建单测、Linux/macOS |
 | JT-07 | review | `FileWrite` append 捕获完整前镜像/写后内容并拒绝读失败；journal 记录 SHA-256 与 agent/job/operation 归属；`FileRestore` 锁内校验 post-image、冲突拒绝、journal 目标路径复验、保护路径拒绝自动 undo；`QueryEngine.resetPerQueryState` 清理 journal；新增 `test/tools/file-append-undo.test.ts`，修改 `test/query/reset-per-query-state.test.ts` | `npx vitest run test/tools/file-append-undo.test.ts test/tools/file-restore.test.ts test/tools/file-edit-concurrency.test.ts` → 25 passed；`npx vitest run test/query/reset-per-query-state.test.ts` → 2 passed；`npm run typecheck` | 真实断电恢复（JT-08/JT-09）、POSIX/macOS、真实 OS EACCES（读失败用只读代理注入） |
 | JT-18 | review | `tsconfig.json` 切 NodeNext、移除 bundler alias；AST 迁移 951 个本地说明符 / 312 文件；新增 `tsconfig.build.json`、`scripts/release/{migrate-esm-specifiers,copy-assets,clean-dist}.mjs`；`seccomp-profile.json` 复制清单；新增 `test/release/native-esm.test.ts` | `npm run build` → clean + tsc + assets；`node dist/main.js --help` / `--version` → 3.2.0；`npx vitest run test/release/native-esm.test.ts` → 8 passed（含 better-sqlite3 真实查询、延迟 chunk 导入）；`npm run typecheck` | Node 22、Linux/macOS |
-| JT-19 | review | 新增 `scripts/release/package-smoke.mjs`（pack→仓库外安装→bin/help/JSON→scripted provider 工具往返→native SQLite→结果 JSON）、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；`package.json` 新增 `test:package` | `npm run test:package` → exit 0（tarball 886,694 B / 1,080 entries；5 次 provider 请求；FileWrite→FileRead→FileRestore；undo 后 `proof.txt` 消失；`--json` 401 退出 1 且纯 NDJSON）；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认套件 4 passed / 1 skipped | Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景 |
+| JT-19 | review | 新增 `scripts/release/package-smoke.mjs`（pack→仓库外安装→bin/help/JSON→scripted provider 工具往返→只读 job 拒绝写→native SQLite→结果 JSON）、`test/release/package-smoke.test.ts`、`test/fixtures/trusted-job/provider-server.mjs`；`package.json` 新增 `test:package` | `npm run test:package` → exit 0（tarball 897,216 B / 1,084 entries；5 次 provider 请求完成 FileWrite→FileRead→FileRestore，undo 后 `proof.txt` 消失；`--job-mode inspect` 写尝试被拒、exit 1；`--json` 401 退出 1 且纯 NDJSON；native SQLite 查询成功）；`KC_PACKAGE_SMOKE_FULL=1 npx vitest run test/release/package-smoke.test.ts` → 5 passed；默认套件 4 passed / 1 skipped | Node 22、Linux/macOS、live provider、真实沙箱 lane、registry 断网场景 |
 
-全量回归：`npm test` → `Test Files 333 passed | 1 skipped (334)`，`Tests 5327 passed | 23 skipped (5350)`，exit 0，耗时 98.27s。跳过项来自既有 `test/orchestrator/backends-subprocess.test.ts`（11 tests）、opt-in 的 package full smoke（1 test）与其余 `it.skip` 用例；跳过不等于已执行，未计入上述四项的 verified 证据。
+全量回归：`npm test` → `Test Files 334 passed | 1 skipped (335)`，`Tests 5349 passed | 23 skipped (5372)`，exit 0，耗时 101.52s。跳过项来自既有 `test/orchestrator/backends-subprocess.test.ts`（11 tests）、opt-in 的 package full smoke（1 test）与其余 `it.skip` 用例；跳过不等于已执行，未计入上述五项中任何一项的 verified 证据。
 
 **实施中附带修复的相邻缺陷：**
 
 - **JSON 模式 banner 污染 stdout（JR-09 前置）：** `src/bootstrap/init-sequence.ts` 在 `--json`/`--json-pretty` 下把 banner 改走 stderr；packaged CLI 的 `--json` 输出已可由逐行 JSON 解析。
-- **planning 阶段工具闸门（JR-01 前置）：** `src/query/QueryEnginePlanning.ts` 的 `BLOCKED_TOOLS` 只含小写 `write/edit`，真实工具名 `FileWrite/FileEdit/Git` 未被识别；且 `QueryEngine` 的 `setToolBlockCheck` 在非 planning 状态仍会拦截写工具（默认 planning 开启时主阶段永远无法落 patch）。现改为真实工具名 + `planningToolBlockMessage(isPlanning, …)` 状态限定，并由 `src/query/QueryEnginePlanning.test.ts`（11 passed）覆盖“planning 锁定、主阶段放行”。完整 JobContract 意图接线仍属 JT-02。
+- **planning 阶段工具闸门（JR-01 前置）：** `src/query/QueryEnginePlanning.ts` 的 `BLOCKED_TOOLS` 只含小写 `write/edit`，真实工具名 `FileWrite/FileEdit/Git` 未被识别；且 `QueryEngine` 的 `setToolBlockCheck` 在非 planning 状态仍会拦截写工具（默认 planning 开启时主阶段永远无法落 patch）。现改为真实工具名 + `planningToolBlockMessage(isPlanning, …)` 状态限定，并由 `src/query/QueryEnginePlanning.test.ts`（11 passed）覆盖“planning 锁定、主阶段放行”。该修复已纳入 JT-02；steer/follow-up/needs_input 仍待后续补齐。
 
-状态说明：四项均标记 `review`。JT-01/JT-07 的功能级定向测试已通过，但尚未接入真实 QueryEngine/JobOutcome 出口，也没有真实崩溃/恢复与跨平台证据；JT-18/JT-19 只在 Windows + Node 24 上完成原生启动与仓库外安装，Node 22、Linux/macOS、live provider、真实沙箱 lane 仍未验证。G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
+状态说明：五项均标记 `review`。JT-01/JT-02/JT-07 的功能级定向测试已通过，但 JobOutcome 出口、JobContract 的 steer/follow-up 修订、真实崩溃/恢复与跨平台证据仍缺；JT-18/JT-19 只在 Windows + Node 24 上完成原生启动与仓库外安装。G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
 
 ---
 
-**本轮交付结论：** 设计编制完成后的首批实施为 JT-01、JT-07、JT-18、JT-19，状态 review，证据如上；其余 20 项仍 pending。下一步按 §7.2 推进 JT-02/JT-03/JT-11 的接线（planning 工具闸门的两处缺陷已在 JT-19 过程中修复），未运行 live/sandbox/跨平台 lane 的部分保持未验证。
+**本轮交付结论：** 实施为 JT-01、JT-02、JT-07、JT-18、JT-19，状态 review，证据如上；其余 19 项仍 pending。下一步按 §7.2 推进 JT-03（共享 OperationExecutor，解除 JT-04/JT-05/JT-13 依赖）与 JT-11（真实 usage），再进入 JT-08 账本；未运行 live/sandbox/跨平台 lane 的部分保持未验证。

@@ -6,6 +6,7 @@ import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
 import * as path from 'path';
 import { assertPathWithinWorkspace } from '../../utils/path.js';
+import { evaluateJobToolScope } from '../../utils/jobScope.js';
 
 const FileWriteInputSchema = z.object({
   path: z.string().describe('File path to write'),
@@ -90,6 +91,17 @@ export const tool = buildTool<FileWriteInput, string>({
     try {
       const filePath = path.resolve(context.cwd, input.path);
       assertPathWithinWorkspace(input.path, context.cwd);
+
+      // JT-02 defense-in-depth: the executor also checks this, but a direct
+      // tool invocation must not escape the job's write scope.
+      if (context.jobContract) {
+        const scope = evaluateJobToolScope(context.jobContract, 'FileWrite', {
+          path: filePath,
+        });
+        if (!scope.allowed) {
+          return toolError(scope.reason ?? `Write outside job scope: ${filePath}`);
+        }
+      }
 
       // R1: with `append`, the tool reads the existing content and writes it
       // back, so two concurrent writers lose one payload entirely. Serialise

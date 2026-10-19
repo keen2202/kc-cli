@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { PermissionResult, PermissionContext } from '../permissions/protocol.js';
 import type { ExecutionEnv } from '../services/execution-env.js';
 import type { FileOperationJournalReader } from '../state/file-operation-journal.js';
+import type { JobScopeBoundary } from '../utils/jobScope.js';
 
 // Forward reference to avoid circular import
 export interface SandboxManagerLike {
@@ -45,6 +46,11 @@ export interface ToolUseContext {
    * driven by a QueryEngine; enables the FileRestore tool to undo edits.
    */
   journal?: FileOperationJournalReader;
+  /**
+   * JT-02: host-owned job contract for the current submit. Tools use it as an
+   * upper bound only (never as an allow decision).
+   */
+  jobContract?: JobScopeBoundary;
   /** Optional handler for blocking user clarification (H4). Undefined in non-interactive runs. */
   interaction?: UserInteractionHandler;
   onProgress?: (progress: ToolCallProgress) => void;

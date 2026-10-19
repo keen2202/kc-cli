@@ -439,7 +439,43 @@ async function runSmoke() {
       providerServer = null;
     });
 
-    // 6. Native dependency + lazy chunk in the installed package.
+    // 6. Read-only enforcement: --job-mode inspect must reject a write even
+    // when the model asks for it. This runs the real packaged CLI + executor.
+    await step('readonly-enforcement', async () => {
+      providerServer = await startProviderServer({ mode: 'write' });
+      const proofPath = path.join(workspace, 'proof.txt');
+      const res = await runAsync(
+        process.execPath,
+        [
+          installedMain,
+          '--print',
+          '--provider', 'openai',
+          '--model', 'gpt-4o',
+          '--dangerously-skip-permissions',
+          '--job-mode', 'inspect',
+          '--max-turns', '3',
+          '--cwd', workspace,
+          'fix the bug',
+        ],
+        {
+          cwd: workspace,
+          env: cliEnv({ KC_API_BASE_URL: providerServer.baseUrl, KC_API_KEY: 'smoke-key' }),
+          timeoutMs: 180_000,
+        },
+      );
+      const combined = `${res.stdout}\n${res.stderr}`;
+      if (res.status === 0) throw new Error('inspect job exited 0 after an attempted write');
+      if (fs.existsSync(proofPath)) throw new Error('inspect job wrote proof.txt despite the contract');
+      if (!combined.includes('blocked by the job contract')) {
+        throw new Error('inspect job did not report the job-contract refusal');
+      }
+      result.checks.readonlyBlocked = true;
+      result.checks.readonlyExitCode = res.status;
+      await providerServer.close();
+      providerServer = null;
+    });
+
+    // 7. Native dependency + lazy chunk in the installed package.
     await step('native-sqlite', async () => {
       const nativeScript = path.join(tempRoot, 'native-smoke.mjs');
       fs.writeFileSync(nativeScript, `

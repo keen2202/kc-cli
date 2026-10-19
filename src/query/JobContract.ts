@@ -14,10 +14,19 @@ import { z } from 'zod';
 import type {
   JobContract,
   JobContractSource,
+  JobContractSuggestion,
   JobIntent,
   PatchExpectation,
   RequiredCheck,
 } from './protocol.js';
+
+// Backward-compatible surface for the JT-02 tests/consumers; the pure
+// implementation lives in `utils/jobScope.ts` so tools never import `query`.
+export {
+  evaluateJobToolScope,
+  isPathWithinJobScope,
+  type JobScopeDecision,
+} from '../utils/jobScope.js';
 
 /** Stable job/session id shape; also blocks path traversal through ids. */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -390,34 +399,6 @@ export function reviseJobContract(
   });
 }
 
-/**
- * Pure scope check used by the executor before an operation is attempted.
- *
- * This is an upper bound only: returning `true` never implies "allow". A
- * `must_not_change` contract rejects every write path. An empty writable list
- * means the whole workspace root is the bound, not the whole filesystem.
- */
-export function isPathWithinJobScope(contract: JobContract, candidate: string): boolean {
-  if (contract.patchExpectation === 'must_not_change') return false;
-  if (candidate.includes('\0')) return false;
-
-  const absolute = path.resolve(contract.workspaceRoot, candidate);
-  const relative = path.relative(contract.workspaceRoot, absolute);
-  if (relative.length === 0) {
-    // The workspace root itself is only writable when no narrower list exists.
-    return contract.writablePaths.length === 0;
-  }
-  if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) {
-    return false;
-  }
-  if (contract.writablePaths.length === 0) return true;
-
-  const normalized = relative.split(path.sep).join('/');
-  return contract.writablePaths.some(
-    (allowed) => normalized === allowed || normalized.startsWith(`${allowed}/`),
-  );
-}
-
 function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
@@ -432,4 +413,137 @@ function checksEqual(a: readonly RequiredCheck[], b: readonly RequiredCheck[]): 
         check.required === b[index]!.required,
     )
   );
+}
+
+// ─── Job contract suggestions (JT-02) ─────────────────────────────────
+
+const SuggestionSchema = z
+  .object({
+    intent: z.enum(['inspect', 'modify', 'validate']).optional(),
+    patchExpectation: z.enum(['must_not_change', 'may_change', 'must_change']).optional(),
+    writablePaths: z.array(z.string().min(1).max(1024)).max(MAX_WRITABLE_PATHS).optional(),
+    requiredChecks: z.array(RequiredCheckSchema).max(MAX_REQUIRED_CHECKS).optional(),
+  })
+  .strict();
+
+/** Parse an untrusted contract suggestion (strict; unknown fields reject). */
+export function parseJobContractSuggestion(value: unknown): JobContractSuggestion {
+  const parsed = assertValid(SuggestionSchema, value, 'suggestion');
+  return {
+    ...(parsed.intent ? { intent: parsed.intent } : {}),
+    ...(parsed.patchExpectation ? { patchExpectation: parsed.patchExpectation } : {}),
+    ...(parsed.writablePaths
+      ? { writablePaths: normalizeWritablePaths(parsed.writablePaths) }
+      : {}),
+    ...(parsed.requiredChecks ? { requiredChecks: parsed.requiredChecks } : {}),
+  };
+}
+
+/** The mutable scope candidate before host identity is attached. */
+export interface JobScopeDraft {
+  intent: JobIntent;
+  patchExpectation: PatchExpectation;
+  writablePaths: string[];
+  requiredChecks: RequiredCheck[];
+}
+
+const PATCH_RANK: Record<PatchExpectation, number> = {
+  must_not_change: 0,
+  may_change: 1,
+  must_change: 2,
+};
+
+const INTENT_BREADTH: Record<JobIntent, number> = {
+  inspect: 0,
+  validate: 1,
+  modify: 2,
+};
+
+/**
+ * Apply a non-trusted suggestion to a host-inferred draft. Every field may
+ * only narrow: intent cannot broaden, patch expectation cannot become more
+ * demanding, writable paths must intersect the existing scope, and checks
+ * cannot introduce unapproved command references.
+ */
+export function applyJobContractSuggestion(
+  base: JobScopeDraft,
+  suggestion: JobContractSuggestion,
+): JobScopeDraft {
+  const issues: string[] = [];
+
+  let intent = base.intent;
+  if (suggestion.intent && suggestion.intent !== base.intent) {
+    if (INTENT_BREADTH[suggestion.intent] > INTENT_BREADTH[base.intent]) {
+      issues.push(
+        `suggestion intent "${suggestion.intent}" broadens the inferred intent "${base.intent}"`,
+      );
+    } else {
+      intent = suggestion.intent;
+    }
+  }
+
+  let patchExpectation = base.patchExpectation;
+  if (intent === 'inspect' || intent === 'validate') {
+    patchExpectation = 'must_not_change';
+  } else if (suggestion.patchExpectation) {
+    if (PATCH_RANK[suggestion.patchExpectation] > PATCH_RANK[base.patchExpectation]) {
+      issues.push(
+        `suggestion patchExpectation "${suggestion.patchExpectation}" broadens ` +
+          `"${base.patchExpectation}"`,
+      );
+    } else {
+      patchExpectation = suggestion.patchExpectation;
+    }
+  }
+
+  // A must_not_change goal cannot keep the modify intent (the contract matrix
+  // rejects modify + must_not_change). Narrowing to no-write is inspection.
+  if (patchExpectation === 'must_not_change' && intent === 'modify') {
+    intent = 'inspect';
+  }
+
+  let writablePaths = base.writablePaths;
+  if (suggestion.writablePaths && suggestion.writablePaths.length > 0) {
+    if (patchExpectation === 'must_not_change') {
+      issues.push('suggestion declares writablePaths for a must_not_change job');
+    } else if (base.writablePaths.length === 0) {
+      writablePaths = [...suggestion.writablePaths].sort();
+    } else {
+      const narrowed = suggestion.writablePaths.filter((candidate) =>
+        base.writablePaths.some(
+          (allowed) => candidate === allowed || candidate.startsWith(`${allowed}/`),
+        ),
+      );
+      if (narrowed.length === 0) {
+        issues.push('suggestion writablePaths do not intersect the inferred scope');
+      } else {
+        writablePaths = [...new Set(narrowed)].sort();
+      }
+    }
+  }
+
+  if (suggestion.requiredChecks && suggestion.requiredChecks.length > 0) {
+    const known = new Set(
+      base.requiredChecks.map((check) => `${check.id}\u0000${check.commandId}`),
+    );
+    const unknown = suggestion.requiredChecks.filter(
+      (check) => !known.has(`${check.id}\u0000${check.commandId}`),
+    );
+    if (unknown.length > 0) {
+      issues.push(
+        'suggestion adds required checks without an approved command reference: ' +
+          unknown.map((check) => check.id).join(', '),
+      );
+    }
+  }
+
+  if (issues.length > 0) throw new JobContractValidationError(issues);
+
+  return {
+    intent,
+    patchExpectation,
+    writablePaths,
+    // Acceptance checks already approved by the host remain the authority.
+    requiredChecks: [...base.requiredChecks],
+  };
 }

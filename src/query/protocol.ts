@@ -201,6 +201,19 @@ export interface QueryEngineConfig {
   /** Auto-commit interval in turns (0 = disabled; engine-local default 0, production default flows from config) */
   autoCommitInterval?: number;
 
+  /**
+   * JT-02: explicit job intent selected by the operator (`--job-mode`). It can
+   * only tighten the intent inferred from the prompt; an explicit read-only
+   * instruction in the prompt always wins.
+   */
+  jobMode?: JobIntent;
+
+  /**
+   * JT-02: non-trusted contract suggestion (`--job-contract <path>`). It can
+   * narrow scope/acceptance but never identity, source or a wider scope.
+   */
+  jobContractSuggestion?: JobContractSuggestion;
+
   /** Context window efficiency configuration (Area 3) */
   contextEfficiency?: ContextEfficiencyConfig;
 
@@ -299,6 +312,18 @@ export interface JobContract {
   writablePaths: string[];
   requiredChecks: RequiredCheck[];
   source: JobContractSource;
+}
+
+/**
+ * A non-trusted contract suggestion (e.g. `--job-contract <path>`). It may
+ * narrow the host-inferred contract but cannot supply identity, source or a
+ * wider scope; the engine rejects any broadening field.
+ */
+export interface JobContractSuggestion {
+  intent?: JobIntent;
+  patchExpectation?: PatchExpectation;
+  writablePaths?: string[];
+  requiredChecks?: RequiredCheck[];
 }
 
 /** Evidence that one required check was actually executed for this job. */

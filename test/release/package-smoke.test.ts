@@ -101,6 +101,8 @@ describe.skipIf(!full)('real tarball install (JT-19, opt-in)', () => {
       expect(result?.ok).toBe(true);
       expect(result?.checks?.noTsx).toBe(true);
       expect(result?.checks?.toolRoundtrip).toBe(true);
+      expect(result?.checks?.readonlyBlocked).toBe(true);
+      expect(result?.checks?.readonlyExitCode).toBe(1);
       expect(result?.checks?.nativeSqlite).toBe(true);
       expect(result?.checks?.jsonErrorExitCode).toBe(1);
       expect(result?.package?.sha256).toMatch(/^[0-9a-f]{64}$/);

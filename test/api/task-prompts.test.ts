@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   detectTaskType,
+  inferJobIntent,
   isConversationalMessage,
   estimateTaskComplexity,
+  planningCompletionMessage,
 } from '../../src/api/prompts/task-prompts';
 
 describe('Task Type Detection', () => {
@@ -95,6 +97,72 @@ describe('isConversationalMessage', () => {
 
   it('treats short Chinese small-talk as conversational', () => {
     expect(isConversationalMessage('今天天气不错')).toBe(true);
+  });
+});
+
+describe('inferJobIntent (JT-02)', () => {
+  it('treats explicit read-only instructions as inspect/must_not_change', () => {
+    for (const message of [
+      'Review the permission system. Do not modify any files.',
+      'Analyze the bug without changing the code.',
+      'Please inspect the repository; read-only.',
+      '只分析，不修改任何文件',
+      '检查权限系统，不要改动文件',
+      '请只读审查这个模块，无需修改',
+    ]) {
+      const result = inferJobIntent(message);
+      expect(result.intent, message).toBe('inspect');
+      expect(result.patchExpectation, message).toBe('must_not_change');
+      expect(result.explicitReadOnly, message).toBe(true);
+    }
+  });
+
+  it('lets an explicit read-only instruction beat modification keywords', () => {
+    const result = inferJobIntent('Fix the bug if possible, but do not modify any files.');
+    expect(result.intent).toBe('inspect');
+    expect(result.patchExpectation).toBe('must_not_change');
+  });
+
+  it('recognizes modification requests as must_change by default', () => {
+    for (const message of ['Fix the login bug', 'Implement the new endpoint', '修复登录错误', '更新这个模块']) {
+      const result = inferJobIntent(message);
+      expect(result.intent, message).toBe('modify');
+      expect(result.patchExpectation, message).toBe('must_change');
+    }
+  });
+
+  it('recognizes optional/already-fixed changes as may_change', () => {
+    for (const message of [
+      'Fix the bug if needed',
+      'The bug is already fixed; no changes are needed',
+      '如有必要可以修改',
+      '问题已经修复，不需要改动',
+    ]) {
+      const result = inferJobIntent(message);
+      expect(result.intent, message).toBe('modify');
+      expect(result.patchExpectation, message).toBe('may_change');
+    }
+  });
+
+  it('recognizes validation requests as validate/must_not_change', () => {
+    for (const message of ['Run the tests', 'Validate the build', '运行测试', '检查一下构建']) {
+      const result = inferJobIntent(message);
+      expect(result.intent, message).toBe('validate');
+      expect(result.patchExpectation, message).toBe('must_not_change');
+    }
+  });
+
+  it('defaults ambiguous messages to the safe inspect intent', () => {
+    const result = inferJobIntent('Can you take a look at this?');
+    expect(result.intent).toBe('inspect');
+    expect(result.patchExpectation).toBe('must_not_change');
+    expect(result.ambiguous).toBe(true);
+  });
+
+  it('generates planning guidance that matches the intent', () => {
+    expect(planningCompletionMessage('inspect')).toContain('Do not modify any files');
+    expect(planningCompletionMessage('validate')).toContain('Do not edit source files');
+    expect(planningCompletionMessage('modify')).toContain('You may now edit files');
   });
 });
 

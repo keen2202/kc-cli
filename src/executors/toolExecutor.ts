@@ -29,6 +29,7 @@ import { redactTruncated } from '../utils/redact.js';
 import { logger } from '../services/logger.js';
 import { classifyToolError } from '../services/error-classifier.js';
 import { getOperationAuditLog } from '../services/operation-audit-log.js';
+import { evaluateJobToolScope } from '../utils/jobScope.js';
 
 /**
  * Key used to mark tool input that has already had its command
@@ -378,6 +379,23 @@ export class ToolExecutor {
         }
       }
 
+      // 1b-2. JT-02 job upper bound: reject out-of-scope paths and mutating
+      // tools for must_not_change contracts. This can only deny.
+      if (context.jobContract) {
+        const scope = evaluateJobToolScope(
+          context.jobContract,
+          toolCall.toolName,
+          toolCall.input as Record<string, unknown>,
+        );
+        if (!scope.allowed) {
+          return {
+            toolCallId: toolCall.id,
+            output: scope.reason ?? `Tool "${toolCall.toolName}" is outside the job scope.`,
+            isError: true,
+          };
+        }
+      }
+
       // 1c. Agent tool restrictions (e.g., researcher read-only Bash)
       if (this.agentToolRestrictions.length > 0) {
         const restriction = this.agentToolRestrictions.find(r => r.toolName === toolCall.toolName);
@@ -410,6 +428,23 @@ export class ToolExecutor {
           effectiveInput = modifiedInput;
         } catch (err) {
           logger.tools.error('[Plugin] preToolUse hook error: ' + String(err));
+        }
+      }
+
+      // 2b. Re-check scope on the FINAL input the plugin/hook produced. A hook
+      // must not be able to swap an approved path for an out-of-scope one.
+      if (context.jobContract) {
+        const scope = evaluateJobToolScope(
+          context.jobContract,
+          toolCall.toolName,
+          effectiveInput as Record<string, unknown>,
+        );
+        if (!scope.allowed) {
+          return {
+            toolCallId: toolCall.id,
+            output: scope.reason ?? `Tool "${toolCall.toolName}" is outside the job scope.`,
+            isError: true,
+          };
         }
       }
 
