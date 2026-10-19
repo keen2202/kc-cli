@@ -490,9 +490,12 @@ export class AnthropicClient extends BaseApiClient {
         break;
 
       case 'message_delta': {
+        // Anthropic reports output_tokens cumulatively in message_delta; the
+        // message_start value is only the initial (usually 1) count. Adding
+        // the delta would double count the output tokens.
         const deltaUsage = data.usage as Record<string, number> | undefined;
-        if (deltaUsage?.output_tokens && this.streamCacheUsage) {
-          this.streamCacheUsage.outputTokens += deltaUsage.output_tokens;
+        if (this.streamCacheUsage && typeof deltaUsage?.output_tokens === 'number') {
+          this.streamCacheUsage.outputTokens = deltaUsage.output_tokens;
         }
         break;
       }

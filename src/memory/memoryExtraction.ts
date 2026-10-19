@@ -15,6 +15,7 @@ import { estimateTokens } from '../utils/tokenEstimation.js';
 import { logger } from '../services/logger.js';
 import type { LLMRequestConfig, LLMResponse } from '../api/protocol.js';
 import type { BudgetEnforcer } from '../services/budget.js';
+import type { UsageAccounting } from '../services/usage-accounting.js';
 import { recordLlmExtraction, recordDedupSkipped, recordCircuitBroken } from './telemetry.js';
 
 interface ExtractionState {
@@ -647,6 +648,8 @@ export interface HybridExtractionOptions {
   config: MemoryConfig;
   client?: LlmExtractionClient | null;
   budget?: BudgetEnforcer | null;
+  /** JT-11: shared usage ledger for the isolated extraction call. */
+  usageAccounting?: UsageAccounting | null;
   /** Existing memory manifest provider (for semantic dedup). */
   getExistingManifest?: () => Promise<MemoryManifestEntry[]>;
   /** Pre-rendered existing-memory context for the prompt (dedup hint). */
@@ -725,8 +728,30 @@ export async function extractMemoriesHybrid(
       if (options.cursor !== undefined) {
         llmRuntime.lastExtractedCursor = options.cursor;
       }
-      if (options.budget && result.usage) {
-        options.budget.recordUsage(result.usage.totalTokens, estimatedCostUsd);
+      if (options.budget) {
+        if (options.usageAccounting) {
+          const record = options.usageAccounting.record({
+            provider: 'unknown',
+            model: options.model ?? config.llmExtractionModel ?? 'unknown',
+            source: 'memory-extraction',
+            usage: result.usage,
+            estimatedTokens,
+          });
+          options.budget.recordUsage(
+            record.usage.totalTokens,
+            record.actualCostUsd ?? estimatedCostUsd,
+          );
+        } else if (result.usage) {
+          options.budget.recordUsage(result.usage.totalTokens, estimatedCostUsd);
+        }
+      } else if (options.usageAccounting) {
+        options.usageAccounting.record({
+          provider: 'unknown',
+          model: options.model ?? config.llmExtractionModel ?? 'unknown',
+          source: 'memory-extraction',
+          usage: result.usage,
+          estimatedTokens,
+        });
       }
       recordLlmExtraction({
         success: true,
@@ -739,6 +764,14 @@ export async function extractMemoriesHybrid(
       // through to heuristic candidates. This path NEVER rethrows.
       const classified = classifyApiError(err instanceof Error ? err : new Error(String(err)));
       llmRuntime.consecutiveFailures++;
+      // A failed provider call may already have been billed; keep an unknown
+      // observation rather than dropping it.
+      options.usageAccounting?.record({
+        provider: 'unknown',
+        model: options.model ?? config.llmExtractionModel ?? 'unknown',
+        source: 'memory-extraction',
+        qualityOverride: 'unknown',
+      });
       recordLlmExtraction({ success: false });
       if (llmRuntime.consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD && !llmRuntime.circuitBroken) {
         llmRuntime.circuitBroken = true;

@@ -5,6 +5,7 @@ import type { ChatMessage, TurnTag } from '../query/protocol.js';
 import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate } from '../services/compaction/functional.js';
 import { estimateMessageTokensArray } from '../utils/tokenEstimation.js';
 import type { BaseApiClient } from '../api/index.js';
+import type { TokenUsage } from '../api/protocol.js';
 import { classifyApiError, getRetryDelay } from '../services/error-classifier.js';
 import { StateValidator } from '../services/stateValidator.js';
 import { withTimeout } from '../utils/async-helpers.js';
@@ -19,6 +20,8 @@ export interface CompactionConfig {
   systemPrompt?: string;
   /** Tracked modified files to preserve in summary */
   modifiedFiles?: string[];
+  /** JT-11: usage callback for the summary LLM call. */
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 /**
@@ -137,7 +140,8 @@ export class CompactionHandler {
               apiClient,
               compactConfig,
               config.systemPrompt,
-              config.modifiedFiles
+              config.modifiedFiles,
+              config.onUsage,
             ),
             compactionTimeoutMs,
             `Compaction timed out after ${compactionTimeoutMs / 1000}s`,

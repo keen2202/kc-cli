@@ -5,6 +5,7 @@
 import type { ChatMessage } from '../../query/protocol.js';
 import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
 import type { BaseApiClient } from '../../api/BaseApiClient.js';
+import type { TokenUsage } from '../../api/protocol.js';
 import { ok, err } from './types.js';
 import { estimateMessageTokensArray, calculateTokensSaved } from '../../utils/tokenEstimation.js';
 import { classifyApiError, getRetryDelay } from '../error-classifier.js';
@@ -36,7 +37,8 @@ async function fullCompact(
   contextWindow: number,
   model: string,
   systemPrompt: string = '',
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ messages: ChatMessage[]; tokensSaved: number; wasCompacted: boolean }> {
   if (messages.length <= PRESERVE_RECENT + 2) {
     return { messages, tokensSaved: 0, wasCompacted: false };
@@ -67,6 +69,7 @@ async function fullCompact(
         abortSignal,
       });
       summaryResponse = response.content;
+      onUsage?.(response.usage);
     } catch {
       // If API client fails, fall back to a simple truncation summary
       summaryResponse = buildFallbackSummary(oldMessages);
@@ -111,17 +114,20 @@ export class FullCompactionEngine implements CompactionEngine {
   private model: string;
   private systemPrompt: string;
   private compactionTimeoutMs: number;
+  private onUsage?: (usage: TokenUsage) => void;
 
   constructor(
     apiClient: BaseApiClient,
     model: string,
     systemPrompt: string = '',
-    timeoutMs?: number
+    timeoutMs?: number,
+    onUsage?: (usage: TokenUsage) => void,
   ) {
     this.apiClient = apiClient;
     this.model = model;
     this.systemPrompt = systemPrompt;
     this.compactionTimeoutMs = this.resolveTimeout(timeoutMs);
+    this.onUsage = onUsage;
   }
 
   canHandle(_messages: ChatMessage[], context: CompactionContext): boolean {
@@ -146,7 +152,8 @@ export class FullCompactionEngine implements CompactionEngine {
             context.tokenBudget,
             this.model,
             this.systemPrompt,
-            abortController.signal
+            abortController.signal,
+            this.onUsage,
           ),
           this.compactionTimeoutMs,
           `Compaction timed out after ${this.compactionTimeoutMs / 1000}s`,

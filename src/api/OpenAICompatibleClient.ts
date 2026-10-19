@@ -11,6 +11,40 @@ import { canonicalStringify } from '../services/cachePrefix.js';
 import { ThinkingTagParser } from './ThinkingTagParser.js';
 import { getCapabilities } from './capabilities.js';
 
+function usageNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Normalize OpenAI-compatible usage (prompt/completion + cache/reasoning
+ * details). Cached tokens are a subset of prompt tokens here; they are carried
+ * for pricing but never added to the total again.
+ */
+function normalizeOpenAIUsage(raw: unknown): TokenUsage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const usage = raw as Record<string, unknown>;
+  const promptDetails = usage.prompt_tokens_details as Record<string, unknown> | undefined;
+  const completionDetails = usage.completion_tokens_details as Record<string, unknown> | undefined;
+
+  const inputTokens = usageNumber(usage.prompt_tokens) || usageNumber(usage.input_tokens);
+  const outputTokens = usageNumber(usage.completion_tokens) || usageNumber(usage.output_tokens);
+  const cacheReadTokens =
+    usageNumber(promptDetails?.cached_tokens) || usageNumber(usage.prompt_cache_hit_tokens);
+  const reasoningTokens = usageNumber(completionDetails?.reasoning_tokens);
+  const reportedTotal = usageNumber(usage.total_tokens);
+  const totalTokens = Math.max(reportedTotal, inputTokens + outputTokens);
+
+  if (totalTokens === 0 && cacheReadTokens === 0 && reasoningTokens === 0) return null;
+
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    ...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+    ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
+  };
+}
+
 export interface OpenAICompatibleConfig {
   apiKey: string;
   baseUrl: string;
@@ -296,11 +330,10 @@ export class OpenAICompatibleClient extends BaseApiClient {
     }
 
     // Parse usage
-    const usageData = data.usage as Record<string, number> | undefined;
-    const usage: TokenUsage = {
-      inputTokens: usageData?.prompt_tokens || 0,
-      outputTokens: usageData?.completion_tokens || 0,
-      totalTokens: usageData?.total_tokens || 0,
+    const usage = normalizeOpenAIUsage(data.usage) ?? {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
     };
 
     return {
@@ -352,14 +385,9 @@ export class OpenAICompatibleClient extends BaseApiClient {
   private *parseStreamChunk(data: Record<string, unknown>): Generator<LLMStreamEvent> {
     // Usage arrives in a trailing chunk with an empty choices array when
     // stream_options.include_usage is set — capture it before the choice guard.
-    const usageData = data.usage as Record<string, number> | null | undefined;
-    if (usageData) {
-      this.streamUsage = {
-        inputTokens: usageData.prompt_tokens || 0,
-        outputTokens: usageData.completion_tokens || 0,
-        totalTokens: usageData.total_tokens
-          || (usageData.prompt_tokens || 0) + (usageData.completion_tokens || 0),
-      };
+    const normalizedUsage = normalizeOpenAIUsage(data.usage);
+    if (normalizedUsage) {
+      this.streamUsage = normalizedUsage;
     }
 
     const choices = data.choices as Array<Record<string, unknown>> | undefined;
@@ -428,17 +456,11 @@ export class OpenAICompatibleClient extends BaseApiClient {
 
     // Finish reason
     if (choice.finish_reason === 'stop') {
-      // Parse usage if available
-      const usageData = data.usage as Record<string, number> | undefined;
+      // Some gateways attach usage directly to the finish chunk; the trailing
+      // usage chunk (if any) will overwrite this with the same/completed data.
+      const usageData = normalizeOpenAIUsage(data.usage);
       if (usageData) {
-        yield {
-          type: 'stop',
-          usage: {
-            inputTokens: usageData.prompt_tokens || 0,
-            outputTokens: usageData.completion_tokens || 0,
-            totalTokens: usageData.total_tokens || 0,
-          },
-        };
+        yield { type: 'stop', usage: usageData };
       }
     }
   }

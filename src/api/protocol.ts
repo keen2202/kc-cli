@@ -69,6 +69,8 @@ export interface TokenUsage {
   totalTokens: number;
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
+  /** Reasoning tokens are a subset of outputTokens, never additive. */
+  reasoningTokens?: number;
 }
 
 export interface LLMRequestConfig {

@@ -11,6 +11,7 @@ import {
   type LlmExtractionClient,
 } from './memoryExtraction.js';
 import type { BudgetEnforcer } from '../services/budget.js';
+import type { UsageAccounting } from '../services/usage-accounting.js';
 import { logger } from '../services/logger.js';
 
 export interface MemoryIntegrationConfig {
@@ -26,6 +27,8 @@ export interface MemoryIntegrationConfig {
   llmClient?: LlmExtractionClient | null;
   /** Optional budget enforcer gating LLM extraction cost (T2/GR6). */
   budget?: BudgetEnforcer | null;
+  /** JT-11: shared usage ledger for isolated LLM extraction calls. */
+  usageAccounting?: UsageAccounting | null;
   /** Injectable clock for deterministic tests. */
   now?: () => number;
 }
@@ -43,6 +46,7 @@ export class MemoryIntegration {
   private memoryLoadPromise: Promise<string> | null = null;
   private llmClient: LlmExtractionClient | null;
   private budget: BudgetEnforcer | null;
+  private usageAccounting: UsageAccounting | null;
   private now: () => number;
 
   constructor(options: MemoryIntegrationConfig) {
@@ -55,6 +59,7 @@ export class MemoryIntegration {
     this.saveMemory = options.saveMemory || (async () => {});
     this.llmClient = options.llmClient ?? null;
     this.budget = options.budget ?? null;
+    this.usageAccounting = options.usageAccounting ?? null;
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -122,6 +127,7 @@ export class MemoryIntegration {
         config: this.config,
         client: this.llmClient,
         budget: this.budget,
+        usageAccounting: this.usageAccounting,
         getExistingManifest: this.getMemoryManifest,
         now: this.now,
       });

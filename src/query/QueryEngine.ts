@@ -26,7 +26,7 @@ import { buildPermissionContext } from '../permissions/engine.js';
 import { getState } from '../bootstrap/state.js';
 import { executePostTurnHooks } from '../hooks/postTurnHooks.js';
 import { createAPIClient } from '../api/index.js';
-import type { BaseApiClient, LLMRequestConfig } from '../api/index.js';
+import type { BaseApiClient, LLMRequestConfig, TokenUsage } from '../api/index.js';
 import { UserProfileService } from '../services/userProfile.js';
 import { getSystemPromptAdaptation } from '../services/behavioralAdapter.js';
 import { PromptCacheMetrics } from '../services/promptCacheMetrics.js';
@@ -40,6 +40,11 @@ import {
 import { KCError } from '../utils/errors.js';
 import { validateApiKey } from '../utils/api-key.js';
 import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
+import {
+  UsageAccounting,
+  type UsageRecord,
+  type UsageSource,
+} from '../services/usage-accounting.js';
 import { queryOperationAudit } from '../services/operation-audit-log.js';
 import {
   buildAcceptanceReport,
@@ -103,6 +108,8 @@ export interface QueryEngineDeps {
   decision: DecisionGates;
   planningHandler: PlanningPhaseHandler;
   runtimeControl: RuntimeControlHandler;
+  /** JT-11: per-engine usage ledger (injectable for tests). */
+  usageAccounting?: UsageAccounting;
   /**
    * T9: offline experiment runtime (catalog overlay). Optional — when omitted,
    * conditional prompt surfaces use the code baseline (byte-identical to
@@ -194,6 +201,9 @@ export class QueryEngine {
   // T3: Budget enforcement
   private budgetEnforcer: BudgetEnforcer;
 
+  // JT-11: normalized usage accounting (one record per provider observation).
+  private usageAccounting: UsageAccounting;
+
   // harness-evolution T2 (H2): cross-turn runtime control policy handler
   private runtimeControl: RuntimeControlHandler;
 
@@ -228,6 +238,12 @@ export class QueryEngine {
       costLimitUsd: config.maxBudgetUsd ?? null,
     });
 
+    // JT-11: usage ledger is independent of the budget guard; a missing usage
+    // observation stays `unknown` instead of being folded into zero.
+    this.usageAccounting = d.usageAccounting ?? new UsageAccounting({
+      priceProfiles: config.usagePriceProfiles ?? [],
+    });
+
     // Initialize sub-modules
     this.conversation = d.conversation ?? new ConversationState({
       maxMessages: config.maxMessages,
@@ -244,6 +260,7 @@ export class QueryEngine {
     this.memory = d.memory ?? new MemoryHandler({
       llmClient: this.apiClient,
       budget: this.budgetEnforcer,
+      usageAccounting: this.usageAccounting,
       ...config.memory,
     });
     this.errorHandler = d.errorHandler ?? new ErrorHandler();
@@ -474,6 +491,57 @@ export class QueryEngine {
   /** The contract for the current submit (null when idle). */
   getActiveJobContract(): JobContract | null {
     return this.activeJob;
+  }
+
+  /** JT-11: normalized usage ledger for this session. */
+  getUsageAccounting(): UsageAccounting {
+    return this.usageAccounting;
+  }
+
+  /** Record one provider observation and mirror it into the budget guard. */
+  private recordProviderUsage(
+    source: UsageSource,
+    usage: TokenUsage | null | undefined,
+  ): UsageRecord {
+    const record = this.usageAccounting.record({
+      provider: this.config.provider,
+      model: this.config.model,
+      source,
+      usage,
+      requestId: `req-${uuidv4()}`,
+    });
+    this.budgetEnforcer.recordUsage(
+      record.usage.totalTokens,
+      record.actualCostUsd ?? undefined,
+    );
+    return record;
+  }
+
+  /** Record an estimate only when the provider reported no usage. */
+  private recordEstimatedUsage(source: UsageSource, tokens: number): UsageRecord {
+    const record = this.usageAccounting.record({
+      provider: this.config.provider,
+      model: this.config.model,
+      source,
+      estimatedTokens: tokens,
+      requestId: `req-${uuidv4()}`,
+    });
+    this.budgetEnforcer.recordUsage(record.usage.totalTokens);
+    return record;
+  }
+
+  /**
+   * A failed/cancelled request may already have been billed. Keep an explicit
+   * `unknown` record instead of letting the observation disappear or become 0.
+   */
+  private recordUnknownUsage(source: UsageSource): UsageRecord {
+    return this.usageAccounting.record({
+      provider: this.config.provider,
+      model: this.config.model,
+      source,
+      qualityOverride: 'unknown',
+      requestId: `req-${uuidv4()}`,
+    });
   }
 
   /**
@@ -932,6 +1000,7 @@ export class QueryEngine {
       model: this.config.model,
       systemPrompt: this.config.systemPrompt,
       modifiedFiles: Array.from(this.modifiedFiles),
+      onUsage: (usage: TokenUsage) => this.recordProviderUsage('compaction', usage),
     };
 
     if (!this.compaction.shouldAttemptCompaction(this.conversation.getMessages(), config)) {
@@ -1059,6 +1128,7 @@ export class QueryEngine {
         abortSignal: this.abortController.signal,
       };
 
+      let usageRecorded = false;
       try {
         yield* streamLLMTurn(
           {
@@ -1066,13 +1136,27 @@ export class QueryEngine {
             isAborted: () => this._aborted,
             abort: (reason) => this.abort(reason),
             addMessage: (m) => this.conversation.addMessage(m),
+            // JT-11: the provider's own usage is the single source of truth
+            // for this request. Fall back to the pre-call estimate only when
+            // the provider reported nothing.
+            onUsage: (usage) => {
+              usageRecorded = true;
+              this.recordProviderUsage('stream', usage);
+            },
           },
           requestConfig,
         );
         this.errorHandler.recordApiSuccess();
-        this.budgetEnforcer.recordUsage(estimatedTokens);
+        if (!usageRecorded) {
+          this.recordEstimatedUsage('stream', estimatedTokens);
+        }
         return;
       } catch (error) {
+        // A failed/cancelled request may already have been billed; keep an
+        // explicit unknown observation instead of dropping it.
+        if (!usageRecorded) {
+          this.recordUnknownUsage('stream');
+        }
         const err = error instanceof Error ? error : new Error(String(error));
 
         // Context-window overflow self-recovery: the token estimator can
@@ -1233,6 +1317,7 @@ export class QueryEngine {
     try {
       const sessionId = this.getReportSessionId();
       const usage = this.budgetEnforcer.getSessionUsage();
+      const usageTotals = this.usageAccounting.getTotals();
       report = buildAcceptanceReport({
         sessionId,
         turnCount,
@@ -1241,7 +1326,11 @@ export class QueryEngine {
         typeCheck: this.decision.lastTypeCheckGate ?? skippedGate(),
         tests: this.decision.lastTestGate ?? skippedGate(),
         auditEntries: queryOperationAudit({ sessionId }),
-        tokens: { inputTokens: 0, outputTokens: 0, totalTokens: usage.tokens },
+        tokens: {
+          inputTokens: usageTotals.records > 0 ? usageTotals.inputTokens : 0,
+          outputTokens: usageTotals.records > 0 ? usageTotals.outputTokens : 0,
+          totalTokens: usageTotals.records > 0 ? usageTotals.totalTokens : usage.tokens,
+        },
         assignments: this.experimentRuntime
           ? [...this.experimentRuntime.getAssignments()]
           : undefined,
@@ -1308,6 +1397,7 @@ export class QueryEngine {
     this.editHistory.clear();
     this.abortController = new AbortController();
     this.budgetEnforcer.reset();
+    this.usageAccounting.reset();
     if (this.stateMachine.currentState !== 'idle') {
       this.stateMachine.forceTransitionTo('idle');
     }

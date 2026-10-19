@@ -1,7 +1,8 @@
-﻿// Auto-compaction service (functional API) - manages conversation context window
+// Auto-compaction service (functional API) - manages conversation context window
 // Lives alongside the tiered engine classes; QueryEngineCompaction drives this API.
 
 import type { ChatMessage } from '../../query/protocol.js';
+import type { TokenUsage } from '../../api/protocol.js';
 import {
   estimateMessageTokensArray,
   estimateMessageTokens,
@@ -159,7 +160,9 @@ export async function fullCompact(
   apiClient: import('../../api/BaseApiClient.js').BaseApiClient,
   config: CompactConfig,
   systemPrompt: string = '',
-  modifiedFiles?: string[]
+  modifiedFiles?: string[],
+  /** JT-11: report the summary call's provider usage exactly once. */
+  onUsage?: (usage: TokenUsage) => void,
 ): Promise<CompactionResult> {
   if (messages.length <= PRESERVE_RECENT + 2) {
     return {
@@ -206,6 +209,7 @@ export async function fullCompact(
         stream: false,
       });
       summaryResponse = response.content;
+      onUsage?.(response.usage);
     } catch {
       // If API client fails, fall back to a simple truncation summary
       summaryResponse = buildFallbackSummary(oldMessages);

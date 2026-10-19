@@ -148,4 +148,33 @@ describe('QueryEngine budget integration', () => {
 
     expect(enforcer.getSessionUsage().tokens).toBe(0);
   });
+
+  it('clear() resets the usage accounting ledger (JT-11)', () => {
+    const engine = makeEngine();
+    const accounting = engine.getUsageAccounting();
+    accounting.record({
+      provider: 'anthropic',
+      model: 'test-model',
+      source: 'stream',
+      usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+    });
+    expect(accounting.getTotals().records).toBe(1);
+
+    engine.clear();
+    expect(engine.getUsageAccounting().getTotals().records).toBe(0);
+    expect(engine.getUsageAccounting().getTotals().quality).toBe('unknown');
+  });
+
+  it('keeps one accounting ledger per engine', () => {
+    const a = makeEngine();
+    const b = makeEngine();
+    a.getUsageAccounting().record({
+      provider: 'anthropic',
+      model: 'test-model',
+      source: 'stream',
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    });
+    expect(a.getUsageAccounting().getTotals().records).toBe(1);
+    expect(b.getUsageAccounting().getTotals().records).toBe(0);
+  });
 });

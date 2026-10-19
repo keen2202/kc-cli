@@ -177,7 +177,11 @@ export class OllamaClient extends BaseApiClient {
         const data = JSON.parse(line);
         yield* this.parseStreamChunk(data);
         if (data.done) {
-          yield { type: 'stop' };
+          // The final chunk carries prompt_eval_count/eval_count; when the
+          // provider omitted them, still emit exactly one plain stop.
+          if (data.prompt_eval_count === undefined) {
+            yield { type: 'stop' };
+          }
           return;
         }
       } catch (error) {

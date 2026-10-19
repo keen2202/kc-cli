@@ -4,7 +4,7 @@
 
 import { logger } from '../services/logger.js';
 import { v4 as uuidv4 } from 'uuid';
-import type { LLMRequestConfig, BaseApiClient } from '../api/index.js';
+import type { LLMRequestConfig, BaseApiClient, TokenUsage } from '../api/index.js';
 import type { AgentEvent } from '../state/types.js';
 import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall } from './protocol.js';
 import { textDeltaEvent, thinkingDeltaEvent, turnCompleteEvent } from './QueryEngineEvents.js';
@@ -15,6 +15,11 @@ export interface StreamTurnDeps {
   isAborted(): boolean;
   abort(reason?: string): void;
   addMessage(message: ChatMessage): void;
+  /**
+   * JT-11: called once with the provider-reported usage for this request.
+   * Omitted when the provider sent no usage; the caller records an estimate.
+   */
+  onUsage?(usage: TokenUsage): void;
 }
 
 /**
@@ -29,7 +34,7 @@ export async function* streamLLMTurn(
   const currentToolCalls: ToolCall[] = [];
   // Real usage reported by the provider's stop event (Anthropic/Ollama always,
   // OpenAI-compatible when stream_options.include_usage is honored).
-  let turnUsage: { inputTokens: number; outputTokens: number; totalTokens: number } | undefined;
+  let turnUsage: TokenUsage | undefined;
 
   // Global timeout for LLM streaming to prevent infinite hangs.
   // Default 5 minutes; can be overridden via environment variable.
@@ -68,10 +73,12 @@ export async function* streamLLMTurn(
           break;
         case 'stop':
           if (event.usage) {
+            // Preserve every billing line item (cache/reasoning), while keeping
+            // the historical fallback total = input + output when omitted.
             turnUsage = {
-              inputTokens: event.usage.inputTokens || 0,
-              outputTokens: event.usage.outputTokens || 0,
-              totalTokens: event.usage.totalTokens
+              ...event.usage,
+              totalTokens:
+                event.usage.totalTokens
                 || (event.usage.inputTokens || 0) + (event.usage.outputTokens || 0),
             };
           }
@@ -95,6 +102,7 @@ export async function* streamLLMTurn(
   }
 
   // Build assistant message (with whatever content we have)
+  if (turnUsage) deps.onUsage?.(turnUsage);
   const assistantMsg: AssistantMessage = {
     id: uuidv4(),
     role: 'assistant',

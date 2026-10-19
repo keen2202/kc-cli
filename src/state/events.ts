@@ -13,6 +13,10 @@ export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+  /** Reasoning tokens are a subset of outputTokens, never additive. */
+  reasoningTokens?: number;
 }
 
 /**

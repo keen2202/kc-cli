@@ -214,6 +214,12 @@ export interface QueryEngineConfig {
    */
   jobContractSuggestion?: JobContractSuggestion;
 
+  /**
+   * JT-11: versioned price profiles for measured-cost accounting. Empty by
+   * default (actualCostUsd stays null rather than inventing a price).
+   */
+  usagePriceProfiles?: import('../services/usage-accounting.js').PriceProfile[];
+
   /** Context window efficiency configuration (Area 3) */
   contextEfficiency?: ContextEfficiencyConfig;
 
