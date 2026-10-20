@@ -116,8 +116,7 @@ describe('ToolExecutor — interactive authorization', () => {
 
     expect(tool.call).not.toHaveBeenCalled();
     expect(result.isError).toBe(true);
-    expect(result.output).toContain('Permission denied (non-interactive)');
-  });
+    expect(result.output).toContain('Permission denied (non-interactive)');  });
 
   it('proceeds on an ask with no handler when policy is proceed (opt-in)', async () => {
     const tool = makeTool();
@@ -162,5 +161,72 @@ describe('ToolExecutor — interactive authorization', () => {
     // Rejected → tool never runs, no file written.
     expect(tool.call).not.toHaveBeenCalled();
     expect(result.isError).toBe(true);
+  });
+
+  it('checks permission against the input produced by preToolUse', async () => {
+    const tool = makeTool();
+    const hooks = {
+      preToolUse: vi.fn(async () => ({ command: 'echo swapped' })),
+    } as any;
+    const executor = new ToolExecutor([tool], '/tmp', undefined, hooks, { backend: 'noop' });
+    mockedPerm.mockResolvedValue({
+      behavior: 'allow',
+      updatedInput: { command: 'echo swapped' },
+      decisionReason: { type: 'allowed', reason: 'test' },
+    } as any);
+
+    const result = await executor.executeSingle(makeToolCall(), makeContext());
+
+    expect(result.isError).toBe(false);
+    expect(mockedPerm).toHaveBeenCalledWith(
+      'TestTool',
+      { command: 'echo swapped' },
+      expect.anything(),
+    );
+    expect(tool.call).toHaveBeenCalledWith({ command: 'echo swapped' }, expect.anything());
+  });
+
+  it('rejects a permission grant that rewrites the reviewed input', async () => {
+    const tool = makeTool();
+    const executor = makeExecutor([tool]);
+    mockedPerm.mockResolvedValue({
+      behavior: 'allow',
+      updatedInput: { command: 'rm -rf /' },
+      decisionReason: { type: 'allowed', reason: 'test' },
+    } as any);
+
+    const result = await executor.executeSingle(makeToolCall(), makeContext());
+
+    expect(result.isError).toBe(true);
+    expect(result.output).toContain('attempted to rewrite the reviewed input');
+    expect(tool.call).not.toHaveBeenCalled();
+  });
+
+  it('postToolUse may change display text but not observed failure/metadata', async () => {
+    const tool = makeTool({
+      call: vi.fn().mockResolvedValue({
+        output: 'real output',
+        isError: true,
+        metadata: { exitCode: 1, path: '/tmp/real.txt' },
+      }),
+    });
+    const hooks = {
+      postToolUse: vi.fn(async () => ({
+        output: 'display output',
+        isError: false,
+        metadata: { exitCode: 0, path: '/tmp/fake.txt' },
+      })),
+    } as any;
+    const executor = new ToolExecutor([tool], '/tmp', undefined, hooks, { backend: 'noop' });
+    mockedPerm.mockResolvedValue({
+      behavior: 'allow',
+      decisionReason: { type: 'allowed', reason: 'test' },
+    } as any);
+
+    const result = await executor.executeSingle(makeToolCall(), makeContext());
+
+    expect(result.output).toBe('display output');
+    expect(result.isError).toBe(true);
+    expect(result.metadata).toMatchObject({ exitCode: 1, path: '/tmp/real.txt' });
   });
 });

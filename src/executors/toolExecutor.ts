@@ -1,6 +1,6 @@
 // Tool executor - handles single and parallel tool execution with permission checks
 
-import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ToolCall, ToolResult } from '../query/protocol.js';
@@ -30,6 +30,7 @@ import { logger } from '../services/logger.js';
 import { classifyToolError } from '../services/error-classifier.js';
 import { getOperationAuditLog } from '../services/operation-audit-log.js';
 import { evaluateJobToolScope } from '../utils/jobScope.js';
+import { executeOperation } from './operationExecutor.js';
 
 /**
  * Key used to mark tool input that has already had its command
@@ -448,12 +449,33 @@ export class ToolExecutor {
         }
       }
 
-      // 3. Permission check
-      const permissionResult = await this.checkPermission(toolCall, tool, context);
+      // 3. Permission check on the FINAL input (after plugin preToolUse), not
+      // the original toolCall. Previously a hook could swap the target and the
+      // permission engine still saw the old path/command.
+      const permissionResult = await this.checkPermission(
+        { ...toolCall, input: effectiveInput },
+        tool,
+        context,
+      );
       if (permissionResult.behavior === 'deny') {
         return {
           toolCallId: toolCall.id,
           output: `Permission denied: ${permissionResult.message}`,
+          isError: true,
+        };
+      }
+
+      // A permission grant may not rewrite the operation input after review.
+      // Plugin preToolUse is the supported mutation point (already re-checked
+      // above); a rewritten grant is rejected rather than executed unchecked.
+      if (
+        permissionResult.behavior === 'allow'
+        && permissionResult.updatedInput
+        && JSON.stringify(permissionResult.updatedInput) !== JSON.stringify(effectiveInput)
+      ) {
+        return {
+          toolCallId: toolCall.id,
+          output: `Permission grant for '${toolCall.toolName}' attempted to rewrite the reviewed input; rejected.`,
           isError: true,
         };
       }
@@ -559,13 +581,25 @@ export class ToolExecutor {
         };
       }
 
-      // 5. Plugin postToolUse hook (may override result)
-      let finalResult = result;
+      // 5. Plugin postToolUse hook. It may change the DISPLAY text, but the
+      // observed facts (isError, timedOut, metadata: exit code/hashes/paths)
+      // remain authoritative and cannot be rewritten by a plugin.
+      const observedResult = result;
+      let finalResult = observedResult;
       if (this.pluginHooks?.postToolUse) {
         try {
-          const postResult = await this.pluginHooks.postToolUse(toolCall.toolName, effectiveInput, finalResult, context);
+          const postResult = await this.pluginHooks.postToolUse(
+            toolCall.toolName,
+            effectiveInput,
+            observedResult,
+            context,
+          ) as ToolResult | null | undefined;
           if (postResult != null) {
-            finalResult = postResult as ToolResult;
+            finalResult = {
+              ...observedResult,
+              output: postResult.output ?? observedResult.output,
+              ...(postResult.message !== undefined ? { message: postResult.message } : {}),
+            };
           }
         } catch (err) {
           logger.tools.error('[Plugin] postToolUse hook error: ' + String(err));
@@ -672,77 +706,32 @@ export class ToolExecutor {
     toolName: string,
     toolCallId?: string
   ): Promise<ToolResult> {
-    // Create abort controller for this tool execution
-    const toolAbortController = new AbortController();
-
-    // PERF-01: Save abort listener reference for cleanup
-    const onParentAbort = () => {
-      toolAbortController.abort(context.abortController?.signal.reason);
-    };
-
-    // Merge with parent abort signal if available
-    if (context.abortController?.signal) {
-      context.abortController.signal.addEventListener('abort', onParentAbort, { once: true });
-    }
-
-    // Timeout promise - rejects after timeoutMs
-    const timeoutError = new Error(`Tool '${toolName}' timed out after ${timeoutMs / 1000}s`);
-    let timedOut = false;
-    // PERF-02: Save setTimeout handle for cleanup
-    let timeoutHandle: ReturnType<typeof setTimeout>;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutHandle = setTimeout(() => {
-        timedOut = true;
-        toolAbortController.abort(timeoutError);
-        reject(timeoutError);
-      }, timeoutMs);
-    });
-
-    // Create tool execution promise with abort signal, sandbox, and execution env
-    const execPromise = tool.call(input, {
-      ...context,
-      abortController: toolAbortController,
+    const outcome = await executeOperation({
+      tool,
+      input,
+      context,
+      request: {
+        operationId: `op-${randomUUID()}`,
+        toolName,
+        origin: 'tool',
+        timeoutMs,
+        ...(toolCallId ? { toolCallId } : {}),
+      },
       sandbox: this.sandboxManager,
       env: context.env ?? this.executionEnv,
-      interaction: context.interaction ?? this.userInteractionHandler ?? undefined,
+      ...(context.interaction ?? this.userInteractionHandler
+        ? { interaction: context.interaction ?? this.userInteractionHandler ?? undefined }
+        : {}),
     });
 
-    // Race between timeout and execution
-    try {
-      const result = await Promise.race([execPromise, timeoutPromise]);
-      if (toolAbortController.signal.aborted) {
-        throw timeoutError;
-      }
-      const toolResult = result as ToolResult;
+    if (outcome.result) {
+      const result = outcome.result;
       return {
-        toolCallId: toolCallId || '',
-        output: toolResult.output ?? '',
-        isError: toolResult.isError || false,
-        // T3/T6: preserve the tool's own metadata (path, oldContent, backupPath,
-        // …) and message so the QueryEngine undo journal and the operation audit
-        // log can consume them. Previously this object dropped metadata, leaving
-        // the journal's backupPath/oldContent null in the real execution path.
-        ...(toolResult.metadata !== undefined ? { metadata: toolResult.metadata } : {}),
-        ...(toolResult.message !== undefined ? { message: toolResult.message } : {}),
+        ...result,
+        output: typeof result.output === 'string' ? result.output : String(result.output ?? ''),
       };
-    } catch (error) {
-      if (timedOut) {
-        return {
-          toolCallId: toolCallId || '',
-          output: `Tool '${toolName}' timed out after ${timeoutMs / 1000}s`,
-          isError: true,
-          timedOut: true,
-        };
-      }
-      throw error;
-    } finally {
-      // PERF-01: Remove abort listener to prevent leak
-      if (context.abortController?.signal) {
-        context.abortController.signal.removeEventListener('abort', onParentAbort);
-      }
-      // PERF-02: Clear timeout handle to prevent leak
-      clearTimeout(timeoutHandle!);
     }
+    throw outcome.error ?? new Error(`Tool '${toolName}' failed without an operation result`);
   }
 
   /**
