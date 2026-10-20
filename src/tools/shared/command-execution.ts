@@ -22,6 +22,7 @@ import { isDangerousBashCommand } from '../../permissions/readonlyCommands.js';
 import { normalizeCommand } from '../../permissions/commandNormalizer.js';
 import { isAlreadySandboxWrapped } from '../../executors/toolExecutor.js';
 import type { SandboxManagerLike } from '../protocol.js';
+import type { ShellResult } from '../../services/execution-env.js';
 import {
   detectUnixFindOnWindows,
   getWindowsCommandHint,
@@ -63,7 +64,6 @@ export function guardsWindowsFind(command: string, platform: NodeJS.Platform): W
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. Sandbox pre-wrap + HMAC signature handling
 // ─────────────────────────────────────────────────────────────────────────────
-
 /** Command plus sandbox metadata resolved by {@link applySandboxPreWrap}. */
 export interface SandboxPreWrapOutcome {
   /** Command to execute (executor pre-wrap used as-is, freshly wrapped otherwise). */
@@ -178,6 +178,36 @@ export function handleNonZeroExit(params: {
     message: `Command failed (exit ${params.exitCode}): ${params.detail}${winHint ? `\n${winHint}` : ''}`,
     winHint,
   };
+}
+
+/**
+ * JT-03: classify a structured shell outcome before the legacy non-zero-exit
+ * formatter. Timeouts and spawn failures are infrastructure outcomes, not
+ * "command failed (exit 1)".
+ */
+export function processOutcomeFailure(
+  status: ShellResult['status'],
+  command: string,
+): { message: string; metadata: Record<string, unknown> } | null {
+  if (status === 'timed_out') {
+    return {
+      message: `Command timed out: ${command}`,
+      metadata: { processOutcome: 'timed_out', timedOut: true },
+    };
+  }
+  if (status === 'spawn_error') {
+    return {
+      message: `Command could not start: ${command}`,
+      metadata: { processOutcome: 'spawn_error' },
+    };
+  }
+  if (status === 'cancelled') {
+    return {
+      message: `Command cancelled: ${command}`,
+      metadata: { processOutcome: 'cancelled', cancelled: true },
+    };
+  }
+  return null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

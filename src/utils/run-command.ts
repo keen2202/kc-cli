@@ -21,6 +21,8 @@ export interface RunCommandResult {
   code: number;
   /** True when the timeout fired and the child was terminated. */
   timedOut: boolean;
+  /** Structured process outcome (JT-03); spawn failures still reject. */
+  status?: 'completed' | 'timed_out';
 }
 
 export interface RunCommandOptions {
@@ -134,6 +136,7 @@ export function runCommand(command: string, options: RunCommandOptions = {}): Pr
         stderr: truncated ? `${stderr}\n[output truncated]` : stderr,
         code: timedOut ? -1 : (code ?? 1),
         timedOut,
+        status: timedOut ? 'timed_out' : 'completed',
       });
     });
 

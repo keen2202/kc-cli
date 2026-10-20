@@ -12,6 +12,7 @@ import {
   checkDangerousCommand,
   guardsWindowsFind,
   handleNonZeroExit,
+  processOutcomeFailure,
 } from '../shared/command-execution.js';
 
 const RunInputSchema = z.object({
@@ -70,6 +71,16 @@ export const tool = buildTool<RunInput, string>({
         signal: context.abortController?.signal,
       });
 
+      const processFailure = processOutcomeFailure(result.status, input.command);
+      if (processFailure) {
+        return toolError(processFailure.message, {
+          command: input.command,
+          exitCode: result.exitCode,
+          stderr: result.stderr,
+          ...processFailure.metadata,
+        });
+      }
+
       if (result.exitCode !== 0) {
         const output = (result.stdout || result.stderr || '').trim();
         const failure = handleNonZeroExit({
@@ -91,6 +102,7 @@ export const tool = buildTool<RunInput, string>({
           command: input.command,
           cwd: workingDir,
           exitCode: 0,
+          processOutcome: result.status ?? 'completed',
           sandboxed: wrap.sandboxed,
           sandboxBackend: wrap.sandboxBackend,
         },

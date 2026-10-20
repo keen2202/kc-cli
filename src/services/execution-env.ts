@@ -55,6 +55,11 @@ export interface ShellResult {
   stdout: string;
   stderr: string;
   exitCode: number;
+  /**
+   * Structured process outcome (JT-03). Optional for backward compatibility:
+   * absent means "completed" for legacy mock backends.
+   */
+  status?: 'completed' | 'timed_out' | 'cancelled' | 'spawn_error';
 }
 
 export interface ShellOptions {

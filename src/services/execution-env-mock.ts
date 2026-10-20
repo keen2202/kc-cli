@@ -132,11 +132,12 @@ export class MockShell implements Shell {
 
     for (const { pattern, handler } of this.handlers) {
       if (pattern.test(command)) {
-        return handler(command, options);
+        const result = await handler(command, options);
+        return { status: 'completed', ...result };
       }
     }
 
-    return { ...this.defaultResult };
+    return { status: 'completed', ...this.defaultResult };
   }
 }
 

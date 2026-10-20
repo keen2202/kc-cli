@@ -13,6 +13,7 @@ import {
   checkDangerousCommand,
   guardsWindowsFind,
   handleNonZeroExit,
+  processOutcomeFailure,
 } from '../shared/command-execution.js';
 
 const BashInputSchema = z.object({
@@ -73,6 +74,19 @@ export const tool = buildTool<BashInput, string>({
         signal: context.abortController?.signal,
       });
 
+      const processFailure = processOutcomeFailure(result.status, input.command);
+      if (processFailure) {
+        return toolResult(result.stdout, {
+          isError: true,
+          message: processFailure.message,
+          metadata: {
+            ...processFailure.metadata,
+            exitCode: result.exitCode,
+            stderr: result.stderr,
+          },
+        });
+      }
+
       if (result.exitCode !== 0) {
         // Append a Windows-native replacement hint when a Unix-only command
         // fails with a "not recognized" error (e.g. grep/awk on cmd.exe).
@@ -94,6 +108,7 @@ export const tool = buildTool<BashInput, string>({
         isError: false,
         metadata: {
           exitCode: 0,
+          processOutcome: result.status ?? 'completed',
           stderr: result.stderr.trim() || undefined,
           sandboxed: wrap.sandboxed,
           sandboxBackend: wrap.sandboxBackend,

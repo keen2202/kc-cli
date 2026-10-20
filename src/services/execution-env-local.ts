@@ -204,6 +204,7 @@ export class LocalShell implements Shell {
         stdout: typeof stdout === 'string' ? stdout : String(stdout),
         stderr: typeof stderr === 'string' ? stderr : String(stderr),
         exitCode: 0,
+        status: 'completed',
       };
     } catch (error: unknown) {
       // R7: a cancellation is not a command failure. Node's AbortError arrives
@@ -222,6 +223,12 @@ export class LocalShell implements Shell {
       const err = error as { stdout?: string; stderr?: string; code?: number; killed?: boolean; signal?: string };
       const exitCode = typeof err.code === 'number' ? err.code : 1;
       const stderr = typeof err.stderr === 'string' ? err.stderr : String(error);
+      const timedOut = err.killed === true;
+      const status: NonNullable<ShellResult['status']> = timedOut
+        ? 'timed_out'
+        : typeof err.code === 'number'
+          ? 'completed'
+          : 'spawn_error';
       // Always leave a structured trace for failed commands so shell failures
       // are diagnosable from logs (command, exit code, stderr, timeout kill).
       logger.services.warn(
@@ -232,6 +239,7 @@ export class LocalShell implements Shell {
         stdout: typeof err.stdout === 'string' ? err.stdout : '',
         stderr,
         exitCode,
+        status,
       };
     }
   }
