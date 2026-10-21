@@ -168,13 +168,14 @@ async function executePrompt(queryEngine: QueryEngine, prompt: string) {
     console.error(
       chalk.red(`\n❌ Fatal error: ${getErrorMessage(error)}`)
     );
-    process.exit(EXIT.FAILURE);
+    process.exitCode = EXIT.FAILURE;
+    return;
   }
 
-  const exitCode = exitCodeForJobRun(outcome, jobOutcomes);
-  if (exitCode !== EXIT.OK) {
-    process.exit(exitCode);
-  }
+  // JT-06/JT-13: never call process.exit() here. Buffered stdout (including
+  // the versioned outcome line) must be allowed to drain, and the process exit
+  // status is still set for scripts.
+  process.exitCode = exitCodeForJobRun(outcome, jobOutcomes);
 }
 
 // ── Stream event handler (CLI mode) ──

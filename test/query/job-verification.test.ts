@@ -89,6 +89,7 @@ describe('parseRunnerOutput', () => {
   it('detects empty collections and all-skipped runs', () => {
     expect(parseRunnerOutput('No test files found, exiting with code 0').emptyCollection).toBe(true);
     expect(parseRunnerOutput('no tests ran in 0.01s').emptyCollection).toBe(true);
+    expect(parseRunnerOutput('Tests  0 passed (0)').emptyCollection).toBe(true);
     const skipped = parseRunnerOutput(' Tests  4 skipped (4)');
     expect(skipped.allSkipped).toBe(true);
     expect(skipped.executedTests).toBe(false);
@@ -110,6 +111,9 @@ describe('classifyVerificationOutcome', () => {
     ).toBe('skipped');
     expect(
       classifyVerificationOutcome(outcome({ stdout: 'Tests  3 skipped (3)' })).status,
+    ).toBe('skipped');
+    expect(
+      classifyVerificationOutcome(outcome({ stdout: 'Tests  0 passed (0)' })).status,
     ).toBe('skipped');
   });
 
@@ -218,6 +222,74 @@ describe('runVerificationPlan', () => {
     expect(result.runs[0]!.status).toBe('unknown');
     expect(result.runs[0]!.evidence.status).toBe('unknown');
     expect(result.runs[0]!.detail).toContain('workspace changed during verification');
+  });
+
+  it('reuses only passing evidence from the exact same version', async () => {
+    const contract = makeContract([{ id: 'tests', commandId: 'test', required: true }]);
+    const plan = buildVerificationPlan(contract, registry);
+    const prior = outcome({ operationId: 'op-old', status: 'completed', exitCode: 0, stdout: 'Tests  1 passed (1)' });
+    let executed = 0;
+    const ctx = {
+      environmentDigest: ENV_DIGEST,
+      captureDigest: async () => WS_DIGEST,
+      execute: async () => {
+        executed += 1;
+        throw new Error('must not execute reusable evidence');
+      },
+      reusableEvidence: [{
+        checkId: 'tests',
+        commandId: 'test',
+        operationId: 'op-old',
+        status: 'pass' as const,
+        exitCode: 0,
+        workspaceDigest: WS_DIGEST,
+        contractRevision: contract.revision,
+        environmentDigest: ENV_DIGEST,
+        startedAt: prior.startedAt,
+        finishedAt: prior.finishedAt,
+        sandboxed: true,
+      }],
+    };
+
+    const result = await runVerificationPlan(plan, ctx);
+    expect(executed).toBe(0);
+    expect(result.runs).toHaveLength(1);
+    expect(result.runs[0]!.status).toBe('pass');
+    expect(result.runs[0]!.evidence.operationId).toBe('op-old');
+    expect(result.runs[0]!.detail).toContain('Reused');
+  });
+
+  it('does not reuse evidence from a stale revision, digest or environment', async () => {
+    const contract = makeContract([{ id: 'tests', commandId: 'test', required: true }]);
+    const plan = buildVerificationPlan(contract, registry);
+    let executed = 0;
+    const stale = outcome({ operationId: 'op-stale', exitCode: 0, stdout: 'Tests  1 passed (1)' });
+    const prior = {
+      checkId: 'tests',
+      commandId: 'test',
+      operationId: 'op-stale',
+      status: 'pass' as const,
+      exitCode: 0,
+      workspaceDigest: WS_DIGEST,
+      contractRevision: contract.revision,
+      environmentDigest: ENV_DIGEST,
+      startedAt: stale.startedAt,
+      finishedAt: stale.finishedAt,
+      sandboxed: false,
+    };
+    const ctx = {
+      environmentDigest: 'sha256:different-env',
+      captureDigest: async () => WS_DIGEST,
+      execute: async (request: ControlledCommandRequest) => {
+        executed += 1;
+        return outcome({ operationId: request.operationId ?? 'op-new', stdout: 'Tests  1 passed (1)' });
+      },
+      reusableEvidence: [prior],
+    };
+
+    const result = await runVerificationPlan(plan, ctx);
+    expect(executed).toBe(1);
+    expect(result.runs[0]!.detail).not.toContain('Reused');
   });
 
   it('stops after cancellation and records the cancelled status', async () => {

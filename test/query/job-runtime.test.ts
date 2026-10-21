@@ -247,6 +247,22 @@ describe('JobRuntime finalize', () => {
     expect(outcome.reasons).toContain('evidence_io_error');
   });
 
+  it('surfaces persistence failure even when the computed status was already non-success', async () => {
+    const { runtime } = harness(contract(), [execution({ exitCode: 1, stdout: '1 passed' })], {
+      persist: () => {
+        throw new Error('disk full');
+      },
+    });
+    await runtime.ensureBaseline();
+    await runtime.runRequiredChecks();
+
+    const outcome = await runtime.finalize('task_satisfied');
+    expect(outcome.status).toBe('unresolved');
+    expect(outcome.reasons).toContain('verification_failed');
+    expect(outcome.reasons).toContain('evidence_io_error');
+    expect(outcome.evidenceComplete).toBe(false);
+  });
+
   it('marks evidence incomplete when the workspace could not be observed', async () => {
     write('src/a.ts', 'patched\n');
     const runtime = new JobRuntime({

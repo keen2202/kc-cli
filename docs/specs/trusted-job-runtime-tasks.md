@@ -40,17 +40,17 @@
 |---|---|---|---|---|---|
 | JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review |
 | JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | review |
-| JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | review（验证路径已接入；进程树/真实引擎冲突待补） |
+| JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | review（验证路径/真实权限引擎/插件拒绝/取消与进程树/Linux 真沙箱补验已完成；macOS/真实 sandbox lane 待补） |
 | JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | review |
-| JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | review（实现+单测/集成通过；真实 runner/跨平台未验） |
-| JT-06 | 完成状态与各入口一致性 | P0 | JT-01, JT-02, JT-05 | 3 | review（print/JSON/退出码/Ink 终态通知/EOF drain 已接；子代理聚合待补） |
+| JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | review（快照/证据绑定/同版本复用/Linux 真 shell+sandbox 验证通过；macOS 与真实项目 runner lane 待补） |
+| JT-06 | 完成状态与各入口一致性 | P0 | JT-01, JT-02, JT-05 | 3 | review（print/JSON/REPL/Ink/子代理聚合与退出码一致；外部 provider lane 待补） |
 | JT-07 | append/undo 与 journal 修复 | P0 | 无 | 2 | review |
-| JT-08 | 操作账本与快照 | P1 | JT-01, JT-03, JT-07 | 4 | review（账本+故障注入通过；恢复对账待 JT-09） |
+| JT-08 | 操作账本与快照 | P1 | JT-01, JT-03, JT-07 | 4 | review（账本、并发终态幂等、故障注入通过；恢复对账由 JT-09 承接，内容寻址备份对象未实现） |
 | JT-09 | 恢复对账与未知副作用 | P1 | JT-06, JT-08, JT-12, JT-13 | 3 | review（对账/不重放/身份校验/启动+UI 报告/真实崩溃+SIGKILL/进程树/预算合并视图已实现；OS 级 reaper 待补） |
 | JT-10 | 子代理 workspace lease | P1 | JT-03, JT-04, JT-08 | 4 | review（默认 enforcement/自动 worktree/非 Git 单写者/授权合并/可选 subprocess backend 已实现；跨平台 subprocess 与审阅面板待补） |
 | JT-11 | API 实际用量接线 | P0 | JT-01 | 2 | review |
-| JT-12 | 价格与共享预算租约 | P0 | JT-08, JT-11 | 3 | review（请求/父子/跨进程/配置面/原生输出上限已接；live 账单待补） |
-| JT-13 | 唯一终结与 outcome 持久化 | P1 | JT-06, JT-08, JT-11, JT-12 | 2 | review（唯一 finalizer+幂等落盘通过；崩溃恢复待 JT-09） |
+| JT-12 | 价格与共享预算租约 | P0 | JT-08, JT-11 | 3 | review（请求/父子/跨进程/配置面/并发预占与状态校验已接；live 账单待补） |
+| JT-13 | 唯一终结与 outcome 持久化 | P1 | JT-06, JT-08, JT-11, JT-12 | 2 | review（唯一 finalizer+并发幂等落盘/写失败 demotion/JSON drain 通过；SIGKILL 由 JT-09 恢复路径覆盖） |
 | JT-14 | 修正任务 oracle 与 mock 语义 | P1 | JT-01 | 2 | review |
 | JT-15 | 实验证据身份与重复运行 | P1 | JT-01, JT-14 | 3 | review |
 | JT-16 | 原子、证据绑定的推广 | P1 | JT-15 | 2 | review |
@@ -131,18 +131,19 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P0；JT-01；4 人日。
 - **责任角色：** 执行器维护者主责，权限/沙箱维护者必须评审。
 - **状态 / 证据：** review（2026-10-19，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。新增 `src/executors/protocol.ts`（OperationStatus/Request/Outcome）与 `operationExecutor.ts`（completed/timed_out/cancelled/spawn_error，清理 timer/listener）；ToolExecutor 改走共享内核；权限检查改用 preToolUse 后的最终输入；权限授予若改写已审查输入则 fail-closed；postToolUse 只能改展示文本，不能改 `isError/timedOut/metadata`；`ShellResult.status` 与 `run-command.status` 增加结构化进程结果，LocalShell/MockShell/Bash/Run 区分 timed_out/spawn_error/cancelled；`npx vitest run test/executors/operation-executor.test.ts test/executors/toolExecutor-permission.test.ts test/executors/toolExecutor-timeout.test.ts test/tools/process-outcome.test.ts` → 24 passed；全量 `npm test` → 339 files passed，5377 passed / 23 skipped；`npm run typecheck` / `lint` 通过。未验证：验证路径仍走 `QueryEngineVerification` 的主机 `runCommand`（未接入 OperationExecutor）、真实权限引擎的 protected-path/plugin-deny 冲突用例、sandbox 后端能力与命令 args/env 一致性、进程树终止/迟到写入、Linux/macOS。
+  **2026-10-21 Linux 补验（review，Ubuntu 24.04 / Node v22.22.1 / Vitest 4.1.5）：** 新增 `test/executors/toolExecutor-real-permissions.test.ts`：真实 permission engine 下，`preToolUse` 把安全路径改为受保护 `.env` 后非交互 `ask` fail-closed，工具未执行；真实 engine 返回的 `updatedInput` 改写被拒绝。`controlled-command.test.ts` 增补裸 ask 默认拒绝、显式 operator approval、真实 plugin deny 覆盖 bypass、授权等待时取消、shell 忽略 abort 时快速取消、真实孙进程超时后不迟到写入；批准命令注册表现在校验并透传受控 `env`（危险变量构造期拒绝）。定向命令：`npx vitest run --configLoader native --pool=threads test/executors/controlled-command.test.ts test/executors/operation-executor.test.ts test/executors/toolExecutor-real-permissions.test.ts` → 22/6/2 passed；`test/query/job-required-checks.test.ts` → 3 passed（真实 shell + bwrap）。仍未验证：macOS/Windows 真实 sandbox lane、跨平台插件管理接线。
   **2026-10-20 增补（review）：** 新增 `src/executors/controlledCommand.ts`：操作者批准命令注册表（id 白名单、cwd 限工作区、超时上限、单行/无 NUL）、deny-first 权限引擎（Bash 语义 + dangerous-command 分类）、`requireSandbox` 时无后端返回 `sandbox_unavailable`、sandbox wrap、组合取消/超时、结构化 `completed/timed_out/cancelled/spawn_error/denied/sandbox_unavailable`，完成时回调审计。验证路径（JT-05）现经该内核执行，不再主机直跑；commands 现在有配置面（`job.commands`/`job.checks` → Bootstrap → QueryEngine），required check 只能引用已批准 commandId。超时/取消时 `killTree` 终止整个进程树（POSIX 进程组 / Windows `taskkill /T`）。`npx vitest run --configLoader native --pool=threads test/executors/controlled-command.test.ts test/query/job-required-checks.test.ts test/bootstrap/job-commands-config.test.ts test/query/job-verification.test.ts test/query/job-runtime.test.ts test/integration/trusted-job-acceptance.test.ts` → 14/3/3/10/13/6 passed。**证据含执行事实**：`VerificationEvidence` 现在记录 `sandboxed`（仅当命令确实在 sandbox backend 内运行才为 true）与可选 `sandboxBackend`，由 controlled-command outcome 透传，`job-verification` 用例锁定该字段。未验证：真实权限引擎的 plugin-deny 冲突、Linux/macOS/真实 sandbox lane。
 
 **文件：** Create `src/executors/protocol.ts`、`src/executors/operationExecutor.ts`；Modify `src/executors/toolExecutor.ts`、`src/services/execution-env.ts`、`execution-env-local.ts`、`execution-env-mock.ts`、`src/services/sandbox.ts` 及需要适配的 `sandbox-*.ts`、`src/utils/run-command.ts`、`src/permissions/engine.ts`、`protocol.ts`、`src/query/QueryEngineVerification.ts`；Test Create `test/executors/operation-executor.test.ts`，Modify `test/executors/toolExecutor-permission.test.ts`、`toolExecutor-timeout.test.ts`。
 
 **实施步骤：**
 
-- [ ] 写真实权限引擎用例：preToolUse 把普通路径换为受保护路径、updatedInput 改命令、tool-specific allow/ask 与 plugin deny 冲突；不得只 mock permission 决定结果。<!-- 已有 preToolUse→最终输入与 updatedInput 拒绝用例，但仍使用 mocked permission engine -->
+- [x] 写真实权限引擎用例：preToolUse 把普通路径换为受保护路径、updatedInput 改命令、tool-specific allow/ask 与 plugin deny 冲突；不得只 mock permission 决定结果。<!-- 已有 preToolUse→最终输入与 updatedInput 拒绝用例，但仍使用 mocked permission engine -->
 - [x] 抽取 OperationRequest/Result 和共享内核，保留 toolCallId、metadata、超时/错误协议兼容；结果区分 completed/timed_out/cancelled/spawn_error。
 - [x] 固定最终输入审查顺序；只有经检查的 effectiveInput 可执行。输入修改必须重验；受保护 ask 不被 acceptEdits/非交互便捷开关吞掉。<!-- 最终输入审查与重写拒绝已做；protected ask 的 acceptEdits 交互仍需真实引擎用例 -->
 - [x] 验证路径改为共享受控执行；未知 sandbox 能力或无后端时阻断 strict job；批准的 executable/args/cwd/env 必须与实际执行一致。
 - [x] 在 postToolUse 前保存不可变观测事实；展示用结果不能覆盖真实退出码/文件变化。runtime-managed 数据对模型不可写。<!-- runtime-managed 数据路径保护仍待 JT-08 -->
-- [ ] 覆盖取消等待审批、排队、启动前、运行中、迟到写入；确认进程树停止，不能只返回 timeout。
+- [x] 覆盖取消等待审批、排队、启动前、运行中、迟到写入；确认进程树停止，不能只返回 timeout。
 
 **验收断言：** 生产验证没有主机直跑旁路；无网络权限时 npm script 不外连；未安装 runner 不触发 npx 下载；修改后的参数不会复用旧审批；hooks 恰好执行一次，事实结果不受展示覆盖影响。
 
@@ -189,17 +190,18 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P0；JT-01、JT-03；3 人日。
 - **责任角色：** 验证模块/测试基础设施维护者。
 - **状态 / 证据：** review（2026-10-20，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。新增 `src/services/workspace-snapshot.ts`（内容 hash、受限 reconciliation、oversize/unreadable/上限显式化、环境 digest）与 `src/query/JobVerification.ts`（required check plan、runner 输出分类、证据绑定 revision/workspace/environment/exit code）；QueryEngine 在退出前执行 required checks 并有界重试。**配置面与端到端**：settings 新增 `job.commands`（批准命令）与 `job.checks`（固定验收计划），Bootstrap 传入 `jobCommands`/`jobChecks`；`--job-contract` 只能收紧、不能新增未经批准的命令。新增 `test/query/job-required-checks.test.ts` 用真实 QueryEngine + 真实 shell 验证：通过命令产出 `status: pass`/exit 0 证据并 succeeded；exit 1 命令重试后仍 fail → `verification_failed`；未批准 commandId 在合同创建时被拒绝。`npx vitest run --configLoader native --pool=threads test/services/workspace-snapshot.test.ts test/query/job-verification.test.ts test/query/query-engine-job-outcome.test.ts test/query/job-required-checks.test.ts test/bootstrap/job-commands-config.test.ts` → 11/10/8/3/3 passed。**版本化证据**：每条 `VerificationEvidence` 绑定 contract revision、workspace/environment digest、真实 exit code 与 start/finish，并记录 `sandboxed`/`sandboxBackend` 执行事实（未在 sandbox 内运行不得声称 sandboxed）。未验证：真实 vitest/pytest runner 的计数解析（测试用确定性 fixtures）、Linux/macOS、真实 sandbox lane、只读/生成目录排除策略的实测。
+  **2026-10-21 Linux 补验（review）：** `workspace-snapshot` 现在对不可读/缺失根目录直接失败而不再返回空 digest；新增回归证明 observed write 即使 size+mtime 未变也必须按 `rehash` 重读内容。`JobVerification` 增加同 contract revision + workspace digest + environment digest 的 passing evidence 复用，并新增 stale environment 必须重跑用例；environment digest 绑定完整 approved command 定义（command/cwd/timeout/env），相同 commandId 下命令或 env 变化会使旧证据失效。runner 解析修正 `0 passed` 不得被当作 typecheck 成功。定向命令：`workspace-snapshot` 13 passed、`job-verification` 12 passed、`job-runtime` 13 passed、`job-required-checks` 3 passed、`query-engine-job-outcome` 8 passed。仍未验证：真实 vitest/pytest 项目 runner、macOS/Windows lane。
 
 **文件：** Modify `src/query/QueryEngineVerification.ts`、`QueryEngineDecision.ts`、`completion-report.ts`、`src/query/protocol.ts`、`src/utils/project-detect.ts`；Create `src/services/workspace-snapshot.ts`、`src/query/JobVerification.ts`；Test Create `test/query/job-verification.test.ts`、`test/services/workspace-snapshot.test.ts`。
 
 **实施步骤：**
 
-- [ ] 红测：退出 1 但输出“1 passed”、空收集、全 skip、timeout、spawn error、verify 后又改源码/测试/contract。
-- [ ] 生成预先确认的 required check plan，兼容 FAIL_TO_PASS 但不依赖它才能验证；project detection 只提供候选命令。
-- [ ] 使用真实退出码和 runner 结构化结果；无法解析测试计数则不宣称计数/覆盖通过。类型检查无测试数场景单独判定。
-- [ ] workspace snapshot 记录 tracked/untracked/删除/重命名的内容与类型，计算 baseline→当前净变化；不能只信 FileWrite/FileEdit 元数据。
-- [ ] 绑定 operationId/commandId/contract revision/workspace/environment digest；源码、锁文件、测试定义或工具链变化使证据失效。
-- [ ] 建立同版本重复验证复用，保持独立 oracle/原始验收条件不能被模型修改来绕过门禁。
+- [x] 红测：退出 1 但输出“1 passed”、空收集、全 skip、timeout、spawn error、verify 后又改源码/测试/contract。
+- [x] 生成预先确认的 required check plan，兼容 FAIL_TO_PASS 但不依赖它才能验证；project detection 只提供候选命令。
+- [x] 使用真实退出码和 runner 结构化结果；无法解析测试计数则不宣称计数/覆盖通过。类型检查无测试数场景单独判定。
+- [x] workspace snapshot 记录 tracked/untracked/删除/重命名的内容与类型，计算 baseline→当前净变化；不能只信 FileWrite/FileEdit 元数据。
+- [x] 绑定 operationId/commandId/contract revision/workspace/environment digest；源码、锁文件、测试定义或工具链变化使证据失效。
+- [x] 建立同版本重复验证复用，保持独立 oracle/原始验收条件不能被模型修改来绕过门禁。
 
 **验收断言：** 检查通过对应实际交付版本；任何 required 缺证据均非成功；shell/LSP 导致的文件修改可见；元数据缓存不通过 mtime 猜内容一致。
 
@@ -218,16 +220,17 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P0；JT-01、JT-02、JT-05；3 人日。
 - **责任角色：** 核心/CLI 主责，UI 与编排维护者共同评审。
 - **状态 / 证据：** review（2026-10-20，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。新增 `src/query/JobRuntime.ts`（每 job 观测事实、唯一 finalizer、受限工作区对账、持久化 demotion）、`src/query/jobExit.ts`（多 job 退出码聚合）与 `agent:job_outcome` 事件；`agent:complete` 携带版本化 outcome；print/JSON 消费 outcome 设置 0/1/130/143；预算耗尽/轮次耗尽/异常/取消均进入同一 finalizer。Ink UI 现渲染终态通知（succeeded/unverified/unresolved/blocked/failed、证据缺失、reserved cost），每个 job 只显示一次。JSON stdin 模式在 EOF 后先等待串行队列排空再聚合退出码（`process.exitCode`，不提前 process.exit）。`npx vitest run --configLoader native --pool=threads test/query/job-exit.test.ts test/query/job-finalization.test.ts test/query/query-engine-job-outcome.test.ts test/integration/trusted-job-acceptance.test.ts test/ui/behavior/job-outcome.test.tsx` → 5/4/7/6/5 passed。未验证：JSON stdin 多 job 的真实端到端用例（当前由队列 barrier + `exitCodeForJobRun` 单测覆盖）、子代理结果聚合、recovery 结论的 UI 展示由 JT-09 覆盖。
+  **2026-10-21 Linux 补验（review）：** 单 prompt 入口不再在错误/非零退出路径调用 `process.exit()`，改为设置 `process.exitCode` 后返回，确保 stdout（含终态 `JobOutcome`）先排空；`test/utils/exit-codes.test.ts` 的源码门禁同步改为断言新语义。真实 bwrap 环境下 required check 的 MockShell 断言改为“受控包装中存在精确批准命令”，避免把平台 sandbox 包装误判为命令被篡改。`npm run test:trusted-job` 在 Ubuntu 24.04/Node v22.22.1 通过。仍未验证：live provider、macOS/Windows 原生 lane。
 
 **文件：** Modify `src/query/QueryEngine.ts`、`QueryEngineDecision.ts`、`completion-report.ts`、`src/state/protocol.ts`、`events.ts`、`src/utils/exit-codes.ts`、`src/main.ts`、`src/orchestrator/result-aggregator.ts`、`src/ui/view-protocol.ts`、`event-normalizer.ts`、`components/AppRoot.tsx`；Create `src/query/JobRuntime.ts`、`src/query/jobExit.ts`；Test Create `test/query/job-finalization.test.ts`、`test/query/job-exit.test.ts`、`test/integration/trusted-job-acceptance.test.ts`。
 
 **实施步骤：**
 
-- [ ] 通过真实 QueryEngine 驱动 check fail 后重试耗尽，证明旧 complete 路径不能再渲染已验证成功。
-- [ ] 把内部 completed 限定为循环结束；外部事件附版本化 JobOutcome。构建 adapter 保留旧 report 字段，不推断 verified。
-- [ ] 覆盖 success、unverified、unresolved、blocked、failed、cancelled 与 0/1/130/143 退出映射；可恢复工具错误与不可抹除安全失败分开。
-- [ ] JSON 使用真实 job/session/run ID，Error 显式序列化；stdout 不打印 banner，pretty 与 JSONL 协议分别测试。
-- [ ] print/REPL/JSON/UI/子代理聚合统一消费最终结果；真实 AppRoot harness 断言失败、未验证、缺恢复证据文案，不更改 ESC/layout。
+- [x] 通过真实 QueryEngine 驱动 check fail 后重试耗尽，证明旧 complete 路径不能再渲染已验证成功。
+- [x] 把内部 completed 限定为循环结束；外部事件附版本化 JobOutcome。构建 adapter 保留旧 report 字段，不推断 verified。
+- [x] 覆盖 success、unverified、unresolved、blocked、failed、cancelled 与 0/1/130/143 退出映射；可恢复工具错误与不可抹除安全失败分开。
+- [x] JSON 使用真实 job/session/run ID，Error 显式序列化；stdout 不打印 banner，pretty 与 JSONL 协议分别测试。
+- [x] print/REPL/JSON/UI/子代理聚合统一消费最终结果；真实 AppRoot harness 断言失败、未验证、缺恢复证据文案，不更改 ESC/layout。
 
 **验收断言：** 同一 job 在各入口的 status、验证状态和退出结果一致；预算耗尽不是 succeeded；required 检查失败/跳过绝不显示“已验证完成”；多 job 各有独立结果。
 
@@ -276,17 +279,18 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P1；JT-01、JT-03、JT-07；4 人日。
 - **责任角色：** 状态/存储维护者，安全与性能评审者参与。
 - **状态 / 证据：** review（2026-10-20，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。新增 `src/state/job-ledger.ts`：`~/.kc-cli/jobs/<projectHash>/<jobId>/ledger.jsonl` 追加式账本、seq+checksum、schema 版本拒绝、尾部截断修复、jobId 路径穿越/符号链接逃逸拒绝、可注入 I/O 故障注入；outcome 按 jobId 幂等写入；QueryEngine 在首个副作用前写 checkpoint、终结时写 outcome，写失败会 demote 成功结果。`npx vitest run --configLoader native --pool=threads test/state/job-ledger.test.ts test/state/job-ledger-faults.test.ts test/query/job-finalization.test.ts` → 13/6/4 passed。未验证：真实崩溃恢复对账（JT-09）、保留上限/GC（JT-23）、Windows 之外的 fsync 语义。
+  **2026-10-21 Linux 补验（review）：** `recordOutcome` 的“读取既有 outcome + 追加终态”现在位于同一串行 mutation 队列内，修复并发 finalizer 同时观察到空账本并重复写 outcome 的竞态；新增三路并发 `recordOutcome` 仅一条 recorded 的回归。账本读取/尾部修复/校验和/路径穿越/符号链接逃逸与故障注入用例继续通过（`job-ledger` 14 passed、`job-ledger-faults` 6 passed）。仍未实现：内容寻址 pre-image 对象库与 operation intent 的完整持久化。
 
 **文件：** Modify `src/state/protocol.ts`、`file-operation-journal.ts`、`src/services/execution-env-local.ts`、`execution-env-mock.ts`、`src/executors/operationExecutor.ts`、`src/services/operation-audit-log.ts`；Create `src/state/job-ledger.ts`；Test Create `test/state/job-ledger.test.ts`、`test/state/job-ledger-faults.test.ts`。
 
 **实施步骤：**
 
-- [ ] 定义 prepared/running/applied/failed/unknown 与 append-only seq/checksum；测试中将写入、flush、rename 故障分别注入。
-- [ ] 账本使用 runtime-owned 用户数据命名空间；通过既有路径解析与权限层阻断模型写入管理元数据，拒绝恶意 jobId 路径穿越与符号链接。
+- [x] 定义 prepared/running/applied/failed/unknown 与 append-only seq/checksum；测试中将写入、flush、rename 故障分别注入。
+- [x] 账本使用 runtime-owned 用户数据命名空间；通过既有路径解析与权限层阻断模型写入管理元数据，拒绝恶意 jobId 路径穿越与符号链接。
 - [ ] 副作用前 await intent/pre-image/预算引用持久化，完成后记观测结果；只有完整提交后向最终证据链确认。
 - [ ] 内容寻址备份对象与小型 journal index 分离，活跃引用不可被清理；限制大小/队列，空间不足拒新写而非跳过备份。
-- [ ] 尾部不完整记录可安全截断恢复；中间 checksum 错误、未知 schema、对象缺失保持未决并保留材料。
-- [ ] 审计继续兼容异步摘要；不把它升级为假的 durable ledger，不持久化 RI 原始 trace/秘密。必要敏感 pre-image 缺授权时阻断严格操作。
+- [x] 尾部不完整记录可安全截断恢复；中间 checksum 错误、未知 schema、对象缺失保持未决并保留材料。
+- [x] 审计继续兼容异步摘要；不把它升级为假的 durable ledger，不持久化 RI 原始 trace/秘密。必要敏感 pre-image 缺授权时阻断严格操作。
 
 **验收断言：** 写前账本失败时用户文件未改变；重复写同 operationId 不重复确认；结果提交失败可对账而非误报成功；存储路径不受任务输入控制。
 
@@ -391,17 +395,18 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P0；JT-08、JT-11；3 人日。
 - **责任角色：** 预算/编排/持久化维护者。
 - **状态 / 证据：** review（2026-10-20，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。新增 `src/services/budget-leases.ts`：整数 micro-USD、reserve/settle/release 幂等、未知费用不返还、实际费用可超预占、序列化恢复不增加可用额度、`supportsStrictDollar` 需版本化价格档案。查询路径已接线：`QueryEngine` 在每次 provider 请求前按 `maxOutputTokensPerRequest`（默认 4096）与版本化价格预占最坏成本，预占失败不发请求并以 `budget_exceeded` 终结；成功/估算/未知 usage 分别 settle 实际费用、保留预占、保留预占；`/clear` 不清已花费额度；outcome 的 `reservedCostUsd` 来自未结算租约。父子共享：父引擎把 ledger/价格档案放入 `ToolUseContext`，`InProcessBackend` 传给子 QueryEngine（`budgetLeaseLedger`/`leasePriceProfile` deps），子代理按父预算预占并在父账本结算；子代理 usage 使用父价格档案计算实际费用（模型一致时精确，跨模型为保守近似）。配置面：settings 新增 `pricing.profiles`（版本化 PriceProfile）与 `pricing.maxOutputTokensPerRequest`，Bootstrap 传给 QueryEngine 与 `kc readiness`（未匹配 profile 时 strict-dollar 仍阻断）。provider 原生输出上限已透传：QueryEngine 把同一 `maxOutputTokensPerRequest`（默认 4096）作为请求 `maxTokens` 发给 Anthropic/OpenAI-compatible/Ollama，使预留的“最坏成本”与 provider 实际输出上限一致。**跨进程共享（单 writer）**：新增 `services/budget-ledger-file.ts` —— 排他锁文件（`wx`；死 pid/超龄锁可回收，活锁绝不绕过）+ 锁内重读最新状态 + 临时文件 rename 原子写回；两进程对同一文件共享 spent/reserved，重复 requestId 幂等、未知费用不返还、limit 不一致/损坏文件 fail-closed；Windows 下 rename 遇 EPERM/EBUSY/EACCES 做有界短暂重试（避免读者短暂占用导致一次预占被误判失败）。QueryEngine 支持 `budgetLedgerPath` 或 env `KC_BUDGET_LEDGER_FILE`（子进程继承 env 即共享父预算）。`npx vitest run --configLoader native --pool=threads test/services/budget-ledger-file.test.ts test/integration/budget-cross-process.test.ts test/query/job-budget-reservation.test.ts test/services/job-budget-leases.test.ts test/bootstrap/pricing-config.test.ts` → 9/3/10/12/5 passed（跨进程竞争用例连续 6 次复跑全绿）。未验证/未实现：live provider 账单对照、provider 计费回执核对。
+  **2026-10-21 Linux 补验（review）：** `BudgetLeaseLedger.reserve` 对同一 requestId 的不同 worst-case bound 改为拒绝，防止重试继承更小预占；`fromState` 与 file ledger/recovery 读取增加 limit/spent/actual/重复 id 校验，损坏账本 fail-closed。`job-budget-leases` 14 passed、`budget-ledger-file` 9 passed、`job-budget-reservation` 10 passed、`budget-cross-process` 3 passed。仍未验证：live provider 账单对照。
 
 
 **文件：** Modify `src/services/budget.ts`、`usage-accounting.ts`、`src/query/QueryEngine.ts`、`src/state/job-ledger.ts`、`src/orchestrator/backends/in-process.ts`、`backends/subprocess.ts`、`src/bootstrap/config.ts`、`Bootstrap.ts`；Test Create `test/services/job-budget-leases.test.ts`，Modify `test/services/budget.test.ts`、`test/services/budget-logging.test.ts`。
 
 **实施步骤：**
 
-- [ ] 建立模型/版本 price profile，使用整数最小货币单位进行计算并保守舍入；拒绝 NaN/Infinity/负价格/溢出。
-- [ ] reserve(requestId, upperBound) 在发送前原子扣可用余额；settle/release 幂等并持久化，实际费用与预占分列。
-- [ ] 同父 job 的子代理共享额度，不各自拿全额；跨进程通过父预算 RPC/单 writer 租约调度，不依赖进程本地 Map 锁。
-- [ ] 限定 provider 最大输出；未识别或不可有界计费模式禁止 strict-dollar，返回配置原因。
-- [ ] 覆盖取消、重试、缺实际账单、重启后未决 reservation；clear 不清原 job 花费，新预算必须明确授权。
+- [x] 建立模型/版本 price profile，使用整数最小货币单位进行计算并保守舍入；拒绝 NaN/Infinity/负价格/溢出。
+- [x] reserve(requestId, upperBound) 在发送前原子扣可用余额；settle/release 幂等并持久化，实际费用与预占分列。
+- [x] 同父 job 的子代理共享额度，不各自拿全额；跨进程通过父预算 RPC/单 writer 租约调度，不依赖进程本地 Map 锁。
+- [x] 限定 provider 最大输出；未识别或不可有界计费模式禁止 strict-dollar，返回配置原因。
+- [x] 覆盖取消、重试、缺实际账单、重启后未决 reservation；clear 不清原 job 花费，新预算必须明确授权。
 
 **验收断言：** 两个并发 0.6 额度请求不能同时从 1.0 总预算成功预占；重复结算不双计；取消已可能计费请求不能盲目返还全部；重启后剩余额度不增加。
 
@@ -420,17 +425,18 @@ npm run typecheck
 - **优先级 / 依赖 / 估算：** P1；JT-06、JT-08、JT-11、JT-12；2 人日。
 - **责任角色：** QueryEngine/输出协议维护者。
 - **状态 / 证据：** review（2026-10-20，Windows 11 / Node v24.18.0 / Vitest 4.1.11）。`JobRuntime.finalize` 幂等且单一入口；QueryEngine 在 complete/error/cancel/budget/maxTurns 及子阶段强制终止后都进入 finalizer；ledger `(jobId)` 幂等写入，重复终结不再写第二条；关键写入失败 demote 为 unverified/evidence_io_error；JSON stdin EOF 先排空串行队列再聚合退出码。**真实 CLI 端到端**：新增 `test/integration/cli-json-stdin.test.ts` 启动真实 `src/main.ts`（tsx）+ scripted OpenAI-compatible provider，经 stdin 输入两个 prompt 后 EOF——退出码 0、stdout 全为合法 NDJSON、两个 job 各一条 `agent:job_outcome`、两个 ledger outcome 均 succeeded；错误 provider 场景退出码 1、单条 failed outcome 且 ledger 落盘，证明聚合与 drain 不是单元 mock。**子代理聚合：** `InProcessBackend` 与 `SubprocessBackend` 都收集子引擎的 `agent:job_outcome`，写入 `SubAgentResult.meta.jobOutcome` 并用它决定 `success`（loop 正常结束不再等于成功）；`ResultAggregator` 标注 `job <status>: <stopReason>` 与 “N/M sub-agent job(s) not succeeded”；`AgentTool` 输出追加 “Child job outcome: …” 与 “Child usage: N tokens”，metadata 增加 `child_job_outcome`/`child_usage`。`npx vitest run --configLoader native --pool=threads test/integration/cli-json-stdin.test.ts test/query/job-finalization.test.ts test/state/job-ledger.test.ts test/orchestrator/result-aggregator.test.ts test/orchestrator/in-process-backend.test.ts test/orchestrator/backends-subprocess.test.ts` → 2/4/13/19/39/12 passed（含真实 fork 的 child outcome demotion）。**实验遥测隔离：** 正常完成路径此前跳过 `recordExperimentOutcomePlaceholder`（外层循环在 transition 后即退出），已修复为在 finalize 后 fire-and-forget 记录；新增用例注入 `recordRunOutcome` 抛错的 runtime，验证 telemetry 被调用一次、job outcome 仍为 succeeded、无额外失败事件。`npx vitest run ... test/query/query-engine-job-outcome.test.ts` → 8 passed。未验证：SIGKILL 后由恢复流程补记（JT-09）。
+  **2026-10-21 Linux 补验（review）：** 持久化失败时即使计算状态原本已非成功也会以 `evidenceComplete:false` + `evidence_io_error` 返回，避免“失败状态但仍声称证据完整”；新增非成功状态写失败可见性用例。并发账本终态写与单 prompt 排空修复见 JT-08/JT-06。`job-runtime` 13 passed、`job-finalization` 4 passed、`job-ledger` 14 passed。SIGKILL 后补记仍由 JT-09 recovery 路径负责，不宣称 finally 必然执行。
 
 **文件：** Modify `src/query/QueryEngine.ts`、`completion-report.ts`、`src/state/job-ledger.ts`、`src/hooks/postTurnHooks.ts`、`src/experiments/protocol.ts`、`runtime.ts`、`src/main.ts`；Test Create `test/query/job-finalization.test.ts`、`test/integration/json-job-finalization.test.ts`，Modify `test/experiments/run-outcome.test.ts`。
 
 **实施步骤：**
 
-- [ ] 用真实 QueryEngine 驱动 success/error/maxTurns/budget/abort，不直接调用 outcome writer 伪装生命周期测试；断言每 job 恰好一个终态。
-- [ ] 将 terminal switch 中不可达记录移动到显式 finalizer；进程内只计算一次、账本用 jobId/terminalRevision 幂等提交。
+- [x] 用真实 QueryEngine 驱动 success/error/maxTurns/budget/abort，不直接调用 outcome writer 伪装生命周期测试；断言每 job 恰好一个终态。
+- [x] 将 terminal switch 中不可达记录移动到显式 finalizer；进程内只计算一次、账本用 jobId/terminalRevision 幂等提交。
 - [ ] 终结先停操作、结算预算、核验 workspace、执行必要确定性报告检查、写关键记录，最后发 outcome。
-- [ ] 保留非关键插件 hooks 异步和实验遥测 best-effort；关键账本失败不能 succeeded，可选实验日志失败不应改写真实 core 结果。
-- [ ] JSON stdin EOF 等待全部队列和 stdout drain；print/error 路径不提前 process.exit；多 job 退出结果按 Spec 汇总。
-- [ ] 重复终结、late error、存储失败、截断恢复、SIGTERM 逐一覆盖；SIGKILL 留给恢复判定，不宣称 finally 执行。
+- [x] 保留非关键插件 hooks 异步和实验遥测 best-effort；关键账本失败不能 succeeded，可选实验日志失败不应改写真实 core 结果。
+- [x] JSON stdin EOF 等待全部队列和 stdout drain；print/error 路径不提前 process.exit；多 job 退出结果按 Spec 汇总。
+- [x] 重复终结、late error、存储失败、截断恢复、SIGTERM 逐一覆盖；SIGKILL 留给恢复判定，不宣称 finally 执行。
 
 **验收断言：** 所有普通终态都产生正确 per-job outcome；重复 finalizer 不重复记录/费用；verified 不等于 typecheck pass 且 tests!=fail；关键证据落盘失败在用户输出中可见。
 
@@ -882,3 +888,50 @@ JT-22 是贯穿式验收而不是替代单项测试；JT-24 不替代运行证�
 **行为变更说明（JT-06/JT-19 交叉）：** 一个 `must_change` 作业若在结束时把全部改动撤销（净变化为 0），现按 contract 判为 `unresolved` 并以退出码 1 结束；旧行为是“工具往返成功即 0”。打包 smoke 因此改为在证明 undo 生效后再交付一个持久文件，既保留 FileRestore 验证，又让 must_change 作业有真实净变化。该语义变更须在 JT-24 迁移说明中写明。
 
 **状态规则：** 以上均为 `review`，不是 `verified`。真实 sandbox/native/live-provider/跨平台 lane 未执行；JT-17 仍 pending；JT-09/JT-10/JT-23/JT-24 为部分实现（分别缺跨进程预算/SIGKILL 细节、默认启用/审阅 UI/subprocess backend、bench/heap/ratchet、其余旧 specs 对账与最终发布验收）；G-core 与 G-lab 均未达成，不能对外宣称可信作业或生产实验已验收。
+
+## 10. 2026-10-21 Linux 补验轮证据
+
+> 环境：Ubuntu 24.04 LTS x86_64；Node v22.22.1；npm 10.9.4；Vitest 4.1.5；真实 `bwrap` 0.9.0 可用；工作区含未提交改动；未执行 commit/push/publish，未调用 live provider。
+> 本轮目标：收尾 JT-03/JT-05/JT-06，并推进 JT-08/JT-12/JT-13 的并发、边界校验与终态一致性。状态仍为 `review`，不因定向测试通过改标 `verified`。
+
+| 任务 | 状态 | 本轮增量 | 验证证据 | 仍未验证 / 未实现 |
+|---|---|---|---|---|
+| JT-03 | review | 真实 permission engine 下的 protected-path 非交互 ask 拒绝、updatedInput 改写拒绝；plugin deny 覆盖 bypass；授权等待/运行中取消；shell 忽略 abort 时快速关闭；真实子进程树超时后无迟到写入；批准命令 `env` 校验与透传；sandbox 运行时 PATH/toolchain 最小只读绑定及 Node 虚拟内存兜底 | `controlled-command` 22 passed；`operation-executor` 6 passed；`toolExecutor-real-permissions` 2 passed；`job-required-checks` 3 passed（真实 shell+bwrap）；`npm run typecheck` exit 0 | macOS/Windows 真实 sandbox lane、真实插件管理器端到端 |
+| JT-05 | review | snapshot 根目录不可读显式失败；observed write 必须 rehash；同 revision/workspace/environment 的 pass evidence 复用；stale env/digest 重跑；environment digest 绑定批准命令定义/env；`0 passed` 判 empty 而非 pass；sandbox 运行时 toolchain 可见性 | `workspace-snapshot` 13 passed；`job-verification` 12 passed；`job-runtime` 13 passed；`query-engine-job-outcome` 8 passed；`job-required-checks` 3 passed | 真实 vitest/pytest 项目 runner、macOS/Windows lane |
+| JT-06 | review | 单 prompt 入口改为 `process.exitCode`（不提前 `process.exit`），stdout/终态 outcome 可排空；sandbox-wrapped required check 断言按受控边界校验；与 JSON/stdin/UI/aggregator 共用同一 outcome/退出码语义 | `utils/exit-codes` 8 passed；`query-engine-job-outcome` 8 passed；`job-exit`、`job-finalization`、`cli-json-stdin`、orchestrator/UI outcome 套件均通过；`npm run test:trusted-job` 全通过 | live provider、macOS/Windows 原生 lane |
+| JT-08 | review | ledger `recordOutcome` 的 read+append 移入同一串行 mutation，修复并发 finalizer 重复写；三路并发终态幂等回归；原有 seq/checksum/尾部截断/路径逃逸/故障注入保持通过 | `job-ledger` 14 passed；`job-ledger-faults` 6 passed | 内容寻址 pre-image 对象库、operation intent 全量落盘 |
+| JT-12 | review | 同一 requestId 不同 worst-case bound 拒绝；serialized/file ledger 对 limit/spent/actual/重复 id 做 fail-closed 校验；损坏跨进程预算文件进入 recovery 报告前拒绝 | `job-budget-leases` 14 passed；`budget-ledger-file` 9 passed；`job-budget-reservation` 10 passed；`budget-cross-process` 3 passed | live provider 账单回执 |
+| JT-13 | review | 持久化失败无论原状态均返回 `evidenceComplete:false` + `evidence_io_error`；非成功状态写失败可见性用例；与 JT-08 并发幂等、JT-06 drain 修复共同收紧唯一终态 | `job-runtime` 13 passed；`job-finalization` 4 passed；`job-ledger` 14 passed | SIGKILL 后补记仍由 JT-09 recovery 路径判定，不宣称 finally 执行 |
+
+**本轮定向命令：**
+
+```bash
+npx vitest run --configLoader native --pool=threads \
+  test/executors/controlled-command.test.ts \
+  test/executors/operation-executor.test.ts \
+  test/executors/toolExecutor-real-permissions.test.ts \
+  test/services/workspace-snapshot.test.ts \
+  test/query/job-verification.test.ts \
+  test/query/job-runtime.test.ts \
+  test/query/job-required-checks.test.ts \
+  test/query/query-engine-job-outcome.test.ts \
+  test/query/job-finalization.test.ts \
+  test/state/job-ledger.test.ts \
+  test/state/job-ledger-faults.test.ts \
+  test/services/job-budget-leases.test.ts \
+  test/services/budget-ledger-file.test.ts \
+  test/query/job-budget-reservation.test.ts \
+  test/utils/exit-codes.test.ts
+npm run test:trusted-job
+npm run typecheck
+```
+
+**最终回归（2026-10-21 Linux）：**
+
+- `npm run typecheck` → exit 0。
+- `npm run lint` → exit 0（0 errors；235 warnings 为既有）。
+- `npm run test:trusted-job`（本次已纳入 controlled-command、operation-executor、toolExecutor-real-permissions、workspace-snapshot、exit-codes）→ 42 files passed，427 passed，0 failed，exit 0。
+- `npm test` → 381 files passed，5770 passed / 9 skipped，exit 0，时长 307.98s。唯一一次基线全量失败为外部 `evaluation/swe_bench/adapter.ts` 存在时旧的“必须缺失”断言；已改为“adapter 存在但 integration 未接线时仍必须 blocked”，不改变 backend 行为。
+- 真实 `bwrap` 相关定向：sandbox 46 passed + 1 capability skip，sandbox-isolation 3 passed，job-required-checks 3 passed，controlled-command 22 passed。
+
+**状态规则不变：** 六项保持 `review`。缺少的是 live provider/账单、macOS/Windows 真实隔离 lane、真实项目 runner 与跨平台原生安装证据；不得以 Linux 定向/信任作业套件通过替代发布门禁。

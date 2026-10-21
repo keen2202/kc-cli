@@ -15,6 +15,84 @@ const logger = createLogger('sandbox:profiles');
  * Bind-mounts the workspace directory as writable and system dirs as read-only.
  * Optionally isolates networking and enforces resource limits.
  */
+function isPathInside(parent: string, candidate: string): boolean {
+  const relative = path.relative(parent, candidate);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+/**
+ * Resolve executable/toolchain support directories that must be visible inside
+ * the bwrap mount namespace. The system binds above cover distro-installed
+ * tools; version-managed runtimes (nvm, volta, asdf, user-local installs) live
+ * under the user's home directory and would otherwise make an approved
+ * `node`/`npm` command fail with exit 127 inside the sandbox.
+ *
+ * Only the toolchain root needed by PATH entries is exposed read-only. We do
+ * not bind the whole home directory. PATH entries under the writable workspace
+ * are already covered by the workspace bind.
+ */
+function runtimeReadOnlyBinds(workDir: string, alreadyBound: readonly string[]): string[] {
+  const home = process.env.HOME ?? '';
+  const candidates = new Set<string>();
+  const addCandidate = (value: string | undefined): void => {
+    if (!value || !path.isAbsolute(value)) return;
+    const resolved = path.resolve(value);
+    if (resolved === path.parse(resolved).root) return;
+    if (isPathInside(workDir, resolved) || workDir === resolved) return;
+    if (resolved === '/tmp' || resolved.startsWith('/tmp/')) return;
+    if (resolved === '/proc' || resolved.startsWith('/proc/')) return;
+    if (resolved === '/dev' || resolved.startsWith('/dev/')) return;
+    try {
+      if (!fs.statSync(resolved).isDirectory()) return;
+    } catch {
+      return;
+    }
+    candidates.add(resolved);
+  };
+
+  // The running Node binary and its sibling `lib` tree are needed for npm
+  // scripts and package resolution. For a version-managed runtime the `bin`
+  // directory is a symlink-relative entry into that version root.
+  const execDir = path.dirname(process.execPath);
+  if (path.basename(execDir) === 'bin') addCandidate(path.dirname(execDir));
+  else addCandidate(execDir);
+
+  for (const entry of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!entry) continue;
+    const resolved = path.resolve(entry);
+    if (path.basename(resolved) === 'bin') addCandidate(path.dirname(resolved));
+    else addCandidate(resolved);
+  }
+
+  // Keep the set minimal: a parent bind already exposes nested candidates.
+  const sorted = [...candidates].sort((a, b) => a.length - b.length);
+  const minimal: string[] = [];
+  for (const candidate of sorted) {
+    if (minimal.some((parent) => isPathInside(parent, candidate))) continue;
+    minimal.push(candidate);
+  }
+
+  return minimal.filter(
+    (candidate) =>
+      !alreadyBound.some((parent) => isPathInside(parent, candidate)) &&
+      !(home.length > 0 && candidate === home),
+  );
+}
+
+/**
+ * V8 reserves a large virtual address range up front (CodeRange, sandbox,
+ * Wasm, worker heaps), so a generic `ulimit -v` sized to the desired RSS kills
+ * Node before user code even starts. When the command clearly invokes a
+ * JavaScript runtime, keep a generous virtual-address ceiling instead of
+ * pretending 512 MB is an RSS limit. Exact RSS accounting needs cgroups; this
+ * fallback is only a coarse safety net.
+ */
+function fallbackVirtualMemoryKb(command: string, configuredKb: number): number {
+  const invokesJsRuntime =
+    /(?:^|[\s;&|/])(?:node|nodejs|npm|npx|pnpm|yarn|bun|tsx|vite|vitest|jest)(?:\s|$)/i.test(command);
+  return invokesJsRuntime ? Math.max(configuredKb, 8 * 1024 * 1024) : configuredKb;
+}
+
 export class BubblewrapSandbox implements SandboxBackend {
   readonly name = 'bubblewrap';
 
@@ -96,6 +174,17 @@ export class BubblewrapSandbox implements SandboxBackend {
     args.push('--ro-bind', '/etc', '/etc');
     args.push('--ro-bind', '/sbin', '/sbin');
 
+    // Version-managed runtimes (nvm/asdf/volta) and user-local tools are not
+    // under /usr. Expose the minimal read-only roots required by PATH while
+    // keeping the rest of the home directory outside the sandbox.
+    for (const dir of runtimeReadOnlyBinds(options.workDir, [
+      ...readOnlyDirs,
+      '/etc',
+      '/sbin',
+    ])) {
+      args.push('--ro-bind', dir, dir);
+    }
+
     // proc filesystem
     args.push('--proc', '/proc');
 
@@ -120,19 +209,24 @@ export class BubblewrapSandbox implements SandboxBackend {
     let innerCommand = command;
 
     if (hasRlimit) {
-      // Use native bwrap rlimit support
+      // Use native bwrap rlimit support. As above, JS runtimes need a larger
+      // virtual-address ceiling than their desired RSS; otherwise V8 dies at
+      // startup before executing the approved check.
       if (options.maxMemoryMb > 0) {
-        const bytes = options.maxMemoryMb * 1024 * 1024;
-        args.push(`--rlimit-as`, `${bytes}`);
+        const limitKb = fallbackVirtualMemoryKb(command, options.maxMemoryMb * 1024);
+        args.push(`--rlimit-as`, `${limitKb * 1024}`);
       }
       if (options.cpuTimeLimitSec > 0) {
         args.push(`--rlimit-cpu`, `${options.cpuTimeLimitSec}`);
       }
     } else {
-      // Fall back to ulimit inside the sandbox for memory limits.
+      // Fall back to ulimit inside the sandbox for memory limits. V8 reserves
+      // multi-GB virtual ranges even when the heap is small, so JS toolchains
+      // get a coarse address-space ceiling that cannot kill Node at startup.
       if (options.maxMemoryMb > 0) {
         const kbytes = options.maxMemoryMb * 1024;
-        innerCommand = `ulimit -v ${kbytes} 2>/dev/null; ${command}`;
+        const limitKb = fallbackVirtualMemoryKb(command, kbytes);
+        innerCommand = `ulimit -v ${limitKb} 2>/dev/null; ${command}`;
       }
     }
 
@@ -201,7 +295,7 @@ export class SeccompSandbox implements SandboxBackend {
 
     // Resource limits via ulimit
     if (options.maxMemoryMb > 0) {
-      const kbytes = options.maxMemoryMb * 1024;
+      const kbytes = fallbackVirtualMemoryKb(command, options.maxMemoryMb * 1024);
       parts.push(`ulimit -v ${kbytes} 2>/dev/null;`);
     }
 

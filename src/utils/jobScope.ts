@@ -33,6 +33,24 @@ export function isPathWithinJobScope(contract: JobScopeBoundary, candidate: stri
   if (contract.patchExpectation === 'must_not_change') return false;
   if (candidate.includes('\0')) return false;
 
+  // A path written with a foreign absolute-path syntax must never be treated
+  // as a relative child of the workspace. In particular, on POSIX
+  // `path.resolve(root, 'C:\\Windows\\system.ini')` joins the drive string as a
+  // literal filename, which would incorrectly pass the containment check.
+  // Reject Windows drive/UNC forms when not running on Windows. On Windows,
+  // native path.resolve/path.relative below still verifies the actual share or
+  // drive against the contract root.
+  if (process.platform !== 'win32') {
+    if (/^[A-Za-z]:/.test(candidate)) return false;
+    if (candidate.startsWith('\\\\') || candidate.startsWith('//')) return false;
+  }
+
+  // Backslashes are path separators on Windows but ordinary filename bytes on
+  // POSIX. The job scope is a security boundary, so reject a `..` segment in
+  // either spelling rather than allowing a cross-platform escape to be hidden
+  // inside a literal POSIX filename.
+  if (candidate.replace(/\\/g, '/').split('/').includes('..')) return false;
+
   const absolute = path.resolve(contract.workspaceRoot, candidate);
   const relative = path.relative(contract.workspaceRoot, absolute);
   if (relative.length === 0) {

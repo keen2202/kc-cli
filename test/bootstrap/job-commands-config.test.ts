@@ -18,7 +18,7 @@ describe('job command/check configuration', () => {
     const parsed = ConfigSchema.parse({
       job: {
         commands: [
-          { commandId: 'typecheck', command: 'npm run typecheck', timeoutMs: 120000, label: 'Type check' },
+          { commandId: 'typecheck', command: 'npm run typecheck', timeoutMs: 120000, label: 'Type check', env: { CI: '1' } },
         ],
         checks: [
           { id: 'types', commandId: 'typecheck', required: true },
@@ -27,7 +27,7 @@ describe('job command/check configuration', () => {
     });
 
     expect(parsed.job.commands).toEqual([
-      { commandId: 'typecheck', command: 'npm run typecheck', timeoutMs: 120000, label: 'Type check' },
+      { commandId: 'typecheck', command: 'npm run typecheck', timeoutMs: 120000, label: 'Type check', env: { CI: '1' } },
     ]);
     expect(parsed.job.checks).toEqual([{ id: 'types', commandId: 'typecheck', required: true }]);
   });

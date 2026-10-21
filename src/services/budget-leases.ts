@@ -172,6 +172,20 @@ export class BudgetLeaseLedger {
 
     const existing = this.reservations.get(requestId);
     if (existing) {
+      if (existing.reservedMicro !== reservedMicro) {
+        // A retry must not silently inherit a smaller reservation while the
+        // caller intends to send a larger worst-case request. Refusing forces
+        // the caller to settle/release or use a new request id before sending.
+        return {
+          ok: false,
+          reason:
+            `requestId "${requestId}" was already reserved for ` +
+            `${fromMicroUsd(existing.reservedMicro).toFixed(6)} USD, not ` +
+            `${upperBoundUsd.toFixed(6)} USD`,
+          availableUsd: this.availableUsd,
+          requestedUsd: upperBoundUsd,
+        };
+      }
       return { ok: true, reservation: { ...existing }, alreadyReserved: true };
     }
 
@@ -283,8 +297,17 @@ export class BudgetLeaseLedger {
 
   /** Restore a serialized ledger (validates the schema and every amount). */
   static fromState(state: BudgetLeaseState, options: { now?: () => number } = {}): BudgetLeaseLedger {
-    if (state.schemaVersion !== 1) {
+    if (!state || state.schemaVersion !== 1) {
       throw new TypeError('BudgetLeaseLedger only supports schemaVersion 1');
+    }
+    if (!Number.isSafeInteger(state.limitMicro) || state.limitMicro < 0) {
+      throw new RangeError('Invalid limitMicro');
+    }
+    if (!Number.isSafeInteger(state.spentMicro) || state.spentMicro < 0) {
+      throw new RangeError('Invalid spentMicro');
+    }
+    if (!Array.isArray(state.reservations)) {
+      throw new TypeError('Invalid reservations array');
     }
     const ledger = new BudgetLeaseLedger({
       limitUsd: fromMicroUsd(state.limitMicro),
@@ -292,8 +315,21 @@ export class BudgetLeaseLedger {
     });
     ledger.spentMicro = state.spentMicro;
     for (const raw of state.reservations) {
-      if (!Number.isSafeInteger(raw.reservedMicro) || raw.reservedMicro < 0) {
-        throw new RangeError(`Invalid reservedMicro for ${raw.requestId}`);
+      if (
+        !raw ||
+        typeof raw.requestId !== 'string' ||
+        raw.requestId.trim().length === 0 ||
+        typeof raw.settled !== 'boolean' ||
+        !Number.isSafeInteger(raw.reservedMicro) ||
+        raw.reservedMicro < 0 ||
+        (raw.actualMicro !== null &&
+          (!Number.isSafeInteger(raw.actualMicro) || raw.actualMicro < 0)) ||
+        !Number.isFinite(raw.createdAt)
+      ) {
+        throw new RangeError(`Invalid reservation state for ${String(raw?.requestId)}`);
+      }
+      if (ledger.reservations.has(raw.requestId)) {
+        throw new RangeError(`Duplicate reservation id: ${raw.requestId}`);
       }
       ledger.reservations.set(raw.requestId, { ...raw });
     }

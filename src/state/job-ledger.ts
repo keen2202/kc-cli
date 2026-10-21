@@ -191,6 +191,13 @@ export class JobLedger {
   /** Serializes appends so concurrent callers cannot reuse a sequence number. */
   private queue: Promise<unknown> = Promise.resolve();
 
+  /** Run one ledger mutation after every previously queued mutation. */
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(operation, operation);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   constructor(options: JobLedgerOptions) {
     const base = options.rootDir ?? path.join(os.homedir(), '.kc-cli', 'jobs');
     this.rootDir = path.join(path.resolve(base), projectNamespace(options.workspaceRoot));
@@ -277,12 +284,7 @@ export class JobLedger {
 
   /** Append one payload; returns the persisted envelope. */
   async append(jobId: string, payload: JobLedgerPayload): Promise<LedgerEnvelope> {
-    const run = this.queue.then(
-      () => this.appendUnlocked(jobId, payload),
-      () => this.appendUnlocked(jobId, payload),
-    );
-    this.queue = run.then(() => undefined, () => undefined);
-    return run;
+    return this.enqueue(() => this.appendUnlocked(jobId, payload));
   }
 
   private async appendUnlocked(jobId: string, payload: JobLedgerPayload): Promise<LedgerEnvelope> {
@@ -358,20 +360,23 @@ export class JobLedger {
    * writing a duplicate record.
    */
   async recordOutcome(jobId: string, outcome: JobOutcome): Promise<{ recorded: boolean; outcome: JobOutcome }> {
-    const loaded = await this.read(jobId);
-    if (loaded.outcome) {
-      const sameRevision =
-        loaded.outcome.jobId === outcome.jobId;
-      if (sameRevision) {
-        return { recorded: false, outcome: loaded.outcome };
+    // The read-before-append must be inside the same serialized mutation as
+    // the append, otherwise two concurrent finalizers can both observe "no
+    // outcome" and write duplicate terminal records.
+    return this.enqueue(async () => {
+      const loaded = await this.read(jobId);
+      if (loaded.outcome) {
+        if (loaded.outcome.jobId === outcome.jobId) {
+          return { recorded: false, outcome: loaded.outcome };
+        }
+        throw new JobLedgerError(
+          'ledger_corrupt',
+          `Outcome for ${jobId} already recorded for a different job id`,
+        );
       }
-      throw new JobLedgerError(
-        'ledger_corrupt',
-        `Outcome for ${jobId} already recorded for a different job id`,
-      );
-    }
-    await this.append(jobId, { kind: 'outcome', outcome });
-    return { recorded: true, outcome };
+      await this.appendUnlocked(jobId, { kind: 'outcome', outcome });
+      return { recorded: true, outcome };
+    });
   }
 
   /** Persist a checkpoint before a side effect. */

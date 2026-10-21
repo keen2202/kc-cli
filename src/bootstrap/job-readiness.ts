@@ -71,6 +71,7 @@ export interface JobReadinessConfig {
       cwd?: string;
       timeoutMs?: number;
       label?: string;
+      env?: Readonly<Record<string, string>>;
     }[];
     /** JT-03/JT-05: the fixed acceptance plan (may only reference commands). */
     checks?: readonly { id: string; commandId: string; required: boolean }[];

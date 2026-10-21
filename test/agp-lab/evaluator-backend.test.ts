@@ -502,8 +502,13 @@ describe('agp-lab/mock-longtask-backend', () => {
 });
 
 describe('agp-lab/swebench-backend', () => {
-  it('returns blocked when evaluation/swe_bench/adapter is missing', async () => {
-    expect(findSwebenchAdapter()).toBeNull();
+  it('returns blocked when the SWE-bench adapter is missing or not wired', async () => {
+    // Some checkouts carry the external evaluation/swe_bench/adapter.ts file;
+    // the T5 backend intentionally remains blocked until its full integration
+    // (worktree-per-instance + pin injection) lands. Both states must block,
+    // never invent metrics.
+    const adapter = findSwebenchAdapter();
+    if (adapter !== null) expect(adapter).toMatch(/evaluation\/swe_bench\/adapter\.(?:ts|js)$/);
 
     const be = createSwebenchBackend();
     expect(be.name).toBe('swebench');

@@ -58,6 +58,16 @@ describe('BudgetLeaseLedger', () => {
     expect(ledger.reservedMicroUsd).toBe(toMicroUsd(0.7));
   });
 
+  it('refuses to reuse a request id with a different worst-case bound', () => {
+    const ledger = new BudgetLeaseLedger({ limitUsd: 1 });
+    expect(ledger.reserve('req-a', 0.5).ok).toBe(true);
+
+    const changed = ledger.reserve('req-a', 0.8);
+    expect(changed.ok).toBe(false);
+    if (!changed.ok) expect(changed.reason).toContain('already reserved');
+    expect(ledger.reservedMicroUsd).toBe(toMicroUsd(0.5));
+  });
+
   it('settles once and releases the unused difference', () => {
     const ledger = new BudgetLeaseLedger({ limitUsd: 1 });
     ledger.reserve('req-a', 0.8);
@@ -120,6 +130,28 @@ describe('BudgetLeaseLedger', () => {
     const ledger = new BudgetLeaseLedger({ limitUsd: 1 });
     expect(() => ledger.settle('missing', 0.1)).toThrow(/unknown reservation/);
     expect(() => ledger.reserve('', 0.1)).toThrow(TypeError);
+  });
+
+  it('rejects corrupt serialized accounting fields instead of loading them', () => {
+    const ledger = new BudgetLeaseLedger({ limitUsd: 1 });
+    ledger.reserve('req-a', 0.2);
+    const state = ledger.serialize();
+
+    expect(() =>
+      BudgetLeaseLedger.fromState({ ...state, spentMicro: Number.NaN }),
+    ).toThrow(/spentMicro/);
+    expect(() =>
+      BudgetLeaseLedger.fromState({
+        ...state,
+        reservations: [{ ...state.reservations[0]!, reservedMicro: -1 }],
+      }),
+    ).toThrow(/Invalid reservation/);
+    expect(() =>
+      BudgetLeaseLedger.fromState({
+        ...state,
+        reservations: [state.reservations[0]!, { ...state.reservations[0]! }],
+      }),
+    ).toThrow(/Duplicate reservation/);
   });
 
   it('never resets spent budget implicitly', () => {

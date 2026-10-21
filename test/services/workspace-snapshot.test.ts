@@ -127,6 +127,38 @@ describe('captureWorkspaceSnapshot', () => {
     expect(link?.kind).toBe('symlink');
     expect(link?.hash.startsWith('link:')).toBe(true);
   });
+
+  it('fails rather than returning an empty digest for an unreadable root', async () => {
+    const missing = path.join(root, 'does-not-exist');
+    await expect(captureWorkspaceSnapshot(missing)).rejects.toThrow();
+  });
+
+  it('re-hashes observed writes instead of trusting unchanged metadata', async () => {
+    write('a.ts', 'aaaa');
+    const baseline = await snap();
+    const oldHash = baseline.files.get('a.ts')!.hash;
+
+    write('a.ts', 'bbbb');
+    const stat = fs.statSync(path.join(root, 'a.ts'));
+    // Simulate an editor restoring size+mtime while changing bytes.
+    const forgedPrevious: WorkspaceSnapshot = {
+      ...baseline,
+      files: new Map([
+        ['a.ts', { ...baseline.files.get('a.ts')!, size: stat.size, mtimeMs: stat.mtimeMs }],
+      ]),
+    };
+
+    // The restricted fast path is allowed to reuse metadata; observed writes
+    // must opt into rehash so the content hash is always recomputed.
+    const cached = await captureWorkspaceSnapshot(root, { previous: forgedPrevious });
+    expect(cached.files.get('a.ts')!.hash).toBe(oldHash);
+
+    const reconciled = await captureWorkspaceSnapshot(root, {
+      previous: forgedPrevious,
+      rehash: ['a.ts'],
+    });
+    expect(reconciled.files.get('a.ts')!.hash).toBe(hashContent('bbbb'));
+  });
 });
 
 describe('computeWorkspaceDigest', () => {
@@ -165,10 +197,32 @@ describe('digestEnvironment', () => {
     );
   });
 
-  it('changes when the sandbox backend or approved command set changes', () => {
+  it('changes when the sandbox backend, command ids or command definitions change', () => {
     const base = digestEnvironment(facts);
     expect(digestEnvironment({ ...facts, sandboxBackend: 'none' })).not.toBe(base);
     expect(digestEnvironment({ ...facts, commandIds: ['test'] })).not.toBe(base);
     expect(digestEnvironment({ ...facts, platform: 'linux' })).not.toBe(base);
+
+    const approved = [{
+      commandId: 'test',
+      command: 'npm test',
+      cwd: '/workspace',
+      timeoutMs: 120_000,
+      env: { A: '1', B: '2' },
+    }];
+    const withCommand = digestEnvironment({ ...facts, approvedCommands: approved });
+    expect(digestEnvironment({ ...facts, approvedCommands: approved })).toBe(withCommand);
+    expect(
+      digestEnvironment({
+        ...facts,
+        approvedCommands: [{ ...approved[0]!, command: 'npm run test:ci' }],
+      }),
+    ).not.toBe(withCommand);
+    expect(
+      digestEnvironment({
+        ...facts,
+        approvedCommands: [{ ...approved[0]!, env: { A: '1', B: '3' } }],
+      }),
+    ).not.toBe(withCommand);
   });
 });

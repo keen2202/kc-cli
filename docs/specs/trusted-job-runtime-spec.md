@@ -579,3 +579,14 @@ JT-24 汇总两个门禁的独立状态；核心可用与实验有效不得混�
 **行为变更：** `must_change` 作业若净变化为 0（例如把同一作业内的改动全部 undo），现为 `unresolved`/退出 1，而不再仅凭“工具往返成功”判成功。迁移说明由 JT-24 承担。
 
 **门禁状态：** G-core 与 G-lab 均**未达成**。JT-17（真实对照评估）仍 pending；JT-09（父进程 SIGKILL 后 OS 级 reaper）、JT-10（审阅 UI/subprocess backend/完整绑定）、JT-12（live 账单）、JT-23（真实 Linux/macOS 基线）、JT-24（Linux/macOS 原生安装验收/live-task 证据）为部分实现；真实 sandbox/native/live-provider/跨平台 lane 未执行。上述任务只能保持 review，不得改标 verified，也不得据此宣称生产实验收益。
+
+## 13. 实施进展（2026-10-21 Linux 补验轮）
+
+> 环境：Ubuntu 24.04 LTS x86_64；Node v22.22.1；Vitest 4.1.5；真实 `bwrap` 0.9.0 可用。该轮只补验并加固 JT-03/JT-05/JT-06，推进 JT-08/JT-12/JT-13；未调用 live provider，未执行 commit/push/publish。
+
+- **JT-03：** 验证路径继续只经受控命令内核；新增真实 permission engine 用例（protected-path 非交互 ask 拒绝、updatedInput 改写拒绝）、真实 plugin deny 与 bypass 冲突、审批/运行中取消、忽略 abort 的 shell 快速关闭、真实进程树超时后无迟到写入；批准命令支持显式安全 `env`，并在构造期拒绝危险变量。
+- **JT-05：** snapshot 对缺失/不可读根目录显式失败；observed write 强制 rehash；pass evidence 仅在 contract revision/workspace digest/environment digest 全匹配时复用；environment digest 绑定批准命令的 command/cwd/timeout/env；`0 passed` 不再冒充 typecheck 成功。
+- **JT-06：** 单 prompt 错误/非零退出路径改用 `process.exitCode` 并返回，确保 stdout 与 `JobOutcome` 排空；print/JSON/Ink/子代理聚合共用 outcome 语义。
+- **JT-08/JT-12/JT-13：** ledger outcome read+append 串行化；预算同 requestId 不同预占上限拒绝、持久化状态 fail-closed 校验；JobRuntime 关键写失败在任意原状态下均显式降级证据完整性。
+
+详细逐任务命令、pass 数、未验证项与状态保持理由见任务清单 §10。最终回归：`npm run typecheck` exit 0；`npm run lint` exit 0（0 errors）；`npm run test:trusted-job` → 42 files / 427 passed；`npm test` → 381 files passed、5770 passed / 9 skipped、exit 0。真实 `bwrap` 环境下 sandbox/sandbox-isolation/job-required-checks/controlled-command 定向套件均通过。六项状态仍为 `review`；真实 sandbox/native 跨平台、真实项目 runner、live provider/账单未执行，G-core/G-lab 结论不变。

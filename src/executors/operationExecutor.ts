@@ -56,10 +56,16 @@ export async function executeOperation(input: ExecuteOperationInput): Promise<Op
   const toolAbortController = new AbortController();
   let timedOut = false;
   let cancelled = context.abortController?.signal.aborted === true;
+  let rejectCancellation: ((reason?: unknown) => void) | undefined;
+  const cancellationPromise = new Promise<never>((_, reject) => {
+    rejectCancellation = reject;
+  });
 
   const onParentAbort = (): void => {
     cancelled = true;
-    toolAbortController.abort(context.abortController?.signal.reason);
+    const reason = context.abortController?.signal.reason;
+    toolAbortController.abort(reason);
+    rejectCancellation?.(reason);
   };
   context.abortController?.signal.addEventListener('abort', onParentAbort, { once: true });
 
@@ -93,7 +99,14 @@ export async function executeOperation(input: ExecuteOperationInput): Promise<Op
       ...(input.interaction ? { interaction: input.interaction } : {}),
     });
 
-    const result = (await Promise.race([execPromise, timeoutPromise])) as ToolResult;
+    // Tools that ignore their abort signal must not keep the operation boundary
+    // waiting forever. The status is still `cancelled`; the tool receives the
+    // aborted controller so a well-behaved implementation can stop its work.
+    const result = (await Promise.race([
+      execPromise,
+      timeoutPromise,
+      cancellationPromise,
+    ])) as ToolResult;
 
     if (timedOut) {
       return finish('timed_out', {

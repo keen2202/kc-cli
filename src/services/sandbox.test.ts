@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { SandboxManager } from './sandbox.js';
 import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles.js';
+import { DockerSandbox } from './sandbox-docker.js';
+import { WindowsSandbox } from './sandbox-windows.js';
 import type { SandboxOptions } from './sandbox.js';
 import {
   DEFAULT_SANDBOX_POLICY,
@@ -164,20 +166,28 @@ describe('SandboxManager', () => {
     }
   );
 
-  it('throws with failIfNoSandbox when no real backend exists (Windows / no Docker)', () => {
-    // On hosts without bubblewrap/seccomp/docker/windows-sandbox this must throw.
-    // Explicitly request a backend that is almost never present so the test is
-    // deterministic across platforms.
-    expect(
-      () =>
-        new SandboxManager({
-          enabled: true,
-          backend: 'seccomp',
-          workDir: '/workspace',
-          failIfNoSandbox: true,
-        })
-    ).toThrow();
-  });
+  const fallbackFromSeccompAvailable =
+    new SeccompSandbox().isAvailable() ||
+    new DockerSandbox().isAvailable() ||
+    (process.platform === 'win32' && new WindowsSandbox().isAvailable());
+
+  it.skipIf(fallbackFromSeccompAvailable)(
+    'throws with failIfNoSandbox when no real fallback backend exists',
+    () => {
+      // Requesting `seccomp` starts the fallback chain at seccomp; if that and
+      // every later real backend is unavailable, manager construction must
+      // fail closed rather than silently run without isolation.
+      expect(
+        () =>
+          new SandboxManager({
+            enabled: true,
+            backend: 'seccomp',
+            workDir: '/workspace',
+            failIfNoSandbox: true,
+          })
+      ).toThrow();
+    },
+  );
 
   it('does not throw with failIfNoSandbox when backend is explicitly noop', () => {
     const manager = new SandboxManager({

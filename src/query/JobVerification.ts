@@ -108,6 +108,8 @@ const EMPTY_COLLECTION_PATTERNS: readonly RegExp[] = [
   /no tests? (?:ran|found|executed)/i,
   /no test files/i,
   /0 passing/i,
+  /0 passed/i,
+  /0 tests? (?:passed|ran|executed)/i,
   /test files?\s+no tests/i,
 ];
 
@@ -249,6 +251,13 @@ export interface VerificationRunContext {
   /** Capture the workspace digest bound into each evidence record. */
   captureDigest: () => Promise<string>;
   environmentDigest: string;
+  /**
+   * Evidence from an earlier verification pass. A passing record is reusable
+   * only when checkId/commandId, contract revision, workspace digest and
+   * environment digest all match the current pass; otherwise the check runs
+   * again. This avoids re-executing unchanged checks without trusting age.
+   */
+  reusableEvidence?: readonly VerificationEvidence[];
   signal?: AbortSignal;
   now?: () => number;
 }
@@ -289,6 +298,40 @@ function evidenceFor(
 }
 
 /**
+ * Find an evidence record that certifies exactly the current check against the
+ * same contract revision, workspace bytes and execution environment. A stale
+ * revision/env/digest can never be reused; a non-pass/non-zero record likewise
+ * cannot be promoted to a pass.
+ */
+function reusableEvidenceFor(
+  entry: VerificationPlanEntry,
+  evidence: readonly VerificationEvidence[] | undefined,
+  workspaceDigest: string,
+  contractRevision: number,
+  environmentDigest: string,
+): VerificationEvidence | undefined {
+  if (!evidence) return undefined;
+  let latest: VerificationEvidence | undefined;
+  for (const candidate of evidence) {
+    if (
+      candidate.checkId === entry.check.id &&
+      candidate.commandId === entry.check.commandId &&
+      candidate.contractRevision === contractRevision &&
+      candidate.workspaceDigest === workspaceDigest &&
+      candidate.environmentDigest === environmentDigest &&
+      candidate.status === 'pass' &&
+      candidate.exitCode === 0 &&
+      Number.isFinite(candidate.startedAt) &&
+      Number.isFinite(candidate.finishedAt) &&
+      candidate.finishedAt >= candidate.startedAt
+    ) {
+      if (latest === undefined || candidate.finishedAt >= latest.finishedAt) latest = candidate;
+    }
+  }
+  return latest;
+}
+
+/**
  * Run every resolved check once, in contract order, stopping early on
  * cancellation. Each check binds the workspace digest observed before the
  * pass; when that digest no longer matches the delivered workspace the result
@@ -315,6 +358,27 @@ export async function runVerificationPlan(
     if (context.signal?.aborted === true) {
       cancelled = true;
       break;
+    }
+
+    const reusable = workspaceDigest === null
+      ? undefined
+      : reusableEvidenceFor(
+          entry,
+          context.reusableEvidence,
+          workspaceDigest,
+          plan.contractRevision,
+          context.environmentDigest,
+        );
+    if (reusable) {
+      runs.push({
+        checkId: entry.check.id,
+        commandId: entry.check.commandId,
+        required: entry.check.required,
+        status: 'pass',
+        detail: 'Reused a passing evidence record for the same contract/workspace/environment version',
+        evidence: { ...reusable },
+      });
+      continue;
     }
 
     const outcome = await context.execute({

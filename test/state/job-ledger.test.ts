@@ -135,6 +135,24 @@ describe('JobLedger persistence', () => {
     expect(outcomeLines).toHaveLength(1);
   });
 
+  it('serializes concurrent outcome finalizers to one terminal record', async () => {
+    const job = contract();
+    const store = ledger();
+    await store.open(job);
+    const outcome = outcomeFor(job);
+
+    const results = await Promise.all([
+      store.recordOutcome('job-1', outcome),
+      store.recordOutcome('job-1', outcome),
+      store.recordOutcome('job-1', outcome),
+    ]);
+    expect(results.filter((result) => result.recorded)).toHaveLength(1);
+    expect(results.filter((result) => !result.recorded)).toHaveLength(2);
+
+    const lines = fs.readFileSync(ledgerFile(), 'utf-8').trim().split('\n');
+    expect(lines.filter((line) => line.includes('"kind":"outcome"'))).toHaveLength(1);
+  });
+
   it('survives a restart and continues the same sequence', async () => {
     const job = contract();
     const first = ledger();

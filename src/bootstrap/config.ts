@@ -166,6 +166,7 @@ export const ConfigSchema = z.object({
       cwd: z.string().optional(),
       timeoutMs: z.number().int().positive().optional(),
       label: z.string().optional(),
+      env: z.record(z.string()).optional(),
     })).default([]),
     checks: z.array(z.object({
       id: z.string().trim().min(1),

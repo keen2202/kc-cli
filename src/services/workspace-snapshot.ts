@@ -109,6 +109,15 @@ export interface WorkspaceDelta {
   incomplete: boolean;
 }
 
+/** The exact approved command description bound into an environment digest. */
+export interface ApprovedCommandFingerprint {
+  commandId: string;
+  command: string;
+  cwd?: string;
+  timeoutMs?: number;
+  env?: Readonly<Record<string, string>>;
+}
+
 /** Facts that make verification evidence environment-dependent (JT-05). */
 export interface EnvironmentFacts {
   platform: string;
@@ -118,6 +127,12 @@ export interface EnvironmentFacts {
   sandboxBackend?: string;
   /** Approved command ids available to the job (sorted before hashing). */
   commandIds?: readonly string[];
+  /**
+   * Full approved-command definitions. A changed command string/cwd/timeout/
+   * env under the same commandId invalidates prior evidence, even though the
+   * command id itself did not change.
+   */
+  approvedCommands?: readonly ApprovedCommandFingerprint[];
 }
 
 /** Default exclusions: VCS metadata, dependency trees, runtime-owned data. */
@@ -208,15 +223,20 @@ export async function captureWorkspaceSnapshot(
           entries = await fs.readdir(dir, { withFileTypes: true });
         } catch (error) {
           const relative = toPosixRelative(resolvedRoot, dir);
-          if (relative !== '' && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            const key = relative || '.';
-            record(key, {
-              path: key,
+          if (relative === '') {
+            // A missing/unreadable root is not an empty workspace. Failing the
+            // capture lets the job finalizer mark its evidence incomplete
+            // instead of reporting an authoritative empty digest.
+            throw error;
+          }
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            record(relative, {
+              path: relative,
               kind: 'unreadable',
               size: -1,
               hash: `unreadable:${(error as NodeJS.ErrnoException).code ?? 'error'}`,
             });
-            skipped.push(key);
+            skipped.push(relative);
             truncated = true;
           }
           return;
@@ -455,6 +475,19 @@ export function digestEnvironment(facts: EnvironmentFacts): string {
   hash.update(`sandbox\0${facts.sandboxBackend ?? 'none'}\n`);
   for (const commandId of [...(facts.commandIds ?? [])].sort()) {
     hash.update(`command\0${commandId}\n`);
+  }
+  for (const command of [...(facts.approvedCommands ?? [])].sort((a, b) =>
+    a.commandId < b.commandId ? -1 : a.commandId > b.commandId ? 1 : 0,
+  )) {
+    const env = command.env ?? {};
+    const envText = Object.keys(env)
+      .sort()
+      .map((key) => `${key}=${env[key]}`)
+      .join('\u0001');
+    hash.update(
+      `approved-command\0${command.commandId}\0${command.command}\0` +
+        `${command.cwd ?? ''}\0${command.timeoutMs ?? ''}\0${envText}\n`,
+    );
   }
   return `sha256:${hash.digest('hex')}`;
 }

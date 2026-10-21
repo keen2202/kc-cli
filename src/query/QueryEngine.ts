@@ -888,6 +888,19 @@ export class QueryEngine {
           shell: env.shell,
           sandbox,
           requireSandbox,
+          // Permission rules still apply. The approved-command registry is the
+          // operator's explicit confirmation for a bare default-mode ask; a
+          // security-critical/plugin/policy ask is never auto-approved here.
+          ...(this.config.permissionRules
+            ? {
+                permissionConfig: {
+                  alwaysDenyRules: this.config.permissionRules.deny ?? [],
+                  alwaysAskRules: this.config.permissionRules.ask ?? [],
+                  alwaysAllowRules: this.config.permissionRules.allow ?? [],
+                },
+              }
+            : {}),
+          allowAsk: (authorization) => authorization.decisionReasonType === undefined,
         }),
       captureSnapshot: (options) =>
         captureWorkspaceSnapshot(contract.workspaceRoot, options),

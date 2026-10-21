@@ -127,6 +127,13 @@ export class JobRuntime {
       nodeVersion: process.version,
       ...(deps.sandboxBackend ? { sandboxBackend: deps.sandboxBackend } : {}),
       commandIds: deps.registry.list().map((spec) => spec.commandId),
+      approvedCommands: deps.registry.list().map((spec) => ({
+        commandId: spec.commandId,
+        command: spec.command,
+        ...(spec.cwd !== undefined ? { cwd: spec.cwd } : {}),
+        ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
+        ...(spec.env !== undefined ? { env: spec.env } : {}),
+      })),
     });
   }
 
@@ -259,6 +266,9 @@ export class JobRuntime {
         return snapshot.digest;
       },
       environmentDigest: this.environmentDigest,
+      // A retry may reuse checks that already passed against the exact same
+      // revision/workspace/environment; a changed byte invalidates them.
+      reusableEvidence: [...this.evidence],
       ...(signal ? { signal } : {}),
       ...(this.deps.now ? { now: this.deps.now } : {}),
     });
@@ -427,14 +437,15 @@ export class JobRuntime {
         logger.query.warn(
           `[job] outcome persistence failed for ${outcome.jobId}: ${error instanceof Error ? error.message : String(error)}`,
         );
-        if (outcome.status === 'succeeded') {
-          const demoted = computeJobOutcome({
-            ...input,
-            reasons: [...(input.reasons ?? []), 'evidence_io_error'],
-            evidenceComplete: false,
-          });
-          return demoted;
-        }
+        // A failed critical write invalidates the claim that the evidence
+        // chain is complete regardless of the otherwise-computed status. For a
+        // success this demotes to unverified; for a failure it still preserves
+        // the original safety/verification reason while exposing the I/O fault.
+        return computeJobOutcome({
+          ...input,
+          reasons: [...(input.reasons ?? []), 'evidence_io_error'],
+          evidenceComplete: false,
+        });
       }
     }
 

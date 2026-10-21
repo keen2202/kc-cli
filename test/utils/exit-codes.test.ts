@@ -83,8 +83,11 @@ describe('SIGTERM wiring', () => {
     expect(rendererSource).not.toMatch(/process\.exit\(0\)/);
   });
 
-  it('exits with EXIT.FAILURE from the prompt path on failure', () => {
-    expect(mainSource).toMatch(/process\.exit\(EXIT\.FAILURE\)/);
+  it('sets process.exitCode from the prompt path instead of exiting abruptly', () => {
+    // process.exit() would truncate buffered stdout, including the final
+    // JobOutcome. The prompt path must set the status and return.
+    expect(mainSource).toMatch(/process\.exitCode = EXIT\.FAILURE/);
+    expect(mainSource).toMatch(/process\.exitCode = exitCodeForJobRun\(outcome, jobOutcomes\)/);
   });
 
   it('sets process.exitCode in JSON mode rather than exiting abruptly', () => {

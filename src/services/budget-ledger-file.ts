@@ -75,6 +75,9 @@ export function inspectBudgetLedgerFile(filePath: string): FileBudgetLedgerSumma
     if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.reservations)) {
       throw new Error('unsupported schema');
     }
+    // Reuse the policy ledger's validation so NaN/negative/corrupt accounting
+    // fields cannot leak into a recovery report.
+    BudgetLeaseLedger.fromState(parsed);
   } catch (error) {
     throw new FileBudgetLeaseError(
       'corrupt_state',
@@ -254,6 +257,7 @@ export class FileBudgetLeaseLedger extends BudgetLeaseLedger {
       if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.reservations)) {
         throw new Error('unsupported schema');
       }
+      BudgetLeaseLedger.fromState(parsed);
       return parsed;
     } catch (error) {
       throw new FileBudgetLeaseError(

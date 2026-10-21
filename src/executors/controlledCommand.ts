@@ -16,10 +16,11 @@ import * as path from 'node:path';
 import type { Shell, ShellResult } from '../services/execution-env.js';
 import type { SandboxManagerLike } from '../tools/protocol.js';
 import type { OperationOrigin } from './protocol.js';
-import { hasPermissionsToUseTool } from '../permissions/engine.js';
+import { hasPermissionsToUseTool, type PermissionEngineConfig } from '../permissions/engine.js';
+import type { PluginPermissionRule } from '../plugins/types.js';
 import { isDangerousBashCommand } from '../permissions/readonlyCommands.js';
 import { normalizeCommand } from '../permissions/commandNormalizer.js';
-import { buildSafeEnv } from '../utils/env-sanitize.js';
+import { buildSafeEnv, filterEnvVars } from '../utils/env-sanitize.js';
 import { logger } from '../services/logger.js';
 
 /** Stable id shape for approved commands (also blocks path traversal). */
@@ -42,6 +43,12 @@ export interface ApprovedCommandSpec {
   timeoutMs?: number;
   /** Human-readable label for reports; defaults to the command. */
   label?: string;
+  /**
+   * Explicit environment variables approved alongside the command. Dangerous
+   * process-control/secret variables are rejected at registry construction;
+   * the values are merged over the sanitized baseline at execution time.
+   */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** Raised when an approved-command registry is malformed. */
@@ -120,6 +127,50 @@ function normalizeSpec(spec: ApprovedCommandSpec, workspaceRoot: string): Approv
     }
   }
 
+  let env: Readonly<Record<string, string>> | undefined;
+  if (spec.env !== undefined) {
+    const raw = spec.env as Record<string, unknown>;
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      issues.push(`env for "${commandId}" must be an object`);
+    } else {
+      const entries = Object.entries(raw);
+      if (entries.length > 64) issues.push(`env for "${commandId}" exceeds 64 entries`);
+      const normalized: Record<string, string> = Object.create(null) as Record<string, string>;
+      for (const [key, value] of entries) {
+        if (
+          !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) ||
+          key === '__proto__' ||
+          key === 'constructor' ||
+          key === 'prototype'
+        ) {
+          issues.push(`env key for "${commandId}" is invalid: ${key}`);
+          continue;
+        }
+        if (typeof value !== 'string') {
+          issues.push(`env value for "${commandId}" must be a string: ${key}`);
+          continue;
+        }
+        if (value.includes('\0') || value.length > 8192 || /[\r\n]/.test(value)) {
+          issues.push(`env value for "${commandId}" is invalid: ${key}`);
+          continue;
+        }
+        normalized[key] = value;
+      }
+      // The same filter used by the child-process layer decides what may be
+      // forwarded. Reject unsupported/dangerous names instead of silently
+      // dropping an operator's approved setting and producing a different
+      // command environment than the one reported.
+      const safe = filterEnvVars(normalized);
+      if (Object.keys(safe).length !== Object.keys(normalized).length) {
+        issues.push(
+          `env for "${commandId}" contains a variable that cannot be safely forwarded`,
+        );
+      } else {
+        env = Object.freeze({ ...normalized });
+      }
+    }
+  }
+
   if (issues.length > 0) throw new CommandRegistryError(issues);
 
   return Object.freeze({
@@ -128,6 +179,7 @@ function normalizeSpec(spec: ApprovedCommandSpec, workspaceRoot: string): Approv
     ...(cwd !== undefined ? { cwd } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(spec.label !== undefined ? { label: String(spec.label) } : {}),
+    ...(env !== undefined ? { env } : {}),
   });
 }
 
@@ -176,6 +228,14 @@ export type ControlledCommandStatus =
   | 'sandbox_unavailable'
   | 'denied';
 
+/** Deny-first permission observation made before execution. */
+export interface ControlledCommandAuthorization {
+  behavior: 'allow' | 'deny' | 'ask' | 'passthrough';
+  reason?: string;
+  /** Engine provenance (security_critical/plugin_rule/policy_ask/auto_ask/...). */
+  decisionReasonType?: string;
+}
+
 /** Request for one controlled command execution. */
 export interface ControlledCommandRequest {
   operationId?: string;
@@ -205,7 +265,7 @@ export interface ControlledCommandOutcome {
   /** Machine-readable detail for denied / unavailable / spawn failures. */
   error?: string;
   /** Deny-first permission decision observed before execution. */
-  authorization?: { behavior: string; reason?: string };
+  authorization?: ControlledCommandAuthorization;
 }
 
 export interface ExecuteControlledCommandInput {
@@ -225,9 +285,18 @@ export interface ExecuteControlledCommandInput {
    * engine (Bash semantics); tests may inject a different implementation, but
    * production always uses the engine.
    */
-  authorize?: (spec: ApprovedCommandSpec) => Promise<
-    { behavior: 'allow' | 'deny' | 'ask' | 'passthrough'; reason?: string }
-  >;
+  authorize?: (spec: ApprovedCommandSpec) => Promise<ControlledCommandAuthorization>;
+  /**
+   * Approve a permission-engine `ask` decision. Non-interactive callers must
+   * leave this unset (fail closed); a caller may set it only when the same
+   * command was explicitly confirmed by the operator and the ask has no
+   * security/plugin escalation provenance.
+   */
+  allowAsk?: (authorization: ControlledCommandAuthorization) => boolean;
+  /** Permission rules owned by the parent job/session (allow/ask/deny). */
+  permissionConfig?: PermissionEngineConfig;
+  /** Plugin rules can tighten (but never loosen) the permission decision. */
+  pluginManager?: { getPluginPermissionRules(): PluginPermissionRule[] };
   /** Optional sink for the operation audit log. */
   onComplete?: (outcome: ControlledCommandOutcome) => void;
   maxOutputChars?: number;
@@ -236,18 +305,59 @@ export interface ExecuteControlledCommandInput {
 
 async function defaultAuthorize(
   spec: ApprovedCommandSpec,
-): Promise<{ behavior: 'allow' | 'deny' | 'ask' | 'passthrough'; reason?: string }> {
+  options: {
+    permissionConfig?: PermissionEngineConfig;
+    pluginManager?: { getPluginPermissionRules(): PluginPermissionRule[] };
+  } = {},
+): Promise<ControlledCommandAuthorization> {
   // Defense in depth: an approved command that is destructive is still refused,
   // matching the Bash tool's bypass-resistant classifier.
   const classified = normalizeCommand(spec.command.trim());
   if (isDangerousBashCommand(classified)) {
-    return { behavior: 'deny', reason: `Dangerous command detected: ${classified}` };
+    return {
+      behavior: 'deny',
+      reason: `Dangerous command detected: ${classified}`,
+      decisionReasonType: 'dangerous_command',
+    };
   }
-  const decision = await hasPermissionsToUseTool('Bash', { command: spec.command }, {});
+  const decision = await hasPermissionsToUseTool('Bash', { command: spec.command }, {
+    ...(options.permissionConfig ? { config: options.permissionConfig } : {}),
+    ...(options.pluginManager ? { pluginManager: options.pluginManager } : {}),
+  });
   return {
     behavior: decision.behavior,
-    reason: 'message' in decision ? decision.message : undefined,
+    ...('message' in decision ? { reason: decision.message } : {}),
+    ...('decisionReason' in decision && decision.decisionReason
+      ? { decisionReasonType: decision.decisionReason.type }
+      : {}),
   };
+}
+
+/**
+ * Wait for a promise while honoring an AbortSignal. Used for authorization
+ * prompts: cancellation must win even if an interactive permission handler is
+ * still awaiting a response.
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('aborted'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      reject(signal.reason ?? new Error('aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function truncateOutput(value: string, maxChars: number): string {
@@ -313,11 +423,21 @@ export async function executeControlledCommand(
   );
 
   // ── Deny-first authorization ─────────────────────────────────────────
-  const authorize = input.authorize ?? defaultAuthorize;
-  let authorization: { behavior: string; reason?: string };
+  if (request.signal?.aborted) {
+    return finish(spec, 'cancelled', { error: 'cancelled_before_authorization' });
+  }
+  const authorize = input.authorize ?? ((approved: ApprovedCommandSpec) =>
+    defaultAuthorize(approved, {
+      ...(input.permissionConfig ? { permissionConfig: input.permissionConfig } : {}),
+      ...(input.pluginManager ? { pluginManager: input.pluginManager } : {}),
+    }));
+  let authorization: ControlledCommandAuthorization;
   try {
-    authorization = await authorize(spec);
+    authorization = await raceWithAbort(authorize(spec), request.signal);
   } catch (error) {
+    if (request.signal?.aborted === true) {
+      return finish(spec, 'cancelled', { error: 'cancelled_during_authorization' });
+    }
     return finish(spec, 'denied', {
       error: `authorization_unavailable:${error instanceof Error ? error.message : String(error)}`,
     });
@@ -327,6 +447,18 @@ export async function executeControlledCommand(
       error: `permission_denied:${authorization.reason ?? 'denied by policy'}`,
       authorization,
     });
+  }
+  if (authorization.behavior === 'ask' || authorization.behavior === 'passthrough') {
+    const accepted = authorization.behavior === 'ask'
+      ? input.allowAsk?.(authorization) === true
+      : false;
+    if (!accepted) {
+      return finish(spec, 'denied', {
+        error:
+          `permission_ask_not_approved:${authorization.reason ?? 'non-interactive ask defaults to deny'}`,
+        authorization,
+      });
+    }
   }
 
   // ── Sandbox wrapping ─────────────────────────────────────────────────
@@ -378,10 +510,16 @@ export async function executeControlledCommand(
   const controller = new AbortController();
   let timedOut = false;
   let cancelled = false;
+  let rejectCancellation: ((reason?: unknown) => void) | undefined;
+  const cancellationPromise = new Promise<never>((_, reject) => {
+    rejectCancellation = reject;
+  });
 
   const onParentAbort = (): void => {
     cancelled = true;
-    controller.abort(request.signal?.reason);
+    const reason = request.signal?.reason ?? new Error('cancelled');
+    controller.abort(reason);
+    rejectCancellation?.(reason);
   };
   request.signal?.addEventListener('abort', onParentAbort, { once: true });
 
@@ -389,23 +527,29 @@ export async function executeControlledCommand(
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       timedOut = true;
-      controller.abort(new Error(`command timed out after ${timeoutMs}ms`));
-      reject(new Error(`command timed out after ${timeoutMs}ms`));
+      const error = new Error(`command timed out after ${timeoutMs}ms`);
+      controller.abort(error);
+      reject(error);
     }, timeoutMs);
   });
 
   let result: ShellResult | null = null;
   let thrown: Error | null = null;
   try {
+    if (request.signal?.aborted) onParentAbort();
     const execPromise = shell.exec(command, {
       cwd: registry.resolveCwd(spec),
       timeout: timeoutMs,
-      env: buildSafeEnv(),
+      env: buildSafeEnv(spec.env ?? {}),
       signal: controller.signal,
       // JT-09: verification commands must not leave grandchildren running.
       killTree: true,
     });
-    result = (await Promise.race([execPromise, timeoutPromise])) as ShellResult;
+    // LocalShell honours the signal and performs killTree. The extra
+    // cancellation race keeps the boundary responsive even for a shell
+    // implementation that ignores the signal; in that case the timeout/abort
+    // status is still emitted, and the shell receives a killed process group.
+    result = (await Promise.race([execPromise, timeoutPromise, cancellationPromise])) as ShellResult;
   } catch (error) {
     thrown = error instanceof Error ? error : new Error(String(error));
   } finally {

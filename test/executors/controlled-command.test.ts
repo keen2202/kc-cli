@@ -18,6 +18,7 @@ import {
   type ControlledCommandOutcome,
 } from '../../src/executors/controlledCommand';
 import { initializeState, resetState } from '../../src/bootstrap/state';
+import { LocalShell } from '../../src/services/execution-env-local';
 
 let root: string;
 
@@ -53,6 +54,9 @@ async function run(
     sandbox?: SandboxManagerLike;
     requireSandbox?: boolean;
     authorize?: Parameters<typeof executeControlledCommand>[0]['authorize'];
+    allowAsk?: Parameters<typeof executeControlledCommand>[0]['allowAsk'];
+    pluginManager?: Parameters<typeof executeControlledCommand>[0]['pluginManager'];
+    permissionConfig?: Parameters<typeof executeControlledCommand>[0]['permissionConfig'];
     signal?: AbortSignal;
     timeoutMs?: number;
     specs?: ApprovedCommandSpec[];
@@ -71,17 +75,25 @@ async function run(
     ...(options.sandbox ? { sandbox: options.sandbox } : {}),
     ...(options.requireSandbox !== undefined ? { requireSandbox: options.requireSandbox } : {}),
     ...(options.authorize ? { authorize: options.authorize } : {}),
+    ...(options.allowAsk ? { allowAsk: options.allowAsk } : {}),
+    ...(options.pluginManager ? { pluginManager: options.pluginManager } : {}),
+    ...(options.permissionConfig ? { permissionConfig: options.permissionConfig } : {}),
     ...(options.onComplete ? { onComplete: options.onComplete } : {}),
   });
 }
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-controlled-cmd-'));
+  // Most cases here exercise process/sandbox mechanics, not the permission
+  // prompt. Arm bypass for those; the dedicated ask tests below switch back to
+  // non-interactive default mode.
+  process.env.KC_ALLOW_BYPASS = '1';
   resetState();
-  initializeState({ cwd: root, permissionMode: 'default' });
+  initializeState({ cwd: root, permissionMode: 'bypassPermissions' });
 });
 
 afterEach(() => {
+  delete process.env.KC_ALLOW_BYPASS;
   fs.rmSync(root, { recursive: true, force: true });
   resetState();
   vi.useRealTimers();
@@ -108,6 +120,17 @@ describe('approved-command registry', () => {
     expect(() => createCommandRegistry([spec()], { workspaceRoot: 'relative/dir' })).toThrow(
       /workspaceRoot must be absolute/,
     );
+  });
+
+  it('rejects dangerous approved env names instead of silently dropping them', () => {
+    expect(() =>
+      createCommandRegistry([spec({ env: { NODE_OPTIONS: '--require attacker.js' } })], {
+        workspaceRoot: root,
+      }),
+    ).toThrow(/cannot be safely forwarded/);
+    expect(() =>
+      createCommandRegistry([spec({ env: { 'BAD-KEY': 'x' } })], { workspaceRoot: root }),
+    ).toThrow(/env key/);
   });
 
   it('resolves a relative cwd inside the workspace only', () => {
@@ -159,6 +182,13 @@ describe('executeControlledCommand', () => {
     expect(Object.keys(shell.commands[0]!.options.env ?? {})).not.toContain('KC_API_KEY');
   });
 
+  it('passes explicitly approved environment variables to the command', async () => {
+    const shell = new RecordingShell();
+    const outcome = await run(shell, { specs: [spec({ env: { MY_FLAG: 'approved' } })] });
+    expect(outcome.status).toBe('completed');
+    expect(shell.commands[0]!.options.env).toMatchObject({ MY_FLAG: 'approved' });
+  });
+
   it('preserves a non-zero exit code instead of folding it to success', async () => {
     const shell = new RecordingShell(() => ({
       stdout: 'Tests  1 passed (1)',
@@ -205,6 +235,89 @@ describe('executeControlledCommand', () => {
     expect(outcome.status).toBe('cancelled');
     expect(shell.commands).toHaveLength(0);
   });
+
+  it('fails closed when the permission engine asks in non-interactive mode', async () => {
+    delete process.env.KC_ALLOW_BYPASS;
+    initializeState({ cwd: root, permissionMode: 'default' });
+    const shell = new RecordingShell();
+    const outcome = await run(shell);
+
+    expect(outcome.status).toBe('denied');
+    expect(outcome.authorization?.behavior).toBe('ask');
+    expect(outcome.error).toContain('permission_ask_not_approved');
+    expect(shell.commands).toHaveLength(0);
+  });
+
+  it('honors an explicit operator approval for a bare ask', async () => {
+    delete process.env.KC_ALLOW_BYPASS;
+    initializeState({ cwd: root, permissionMode: 'default' });
+    const shell = new RecordingShell();
+    const outcome = await run(shell, { allowAsk: (authorization) => authorization.behavior === 'ask' });
+
+    expect(outcome.status).toBe('completed');
+    expect(shell.commands).toHaveLength(1);
+  });
+
+  it('lets a real plugin deny rule override approval and bypass', async () => {
+    // The permission engine applies plugin rules after security checks and
+    // before bypass; a plugin deny must remain deny.
+    initializeState({ cwd: root, permissionMode: 'bypassPermissions' });
+    const shell = new RecordingShell();
+    const outcome = await run(shell, {
+      pluginManager: {
+        getPluginPermissionRules: () => [
+          { toolPattern: 'Bash', behavior: 'deny', priority: 0 },
+        ],
+      },
+    });
+
+    expect(outcome.status).toBe('denied');
+    expect(outcome.authorization?.behavior).toBe('deny');
+    expect(outcome.authorization?.decisionReasonType).toBe('plugin_rule');
+    expect(shell.commands).toHaveLength(0);
+  });
+
+  it('stops waiting for authorization when the parent signal aborts', async () => {
+    const shell = new RecordingShell();
+    const controller = new AbortController();
+    const pending = run(shell, {
+      signal: controller.signal,
+      authorize: () => new Promise(() => {}),
+    });
+    setTimeout(() => controller.abort('operator cancelled'), 5);
+
+    const outcome = await pending;
+    expect(outcome.status).toBe('cancelled');
+    expect(shell.commands).toHaveLength(0);
+  });
+
+  it('returns cancelled promptly when a shell ignores the abort signal', async () => {
+    const shell = new RecordingShell(() => new Promise<ShellResult>(() => {}));
+    const controller = new AbortController();
+    const pending = run(shell, { signal: controller.signal });
+    setTimeout(() => controller.abort('operator cancelled'), 5);
+
+    const outcome = await pending;
+    expect(outcome.status).toBe('cancelled');
+    expect(outcome.exitCode).toBeNull();
+    expect(shell.commands).toHaveLength(1);
+    expect(shell.commands[0]!.options.signal?.aborted).toBe(true);
+  });
+
+  it('does not leave a grandchild alive to write after a timeout', async () => {
+    const lateFile = path.join(root, 'late-write.txt');
+    const code = "setTimeout(()=>require('fs').writeFileSync('late-write.txt','late'),1500);setInterval(()=>{},1000)";
+    const command = `${JSON.stringify(process.execPath)} -e ${JSON.stringify(code)}`;
+    const outcome = await executeControlledCommand({
+      request: { commandId: 'test', origin: 'verification', timeoutMs: 1_000 },
+      registry: registry([spec({ command })]),
+      shell: new LocalShell(),
+    });
+
+    expect(outcome.status).toBe('timed_out');
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(fs.existsSync(lateFile)).toBe(false);
+  }, 20_000);
 
   it('blocks a strict check when no real sandbox backend exists', async () => {
     const shell = new RecordingShell();

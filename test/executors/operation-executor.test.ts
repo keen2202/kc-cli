@@ -116,6 +116,22 @@ describe('executeOperation', () => {
     expect(outcome.status).toBe('cancelled');
   });
 
+  it('returns cancelled promptly even when a tool ignores the abort signal', async () => {
+    const context = makeContext();
+    const tool = makeTool(() => new Promise(() => {}));
+    setTimeout(() => context.abortController.abort('user cancelled'), 5);
+
+    const outcome = await executeOperation({
+      tool,
+      input: {},
+      context,
+      request: request(5_000),
+    });
+
+    expect(outcome.status).toBe('cancelled');
+    expect(outcome.result).toMatchObject({ isError: true });
+  });
+
   it('returns spawn_error with the original error for infrastructure failures', async () => {
     const failure = new Error('spawn ENOENT');
     const tool = makeTool(async () => { throw failure; });
