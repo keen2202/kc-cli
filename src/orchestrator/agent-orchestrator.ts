@@ -15,6 +15,8 @@ import type { PermissionMode } from '../permissions/protocol.js';
 import { Semaphore } from '../utils/semaphore.js';
 import { EventBus } from './event-bus.js';
 import { InProcessBackend } from './backends/in-process.js';
+import { SubprocessBackend } from './backends/subprocess.js';
+import type { SubAgentBackend } from './backends/types.js';
 import { ResultAggregator } from './result-aggregator.js';
 import { deriveChildPermissions } from './permission-cascader.js';
 import { getState } from '../bootstrap/state.js';
@@ -61,7 +63,7 @@ interface TrackedCompletion {
  */
 export class AgentOrchestrator {
   private eventBus: EventBus;
-  private backend: InProcessBackend;
+  private backend: SubAgentBackend;
   private aggregator: ResultAggregator;
   private allTools: ToolDefinition[];
   private parentPermissionMode: PermissionMode;
@@ -79,18 +81,67 @@ export class AgentOrchestrator {
   /** Wakens waitForAll when the aggregator may have reached all-done. */
   private aggregateWaiters = new Set<() => void>();
 
-  constructor(allTools: ToolDefinition[], maxConcurrentAgents: number = 8) {
+  constructor(
+    allTools: ToolDefinition[],
+    maxConcurrentAgents: number = 8,
+    options: {
+      enforceWorkspaceIsolation?: boolean;
+      /** JT-10: process-level isolation is opt-in; in-process stays default. */
+      backend?: 'in-process' | 'subprocess';
+    } = {},
+  ) {
     this.semaphore = new Semaphore(maxConcurrentAgents, SPAWN_PERMIT_TIMEOUT_MS);
     this.eventBus = new EventBus();
     this.allTools = allTools;
     this.parentPermissionMode = getState().permissionMode;
     this.aggregator = new ResultAggregator();
-    this.backend = new InProcessBackend(
-      this.eventBus,
-      allTools,
-      this.parentPermissionMode,
-      getState().cwd
-    );
+    const parentCwd = getState().cwd;
+    const sandboxFailIfNoSandbox = getState().config?.sandbox?.failIfNoSandbox;
+    this.backend =
+      options.backend === 'subprocess'
+        ? new SubprocessBackend(this.eventBus, allTools, this.parentPermissionMode, parentCwd, {
+            ...(sandboxFailIfNoSandbox !== undefined ? { sandboxFailIfNoSandbox } : {}),
+          })
+        : new InProcessBackend(
+            this.eventBus,
+            allTools,
+            this.parentPermissionMode,
+            parentCwd,
+            undefined,
+            { enforceWorkspaceIsolation: options.enforceWorkspaceIsolation ?? false },
+          );
+  }
+
+  /** Which execution backend this orchestrator uses (test/diagnostic). */
+  getBackendType(): 'in_process' | 'subprocess' {
+    return this.backend.type;
+  }
+
+  /** JT-10: the workspace lease held by a sub-agent, if any. */
+  getWorkspaceLease(agentId: string): import('./workspace-lease.js').WorkspaceLease | null {
+    return this.backend.getWorkspaceLease?.(agentId) ?? null;
+  }
+
+  /** JT-10: all leases held by this orchestrator's sub-agents. */
+  listWorkspaceLeases(): import('./workspace-lease.js').WorkspaceLease[] {
+    return this.backend.listWorkspaceLeases?.() ?? [];
+  }
+
+  /** JT-10: release a sub-agent's own lease (kept for review otherwise). */
+  async releaseWorkspaceLease(agentId: string): Promise<boolean> {
+    if (!this.backend.releaseWorkspaceLease) return false;
+    return this.backend.releaseWorkspaceLease(agentId);
+  }
+
+  /** JT-10: explicit operator delivery of a sub-agent's worktree patch. */
+  async mergeWorkspaceLease(
+    agentId: string,
+    options: { authorized?: boolean } = {},
+  ): Promise<import('./workspace-lease.js').MergeResult> {
+    if (!this.backend.mergeWorkspaceLease) {
+      throw new Error(`Backend "${this.backend.type}" does not support workspace leases`);
+    }
+    return this.backend.mergeWorkspaceLease(agentId, options);
   }
 
   /**
@@ -111,6 +162,20 @@ export class AgentOrchestrator {
       ...config,
       systemPrompt: appendReportingObligations(config.systemPrompt),
     };
+
+    // JT-10: a process-isolated child inherits the parent's provider/model and
+    // dollar cap; it cannot silently fall back to a different model family.
+    if (this.backend.type === 'subprocess') {
+      const state = getState();
+      const provider = config.provider ?? state.config?.provider;
+      const model = config.model ?? state.config?.model;
+      config = {
+        ...config,
+        ...(provider ? { provider } : {}),
+        ...(model ? { model } : {}),
+        ...(config.maxBudgetUsd === undefined ? { maxBudgetUsd: state.maxBudgetUsd } : {}),
+      };
+    }
 
     // Acquire semaphore permit — bounds concurrent sub-agents. Times out so a
     // leaked permit degrades into a diagnosable error instead of a deadlock.
@@ -516,7 +581,7 @@ export class AgentOrchestrator {
 
   /** Resume a completed sub-agent for one reporting follow-up turn. */
   private async resumeAgent(agentId: string, message: string): Promise<boolean> {
-    const backend = this.backend as InProcessBackend & {
+    const backend = this.backend as SubAgentBackend & {
       resume?: (agentId: string, message: string) => Promise<boolean>;
     };
     if (typeof backend.resume === 'function') {
@@ -555,7 +620,7 @@ export class AgentOrchestrator {
   }
 
   private releaseReportContext(agentId: string): void {
-    const backend = this.backend as InProcessBackend & {
+    const backend = this.backend as SubAgentBackend & {
       releaseReportContext?: (id: string) => void;
     };
     backend.releaseReportContext?.(agentId);
@@ -731,7 +796,11 @@ export function getOrchestrator(tools?: ToolDefinition[]): AgentOrchestrator {
         'Tools must be provided to initialize the global orchestrator'
       );
     }
-    globalOrchestrator = new AgentOrchestrator(tools);
+    // JT-10: production orchestrator enforces workspace isolation for writing
+    // sub-agents (auto worktree when the workspace is a Git repo; otherwise a
+    // single shared-directory writer). Direct backend constructions in tests
+    // keep the legacy behavior unless they opt in.
+    globalOrchestrator = new AgentOrchestrator(tools, 8, { enforceWorkspaceIsolation: true });
   }
   return globalOrchestrator;
 }

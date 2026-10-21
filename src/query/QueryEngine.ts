@@ -13,6 +13,8 @@ import type {
   QueryEngineConfig,
   JobContract,
   JobIntent,
+  JobOutcome,
+  JobStopReason,
   PatchExpectation,
 } from '../query/protocol.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
@@ -37,14 +39,26 @@ import {
   createJobContract,
   type JobScopeDraft,
 } from './JobContract.js';
+import { JobRuntime } from './JobRuntime.js';
+import {
+  createCommandRegistry,
+  executeControlledCommand,
+} from '../executors/controlledCommand.js';
+import { captureWorkspaceSnapshot } from '../services/workspace-snapshot.js';
+import { JobLedger } from '../state/job-ledger.js';
 import { KCError } from '../utils/errors.js';
 import { validateApiKey } from '../utils/api-key.js';
 import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
 import {
   UsageAccounting,
+  computeCostUsd,
+  resolvePriceProfile,
+  type PriceProfile,
   type UsageRecord,
   type UsageSource,
 } from '../services/usage-accounting.js';
+import { BudgetLeaseLedger } from '../services/budget-leases.js';
+import { FileBudgetLeaseLedger } from '../services/budget-ledger-file.js';
 import { queryOperationAudit } from '../services/operation-audit-log.js';
 import {
   buildAcceptanceReport,
@@ -111,6 +125,21 @@ export interface QueryEngineDeps {
   /** JT-11: per-engine usage ledger (injectable for tests). */
   usageAccounting?: UsageAccounting;
   /**
+   * JT-12: shared budget reservation ledger. `undefined` lets the engine create
+   * its own (when a budget + price profile exist); `null` explicitly disables
+   * strict-dollar reservations. A sub-agent receives the parent's instance so
+   * one job cannot double-spend its budget.
+   */
+  budgetLeaseLedger?: BudgetLeaseLedger | null;
+  /** JT-12: resolved price profile for the shared ledger (sub-agents). */
+  leasePriceProfile?: PriceProfile | null;
+  /**
+   * JT-05: execution environment used for required-check commands. Defaults to
+   * the tool executor's env; tests (and future sandboxed runners) can inject a
+   * different Shell without changing the verification boundary.
+   */
+  jobExecutionEnv?: import('../services/execution-env.js').ExecutionEnv;
+  /**
    * T9: offline experiment runtime (catalog overlay). Optional — when omitted,
    * conditional prompt surfaces use the code baseline (byte-identical to
    * pre-T9 behavior).
@@ -147,6 +176,8 @@ export class QueryEngine {
   private toolExecutor: ToolExecutor;
   private userProfile: UserProfileService;
   private config: QueryEngineConfig;
+  /** JT-05: injected verification shell (null → the tool executor's env). */
+  private jobExecutionEnvOverride?: import('../services/execution-env.js').ExecutionEnv;
   private abortController: AbortController;
 
   // Cache metrics tracking (T24 phase 1: injectable, defaults preserved)
@@ -196,6 +227,34 @@ export class QueryEngine {
   // The contract carries intent/patchExpectation/scope; it never grants
   // permissions by itself.
   private activeJob: JobContract | null = null;
+
+  /**
+   * JT-05/JT-06: observed facts for the active job (baseline snapshot, required
+   * checks, evidence) plus the single outcome finalizer.
+   */
+  private jobRuntime: JobRuntime | null = null;
+
+  /**
+   * A terminal transition that is not an exception (turn limit, budget stop).
+   * The finalizer reads it instead of guessing from the state machine.
+   */
+  private terminalStopReason: JobStopReason | null = null;
+
+  /** Guards exactly one `agent:job_outcome` emission per job. */
+  private jobOutcomeEmitted = false;
+
+  /** JT-08: durable per-job ledger (null when disabled or unavailable). */
+  private jobLedger: JobLedger | null = null;
+
+  /**
+   * JT-12: reservation ledger for hard-dollar enforcement. Present only when a
+   * budget and a versioned price profile exist; `null` means the run cannot
+   * promise strict dollar bounds.
+   */
+  private budgetLeases: BudgetLeaseLedger | null = null;
+  private leasePriceProfile: PriceProfile | null = null;
+  /** Request currently reserved but not yet settled (stream path only). */
+  private activeLeaseRequestId: string | null = null;
   private jobSequence = 0;
 
   // T3: Budget enforcement
@@ -213,6 +272,7 @@ export class QueryEngine {
   constructor(config: QueryEngineConfig, tools: ToolDefinition[], deps?: Partial<QueryEngineDeps>) {
     const d = deps ?? {};
     this.config = config;
+    this.jobExecutionEnvOverride = d.jobExecutionEnv;
     this.abortController = new AbortController();
 
     // T24 phase 1: these three were field initializers before; hoisted here
@@ -242,7 +302,35 @@ export class QueryEngine {
     // observation stays `unknown` instead of being folded into zero.
     this.usageAccounting = d.usageAccounting ?? new UsageAccounting({
       priceProfiles: config.usagePriceProfiles ?? [],
+      ...(d.leasePriceProfile !== undefined ? { profileOverride: d.leasePriceProfile } : {}),
     });
+
+    // JT-12: a hard dollar promise needs both a limit and versioned prices.
+    // Without a profile the engine keeps the estimate-based guard only. A
+    // sub-agent receives the parent's ledger/profile through deps so spend is
+    // shared rather than duplicated.
+    const injectedLedger = d.budgetLeaseLedger;
+    this.leasePriceProfile =
+      d.leasePriceProfile !== undefined
+        ? d.leasePriceProfile
+        : config.usagePriceProfiles?.length
+          ? resolvePriceProfile(config.usagePriceProfiles, config.provider, config.model) ?? null
+          : null;
+    if (injectedLedger !== undefined) {
+      this.budgetLeases = injectedLedger;
+    } else if (config.maxBudgetUsd !== null && this.leasePriceProfile) {
+      try {
+        const sharedPath = config.budgetLedgerPath ?? process.env.KC_BUDGET_LEDGER_FILE;
+        this.budgetLeases = sharedPath
+          ? new FileBudgetLeaseLedger({ filePath: sharedPath, limitUsd: config.maxBudgetUsd })
+          : new BudgetLeaseLedger({ limitUsd: config.maxBudgetUsd });
+      } catch (error) {
+        logger.query.warn(
+          `[QueryEngine] Budget lease ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        this.budgetLeases = null;
+      }
+    }
 
     // Initialize sub-modules
     this.conversation = d.conversation ?? new ConversationState({
@@ -486,6 +574,11 @@ export class QueryEngine {
     // JT-02: a new submit starts a new job; the previous contract must not
     // leak intent/scope into it.
     this.activeJob = null;
+    // JT-06: per-job observation state is per-submit, never inherited.
+    this.jobRuntime = null;
+    this.jobLedger = null;
+    this.terminalStopReason = null;
+    this.jobOutcomeEmitted = false;
   }
 
   /** The contract for the current submit (null when idle). */
@@ -498,35 +591,98 @@ export class QueryEngine {
     return this.usageAccounting;
   }
 
+  /** JT-12: reservation ledger (null when strict-dollar bounds are unavailable). */
+  getBudgetLeases(): BudgetLeaseLedger | null {
+    return this.budgetLeases;
+  }
+
+  /**
+   * Reserve the worst-case cost of one provider request before it is sent.
+   *
+   * @returns the request id to settle later, `'denied'` when the reservation
+   * does not fit the budget (the request must not be sent), or `null` when no
+   * strict bound is available (no price profile / no budget).
+   */
+  private reserveProviderRequest(estimatedInputTokens: number): string | 'denied' | null {
+    if (!this.budgetLeases || !this.leasePriceProfile) return null;
+    const maxOutput = Math.max(
+      1,
+      Math.floor(this.config.maxOutputTokensPerRequest ?? 4096),
+    );
+    const upperBoundUsd = computeCostUsd(
+      {
+        inputTokens: Math.max(0, Math.ceil(estimatedInputTokens)),
+        outputTokens: maxOutput,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        reasoningTokens: 0,
+        totalTokens: 0,
+      },
+      this.leasePriceProfile,
+    );
+    const requestId = `req-${uuidv4()}`;
+    const reserved = this.budgetLeases.reserve(requestId, upperBoundUsd);
+    if (!reserved.ok) {
+      logger.query.warn(`[QueryEngine] Provider request denied by budget reservation: ${reserved.reason}`);
+      return 'denied';
+    }
+    return requestId;
+  }
+
+  /**
+   * Settle the active reservation with the provider-reported cost. A missing
+   * cost keeps the reservation outstanding (unknown bill != free budget).
+   */
+  private settleActiveLease(costUsd: number | null, requestId: string | null = this.activeLeaseRequestId): void {
+    if (!this.budgetLeases || !requestId) return;
+    try {
+      this.budgetLeases.settle(requestId, costUsd);
+    } catch (error) {
+      logger.query.warn(
+        `[QueryEngine] Budget settlement failed for ${requestId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      if (this.activeLeaseRequestId === requestId) this.activeLeaseRequestId = null;
+    }
+  }
+
   /** Record one provider observation and mirror it into the budget guard. */
   private recordProviderUsage(
     source: UsageSource,
     usage: TokenUsage | null | undefined,
+    requestId?: string | null,
   ): UsageRecord {
     const record = this.usageAccounting.record({
       provider: this.config.provider,
       model: this.config.model,
       source,
       usage,
-      requestId: `req-${uuidv4()}`,
+      requestId: requestId ?? `req-${uuidv4()}`,
     });
     this.budgetEnforcer.recordUsage(
       record.usage.totalTokens,
       record.actualCostUsd ?? undefined,
     );
+    if (requestId) this.settleActiveLease(record.actualCostUsd, requestId);
     return record;
   }
 
   /** Record an estimate only when the provider reported no usage. */
-  private recordEstimatedUsage(source: UsageSource, tokens: number): UsageRecord {
+  private recordEstimatedUsage(
+    source: UsageSource,
+    tokens: number,
+    requestId?: string | null,
+  ): UsageRecord {
     const record = this.usageAccounting.record({
       provider: this.config.provider,
       model: this.config.model,
       source,
       estimatedTokens: tokens,
-      requestId: `req-${uuidv4()}`,
+      requestId: requestId ?? `req-${uuidv4()}`,
     });
     this.budgetEnforcer.recordUsage(record.usage.totalTokens);
+    // An estimate is not a provider bill: keep the reservation outstanding.
+    if (requestId) this.settleActiveLease(null, requestId);
     return record;
   }
 
@@ -534,14 +690,17 @@ export class QueryEngine {
    * A failed/cancelled request may already have been billed. Keep an explicit
    * `unknown` record instead of letting the observation disappear or become 0.
    */
-  private recordUnknownUsage(source: UsageSource): UsageRecord {
-    return this.usageAccounting.record({
+  private recordUnknownUsage(source: UsageSource, requestId?: string | null): UsageRecord {
+    const record = this.usageAccounting.record({
       provider: this.config.provider,
       model: this.config.model,
       source,
       qualityOverride: 'unknown',
-      requestId: `req-${uuidv4()}`,
+      requestId: requestId ?? `req-${uuidv4()}`,
     });
+    // Unknown bill: keep the reservation outstanding rather than refunding it.
+    if (requestId) this.settleActiveLease(null, requestId);
+    return record;
   }
 
   /**
@@ -573,7 +732,7 @@ export class QueryEngine {
       intent,
       patchExpectation,
       writablePaths: [],
-      requiredChecks: [],
+      requiredChecks: [...(this.config.jobChecks ?? [])],
     };
     const scope = this.config.jobContractSuggestion
       ? applyJobContractSuggestion(baseDraft, this.config.jobContractSuggestion)
@@ -596,9 +755,11 @@ export class QueryEngine {
       {
         identity: { jobId, sessionId },
         source,
-        // Acceptance commands require a separate operator approval; the
-        // inference layer never self-approves a commandId.
-        approvedCommandIds: new Set<string>(),
+        // Acceptance commands require a separate operator approval; only the
+        // registry supplied by the operator (JT-05) can satisfy a commandId.
+        approvedCommandIds: new Set(
+          (this.config.jobCommands ?? []).map((spec) => spec.commandId),
+        ),
       },
     );
 
@@ -616,6 +777,274 @@ export class QueryEngine {
     return /^[A-Za-z0-9]/.test(cleaned) ? cleaned : `s-${cleaned || 'session'}`;
   }
 
+  // ── JT-05/JT-06: job observation, verification and finalization ────────
+
+  /**
+   * Build the per-job runtime and capture the baseline workspace snapshot
+   * before the first model call. Failures never abort the query: the finalizer
+   * reports the missing evidence (`evidence_io_error`) instead.
+   */
+  private async initializeJobRuntime(contract: JobContract): Promise<void> {
+    const commands = this.config.jobCommands ?? [];
+    let registry: ReturnType<typeof createCommandRegistry>;
+    try {
+      registry = createCommandRegistry(commands, { workspaceRoot: contract.workspaceRoot });
+    } catch (error) {
+      // Invalid operator configuration cannot become an allow: required checks
+      // will stay unresolved and block the job.
+      logger.query.error(
+        `[QueryEngine] Approved-command registry rejected: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      registry = createCommandRegistry([], { workspaceRoot: contract.workspaceRoot });
+    }
+
+    const sandbox = this.toolExecutor.getSandboxManager();
+    const sandboxBackend = sandbox?.isAvailable() ? sandbox.getBackendName() : undefined;
+    const env = this.jobExecutionEnvOverride ?? this.toolExecutor.getExecutionEnv();
+    const requireSandbox =
+      this.config.requireSandboxForVerification ??
+      this.config.sandboxFailIfNoSandbox ??
+      false;
+
+    // JT-08: the durable ledger is opened lazily at the first side effect.
+    // Opening it here would put disk I/O on the critical path of every submit
+    // (and could interleave badly with callers that control the event loop).
+    const ledgerEnabled = this.config.jobLedgerRootDir !== null;
+    let ledger: JobLedger | null = null;
+    let ledgerOpened = false;
+    if (ledgerEnabled) {
+      // Tests / embedded runs can redirect the runtime-owned data dir so no
+      // test process ever writes into the user's home directory.
+      const configuredRoot = this.config.jobLedgerRootDir ?? process.env.KC_JOB_LEDGER_DIR;
+      try {
+        ledger = new JobLedger({
+          workspaceRoot: contract.workspaceRoot,
+          ...(configuredRoot ? { rootDir: configuredRoot } : {}),
+        });
+        // JT-09: the CLI opens the job header eagerly so a SIGKILL before the
+        // first side effect is still discoverable by recovery. Failures stay
+        // lazy and are demoted at finalization if they persist.
+        if (this.config.eagerJobLedger) {
+          await ledger.open(contract);
+          ledgerOpened = true;
+        }
+      } catch (error) {
+        logger.query.error(
+          `[QueryEngine] Job ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        ledger = null;
+      }
+    }
+    this.jobLedger = ledger;
+
+    const ensureLedgerOpen = async (): Promise<JobLedger> => {
+      if (!ledger) throw new Error('Job ledger unavailable');
+      if (!ledgerOpened) {
+        await ledger.open(contract);
+        ledgerOpened = true;
+      }
+      return ledger;
+    };
+
+    const ledgerHooks = ledgerEnabled
+      ? {
+          beforeSideEffect: async (facts: {
+            jobId: string;
+            contractRevision: number;
+            workspaceDigest: string | null;
+          }): Promise<void> => {
+            const open = await ensureLedgerOpen();
+            const loaded = await open.read(facts.jobId);
+            await open.recordCheckpoint(facts.jobId, {
+              schemaVersion: 1,
+              jobId: facts.jobId,
+              seq: loaded.lastSeq + 1,
+              createdAt: Date.now(),
+              contract,
+              workspaceDigest: facts.workspaceDigest ?? 'unknown',
+              pendingOperationIds: [],
+              // JT-09: carry still-outstanding dollar reservations so recovery
+              // can report them instead of silently freeing the budget.
+              budgetReservationIds: (this.budgetLeases?.serialize().reservations ?? [])
+                .filter((reservation) => !reservation.settled)
+                .map((reservation) => reservation.requestId),
+            });
+          },
+          persistOutcome: async (outcome: JobOutcome): Promise<void> => {
+            const open = await ensureLedgerOpen();
+            await open.recordOutcome(outcome.jobId, outcome);
+          },
+        }
+      : {};
+
+    const runtime = new JobRuntime({
+      contract,
+      registry,
+      sandboxBackend,
+      executeCommand: (request) =>
+        executeControlledCommand({
+          request,
+          registry,
+          shell: env.shell,
+          sandbox,
+          requireSandbox,
+        }),
+      captureSnapshot: (options) =>
+        captureWorkspaceSnapshot(contract.workspaceRoot, options),
+      getObservedWritePaths: () => this.observedWritePaths(),
+      maxVerificationRetries: this.config.patchGuarantee?.maxVerificationRetries ?? 2,
+      ...ledgerHooks,
+    });
+
+    await runtime.initialize();
+    this.jobRuntime = runtime;
+  }
+
+  /**
+   * Workspace-relative paths this job is known to have written. They are
+   * re-hashed unconditionally during reconciliation; anything a shell command
+   * touched is covered by the full pass instead.
+   */
+  private observedWritePaths(): string[] {
+    const root = this.activeJob?.workspaceRoot ?? getState().cwd;
+    const candidates = new Set<string>();
+    for (const entry of this.fileJournal.list()) candidates.add(entry.filePath);
+    for (const file of this.modifiedFiles) candidates.add(file);
+    const relative: string[] = [];
+    for (const candidate of candidates) {
+      const rel = path.relative(root, path.resolve(root, candidate));
+      if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      relative.push(rel.split(path.sep).join('/'));
+    }
+    return relative;
+  }
+
+  /**
+   * Whether the pending tool calls can change the workspace. Read-only tools
+   * (annotated via `isReadOnly`) do not force a baseline scan; unknown tools are
+   * treated as mutating (fail-safe).
+   */
+  private toolCallsMayMutate(): boolean {
+    const last = this.conversation.getLastMessage();
+    if (!last || last.role !== 'assistant') return false;
+    const toolCalls = (last as AssistantMessage).toolCalls ?? [];
+    return toolCalls.some((call) => {
+      const tool = this.toolExecutor.getTool(call.toolName);
+      if (tool?.isReadOnly) return !tool.isReadOnly(call.input as never);
+      return true;
+    });
+  }
+
+  /**
+   * Run the contract's required checks when the agent signals exit.
+   *
+   * @returns `'retry'` when a required check failed and the retry budget allows
+   * another attempt (a steering message was injected and the loop continues),
+   * otherwise `'proceed'` — the finalizer then decides between unverified and
+   * unresolved from the recorded evidence.
+   */
+  private async runRequiredChecksAtExit(): Promise<'retry' | 'proceed'> {
+    const runtime = this.jobRuntime;
+    if (!runtime || !runtime.hasRequiredChecks) return 'proceed';
+
+    const maxRetries = this.config.patchGuarantee?.maxVerificationRetries ?? 2;
+    if (runtime.verificationAttemptCount >= maxRetries) return 'proceed';
+
+    const result = await runtime.runRequiredChecks(this.abortController.signal);
+    if (!result) return 'proceed'; // unresolved plan → blocked via needs_input
+
+    const failureMessage = runtime.getVerificationFailureMessage();
+    if (!failureMessage) return 'proceed';
+
+    const attempt = runtime.verificationAttemptCount;
+    const canRetry = attempt < maxRetries && !result.cancelled;
+    if (!canRetry) {
+      logger.query.warn(
+        `[QueryEngine] Required checks still failing after ${attempt} attempt(s) — completing unverified`,
+      );
+      return 'proceed';
+    }
+
+    const steering = `${failureMessage}\n\nAttempt ${attempt}/${maxRetries}. Fix the failure, then exit again.`;
+    logger.query.warn(`[QueryEngine] Required check failed — retry ${attempt}/${maxRetries}`);
+    this.conversation.addMessage({
+      id: `required_check_failed_${Date.now()}`,
+      role: 'user',
+      content: steering,
+      timestamp: Date.now(),
+    });
+    this.stateMachine.forceTransitionTo('streaming');
+    return 'retry';
+  }
+
+  /**
+   * Map a thrown error to the job's terminal reason. Only the error code
+   * decides: an aborted query is a cancellation, a provider failure is not an
+   * execution error, and budget exhaustion keeps its own reason.
+   */
+  private stopReasonForError(error: unknown): JobStopReason {
+    if (this._aborted) return 'cancelled';
+    if (error instanceof KCError) {
+      switch (error.code) {
+        case 'budget_exceeded':
+          return 'budget_exceeded';
+        case 'api_rate_limit':
+        case 'api_auth_failed':
+        case 'api_bad_request':
+        case 'api_server_error':
+        case 'api_timeout':
+          return 'provider_error';
+        case 'sandbox_unavailable':
+        case 'sandbox_denied':
+          return 'sandbox_unavailable';
+        case 'tool_permission_denied':
+          return 'permission_denied';
+        case 'tool_timeout':
+        case 'tool_not_found':
+        case 'tool_execution_failed':
+          return 'execution_error';
+        default:
+          return 'execution_error';
+      }
+    }
+    return 'execution_error';
+  }
+
+  /**
+   * Compute the terminal outcome once (idempotent in JobRuntime) using the
+   * session's normalized usage facts. Never throws: a missing outcome event is
+   * better than a crash during teardown, and the error path logs it.
+   */
+  private async finalizeJob(stopReason: JobStopReason): Promise<JobOutcome | null> {
+    const runtime = this.jobRuntime;
+    if (!runtime) return null;
+    const totals = this.usageAccounting.getTotals();
+    try {
+      const outcome = await runtime.finalize(stopReason, {
+        usageQuality: totals.quality,
+        actualCostUsd: totals.actualCostUsd,
+        reservedCostUsd: this.budgetLeases?.snapshot().reservedUsd ?? 0,
+      });
+      logger.query.info(
+        `[QueryEngine] Job ${outcome.jobId} → ${outcome.status} (${outcome.stopReason}); ` +
+          `assurance=${outcome.assurance} modified=${outcome.modifiedFiles.length}`,
+      );
+      return outcome;
+    } catch (error) {
+      logger.query.error(
+        `[QueryEngine] Job finalization failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  /** Emit the versioned outcome at most once per job. */
+  private *emitJobOutcomeEvent(outcome: JobOutcome | null): Generator<AgentEvent> {
+    if (!outcome || this.jobOutcomeEmitted) return;
+    this.jobOutcomeEmitted = true;
+    yield { type: 'agent:job_outcome', outcome, timestamp: Date.now() };
+  }
+
   /**
    * Main query entry point - uses state machine to manage lifecycle
    */
@@ -629,7 +1058,10 @@ export class QueryEngine {
     this.activeQueryConversational = isConversationalMessage(userMessage);
 
     // JT-02: create the job contract for this submit before any model call.
-    this.createActiveJob(userMessage);
+    const activeContract = this.createActiveJob(userMessage);
+    // JT-05: capture the baseline before the first turn, so the job's net
+    // change is attributed from observed content, not tool metadata.
+    await this.initializeJobRuntime(activeContract);
 
     // Add user message
     const userMsg: ChatMessage = {
@@ -677,6 +1109,7 @@ export class QueryEngine {
         if (this._aborted) {
           this.stateMachine.forceTransitionTo('error');
           yield { type: 'agent:error', error: new Error('Query aborted'), recoverable: false, timestamp: Date.now() } as AgentEvent;
+          yield* this.emitJobOutcomeEvent(await this.finalizeJob('cancelled'));
           return;
         }
 
@@ -837,6 +1270,9 @@ export class QueryEngine {
             // FUN-13: Emit warning event on final turn instead of silently
             // setting hasTools=false (for better observability).
             if (turnCount >= maxTurns) {
+              // JT-06: the turn budget ended the job, not the task. Record the
+              // reason so the outcome can never be reported as succeeded.
+              this.terminalStopReason = 'max_turns';
               yield {
                 type: 'agent:text_delta',
                 text: '\n[Turn limit reached — completing]\n',
@@ -853,7 +1289,10 @@ export class QueryEngine {
             // patchGuarantee.failOnZeroPatch.
             // (T24 phase 1: block extracted to zeroPatchExhaustedEvent().)
             const zeroPatchError = this.zeroPatchExhaustedEvent(hasTools);
-            if (zeroPatchError) yield zeroPatchError;
+            if (zeroPatchError) {
+              this.terminalStopReason = 'verification_missing';
+              yield zeroPatchError;
+            }
 
             if (hasTools) {
               this.stateMachine.transitionTo('executing');
@@ -861,13 +1300,29 @@ export class QueryEngine {
               // Turn complete — drain followUpQueue before finishing
               // (T24 phase 1: block extracted to drainFollowUpsIntoConversation().)
               if (this.drainFollowUpsIntoConversation()) break;
+
+              // JT-05: the contract's required checks are the authoritative
+              // gate. A failing check can force another turn (bounded), and its
+              // evidence is bound to the delivered workspace digest.
+              if (this.terminalStopReason === null) {
+                const gate = await this.runRequiredChecksAtExit();
+                if (gate === 'retry') break;
+              }
+
               this.stateMachine.transitionTo('completed');
               // Dispatch post-turn hooks (fire-and-forget): plugin postTurn
               // hooks and the T8 failure-signature → memory bridging hook run
               // off this path; hook errors never affect query completion.
               // (T24 phase 1: dispatch extracted to dispatchPostTurnHooks().)
               this.dispatchPostTurnHooks();
-              yield this.createCompleteEvent(turnCount);
+              // JT-06: finalize before announcing completion so the complete
+              // event never arrives without its versioned outcome.
+              const outcome = await this.finalizeJob(this.terminalStopReason ?? 'task_satisfied');
+              // T11: best-effort canary telemetry also on the normal completion
+              // path (the outer loop exits before visiting the `completed` case).
+              void this.recordExperimentOutcomePlaceholder(true);
+              yield this.createCompleteEvent(turnCount, outcome);
+              yield* this.emitJobOutcomeEvent(outcome);
             }
             break;
 
@@ -882,18 +1337,42 @@ export class QueryEngine {
             break;
 
           case 'completed':
-          case 'error':
+          case 'error': {
             // T9 placeholder: T11 fills full RunOutcome fields. Best-effort only.
             void this.recordExperimentOutcomePlaceholder(currentState === 'completed');
+            // JT-06: every terminal state (including ones forced by budget in a
+            // sub-phase) reaches the same finalizer exactly once.
+            const reason =
+              this.terminalStopReason ??
+              (currentState === 'completed' ? 'task_satisfied' : 'execution_error');
+            const outcome = await this.finalizeJob(reason);
+            yield* this.emitJobOutcomeEvent(outcome);
             return;
+          }
 
           default:
             throw new Error(`Unknown state: ${currentState}`);
         }
       }
+
+      // JT-06/JT-13: a sub-phase can force the state machine terminal (budget
+      // exhaustion in `streaming`) and leave the loop without ever entering the
+      // 'completed'/'error' case. Finalize here so no job can end unrecorded;
+      // the runtime is idempotent and the outcome event is emitted at most once.
+      if (this.jobRuntime?.getOutcome() === null || !this.jobOutcomeEmitted) {
+        const outcome = await this.finalizeJob(
+          this.terminalStopReason ??
+            (this.stateMachine.currentState === 'error' ? 'execution_error' : 'task_satisfied'),
+        );
+        yield* this.emitJobOutcomeEvent(outcome);
+      }
     } catch (error) {
       this.stateMachine.forceTransitionTo('error');
       yield this.errorHandler.createErrorEvent(error);
+      // JT-06: exceptions are terminal jobs too; the outcome carries the
+      // classified stop reason so a provider/budget/sandbox failure is not
+      // flattened into "execution error".
+      yield* this.emitJobOutcomeEvent(await this.finalizeJob(this.stopReasonForError(error)));
     }
   }
 
@@ -1041,6 +1520,8 @@ export class QueryEngine {
         remaining: budgetCheck.remaining,
         timestamp: Date.now(),
       } as AgentEvent;
+      // JT-06: budget exhaustion is an unresolved job, never a success.
+      this.terminalStopReason = 'budget_exceeded';
       this.stateMachine.forceTransitionTo('completed');
       return;
     }
@@ -1125,7 +1606,27 @@ export class QueryEngine {
         systemPrompt: stableSystemPrompt,
         ephemeralContent,
         abortSignal: this.abortController.signal,
+        // JT-12: the provider-side output cap is the same bound the budget
+        // reservation priced, so "worst case" is actually enforceable.
+        maxTokens: this.config.maxOutputTokensPerRequest ?? 4096,
       };
+
+      // JT-12: reserve the worst-case cost of this attempt before the request
+      // leaves the process. A denied reservation stops the turn without a
+      // provider call and is reported as budget_exceeded.
+      const leaseRequestId = this.reserveProviderRequest(estimatedTokens);
+      if (leaseRequestId === 'denied') {
+        yield {
+          type: 'agent:budget_exceeded',
+          reason: 'Provider request denied by budget reservation (worst-case cost exceeds remaining budget)',
+          remaining: this.budgetEnforcer.getRemaining(),
+          timestamp: Date.now(),
+        } as AgentEvent;
+        this.terminalStopReason = 'budget_exceeded';
+        this.stateMachine.forceTransitionTo('completed');
+        return;
+      }
+      this.activeLeaseRequestId = leaseRequestId;
 
       let usageRecorded = false;
       try {
@@ -1140,21 +1641,22 @@ export class QueryEngine {
             // the provider reported nothing.
             onUsage: (usage) => {
               usageRecorded = true;
-              this.recordProviderUsage('stream', usage);
+              this.recordProviderUsage('stream', usage, leaseRequestId);
             },
           },
           requestConfig,
         );
         this.errorHandler.recordApiSuccess();
         if (!usageRecorded) {
-          this.recordEstimatedUsage('stream', estimatedTokens);
+          this.recordEstimatedUsage('stream', estimatedTokens, leaseRequestId);
         }
         return;
       } catch (error) {
         // A failed/cancelled request may already have been billed; keep an
-        // explicit unknown observation instead of dropping it.
+        // explicit unknown observation instead of dropping it. The reservation
+        // stays outstanding (settle with null) because the bill is unknown.
         if (!usageRecorded) {
-          this.recordUnknownUsage('stream');
+          this.recordUnknownUsage('stream', leaseRequestId);
         }
         const err = error instanceof Error ? error : new Error(String(error));
 
@@ -1260,8 +1762,14 @@ export class QueryEngine {
    * Phase 4: Tool execution — delegates to the execution sub-module
    * (parallel execution, journal/auto-stage tracking, runtime control).
    */
-  private executingPhase(): AsyncGenerator<StreamEvent | AgentEvent> {
-    return executeToolCalls({
+  private async *executingPhase(): AsyncGenerator<StreamEvent | AgentEvent> {
+    // JT-05: capture the baseline immediately before the first operation that
+    // can modify the workspace, so net-change attribution is correct without
+    // scanning the tree for read-only work.
+    if (this.jobRuntime && !this.jobRuntime.hasBaseline && this.toolCallsMayMutate()) {
+      await this.jobRuntime.ensureBaseline();
+    }
+    yield* executeToolCalls({
       conversation: this.conversation,
       toolExecutor: this.toolExecutor,
       runtimeControl: this.runtimeControl,
@@ -1301,6 +1809,8 @@ export class QueryEngine {
       env: this.toolExecutor.getExecutionEnv(),
       journal: this.fileJournal,
       ...(this.activeJob ? { jobContract: this.activeJob } : {}),
+      ...(this.budgetLeases ? { budgetLeaseLedger: this.budgetLeases } : {}),
+      ...(this.leasePriceProfile ? { budgetPriceProfile: this.leasePriceProfile } : {}),
     };
   }
 
@@ -1311,7 +1821,7 @@ export class QueryEngine {
    * signals (no extra LLM call) and attach it to the `agent:complete` event.
    * Best-effort disk persistence to `.kc-cli/reports/` is fire-and-forget.
    */
-  private createCompleteEvent(turnCount: number): AgentEvent {
+  private createCompleteEvent(turnCount: number, outcome?: JobOutcome | null): AgentEvent {
     let report: ReturnType<typeof buildAcceptanceReport> | undefined;
     try {
       const sessionId = this.getReportSessionId();
@@ -1339,7 +1849,12 @@ export class QueryEngine {
     } catch {
       report = undefined;
     }
-    return { type: 'agent:complete', timestamp: Date.now(), ...(report ? { report } : {}) };
+    return {
+      type: 'agent:complete',
+      timestamp: Date.now(),
+      ...(report ? { report } : {}),
+      ...(outcome ? { outcome } : {}),
+    };
   }
 
   /** Resolve the session ID for the report, defaulting when state is absent. */
@@ -1391,6 +1906,12 @@ export class QueryEngine {
     this.decision.reset();
     this.planningHandler.reset();
     this.activeJob = null;
+    // JT-05/JT-06: a cleared or restored session must not reuse another job's
+    // baseline, evidence or terminal outcome.
+    this.jobRuntime = null;
+    this.jobLedger = null;
+    this.terminalStopReason = null;
+    this.jobOutcomeEmitted = false;
     this.fileContentCache.invalidateAll();
     this.readHistory.clear();
     this.editHistory.clear();

@@ -29,9 +29,15 @@ import { createLocalExecutionEnv } from '../../src/services/execution-env-local'
 
 const ITERATIONS = 12;
 
-/** `stream.destroy()` emits 'close' asynchronously — let the loop settle. */
+/** `stream.destroy()` emits 'close' asynchronously — poll until the loop settles. */
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  // Let at least one macrotask drain the close callbacks, then wait (bounded)
+  // for every created stream to be accounted for. Fixed setImmediate ticks are
+  // racy under a loaded parallel suite; polling keeps the assertion honest
+  // without turning a leak into a timing failure.
+  for (let i = 0; i < 200 && readStreamStats.leaked() > 0; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 };
 
 function makeContext(cwd: string) {

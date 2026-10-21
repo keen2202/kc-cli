@@ -142,3 +142,57 @@ describe('ResultAggregator', () => {
     expect(summary.totalDuration).toBe(7000);
   });
 });
+
+// JT-06: child job outcome outranks "the loop ended".
+describe('ResultAggregator - child job outcomes (JT-06)', () => {
+  const outcome = (status: 'succeeded' | 'unresolved'): any => ({
+    schemaVersion: 1,
+    jobId: `job-${status}`,
+    sessionId: 'session-child',
+    status,
+    stopReason: status === 'succeeded' ? 'task_satisfied' : 'verification_missing',
+    reasons: [status === 'succeeded' ? 'task_satisfied' : 'verification_missing'],
+    assurance: status === 'succeeded' ? 'contract_checks' : 'none',
+    workspaceDigest: 'sha256:child',
+    modifiedFiles: [],
+    verification: [],
+    evidenceComplete: true,
+    usageQuality: 'estimated',
+    actualCostUsd: null,
+    reservedCostUsd: 0,
+  });
+
+  function result(agentId: string, success: boolean, jobOutcome?: any): SubAgentResult {
+    return {
+      agentId,
+      name: agentId,
+      success,
+      output: 'done',
+      toolUseCount: 1,
+      totalTokensUsed: 10,
+      duration: 100,
+      ...(jobOutcome ? { meta: { jobOutcome } } : {}),
+    };
+  }
+
+  it('reports a non-succeeded child job in the summary and success count', () => {
+    const agg = new ResultAggregator();
+    agg.register('a', { name: 'a', prompt: 't', systemPromptMode: 'default' });
+    agg.register('b', { name: 'b', prompt: 't', systemPromptMode: 'default' });
+    agg.recordResult(result('a', true, outcome('succeeded')));
+    agg.recordResult(result('b', false, outcome('unresolved')));
+
+    const summary = agg.generateSummary();
+    expect(summary.summary).toContain('job unresolved: verification_missing');
+    expect(summary.summary).toContain('1/2 sub-agent job(s) not succeeded');
+    expect(summary.summary).toContain('1/2 sub-agents completed successfully');
+  });
+
+  it('keeps a succeeded child job unchanged', () => {
+    const agg = new ResultAggregator();
+    agg.recordResult(result('a', true, outcome('succeeded')));
+    const summary = agg.generateSummary();
+    expect(summary.summary).not.toContain('not succeeded');
+    expect(summary.summary).toContain('1/1 sub-agents completed successfully');
+  });
+});

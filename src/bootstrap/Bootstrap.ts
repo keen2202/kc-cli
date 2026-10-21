@@ -18,6 +18,16 @@ import { profileCheckpoint, getProfileReport } from './profiler.js';
 import type { GlobalState } from './state.js';
 import { initializeState, getState, updateState, runWithScopedState } from './state.js';
 import { loadConfig, type Config, type ConfigLayer } from './config.js';
+import {
+  createStaticReadinessProbes,
+  evaluateJobReadiness,
+  formatJobReadinessReport,
+  isModelExplicitlyConfigured,
+  type JobReadinessProbes,
+  type JobReadinessReport,
+} from './job-readiness.js';
+import { resolveProviderModelSelection } from '../api/capabilities.js';
+import type { PriceProfile } from '../services/usage-accounting.js';
 import { createExperimentRuntime } from '../experiments/runtime.js';
 import type { ExperimentRuntime } from '../experiments/protocol.js';
 import { toolRegistry, registerBuiltInTools } from '../tools.js';
@@ -72,6 +82,16 @@ export interface BootstrapOptions {
   jobMode?: string;
   /** JT-02: --job-contract <path> non-trusted scope suggestion. */
   jobContractPath?: string;
+  /**
+   * JT-20: run the static, offline job-readiness evaluation during compose().
+   * Off by default: default startup performs no probe, network request, model
+   * download or provider spend.
+   */
+  readinessCheck?: boolean;
+  /** JT-20: injected environment probes (tests/operators); defaults to offline static probes. */
+  readinessProbes?: JobReadinessProbes;
+  /** JT-20: versioned price profiles used by strict-dollar readiness. */
+  priceProfiles?: readonly PriceProfile[];
 }
 
 export interface BootstrapResult {
@@ -89,6 +109,8 @@ export interface BootstrapResult {
   mcpManager: MCPClientManager | null;
   /** Scoped session state. Caller must wrap post-compose code in runWithScopedState(state, ...). */
   state: GlobalState;
+  /** JT-20: present only when readiness was explicitly requested or probes were injected. */
+  jobReadiness?: JobReadinessReport;
 }
 
 // ─── System Prompt builder ────────────────────────────────────────────────────
@@ -299,10 +321,66 @@ export class Bootstrap {
       );
     }
 
-    const model = this.options.model || config.model;
+    const requestedModel = this.options.model || config.model;
     const provider = this.options.provider || config.provider;
+    const modelExplicit =
+      Boolean(this.options.model?.trim()) || isModelExplicitlyConfigured(layers);
+    // JT-20 / JR-13: never inherit an incompatible cloud default across a
+    // provider switch. Explicitly selected models are never rewritten; they are
+    // reported as incompatible by the readiness check instead.
+    const modelSelection = resolveProviderModelSelection({
+      provider,
+      requestedModel,
+      modelExplicit,
+    });
+    const model = modelSelection.model;
+    if (modelSelection.replacedModel) {
+      logger.services.warn(
+        `Provider "${provider}" cannot use inherited model "${modelSelection.replacedModel}"; ` +
+          `using the provider default "${model}". Pass --model to override explicitly.`,
+      );
+    }
+    if (modelSelection.issue) {
+      logger.services.warn(`${modelSelection.issue.detail} ${modelSelection.issue.fix}`);
+    }
     const apiKey = config.apiKey;
     const apiBaseUrl = config.apiBaseUrl;
+
+    // JT-12: price profiles come from project/user settings; a programmatic
+    // option (readiness checks/tests) is only a fallback. No implicit prices.
+    const configuredPriceProfiles =
+      (config.pricing?.profiles?.length ?? 0) > 0
+        ? config.pricing.profiles
+        : this.options.priceProfiles;
+    const maxOutputTokensPerRequest = config.pricing?.maxOutputTokensPerRequest;
+
+    // JT-20: static readiness is opt-in. Default startup stays probe-free.
+    let jobReadiness: JobReadinessReport | undefined;
+    if (this.options.readinessCheck === true || this.options.readinessProbes !== undefined) {
+      jobReadiness = evaluateJobReadiness({
+        config,
+        provider,
+        model: requestedModel,
+        modelExplicit,
+        workspaceRoot: cwd,
+        ...(this.options.readinessProbes !== undefined
+          ? { probes: this.options.readinessProbes }
+          : { probes: createStaticReadinessProbes({ cwd }) }),
+        ...(this.options.priceProfiles !== undefined
+          ? { priceProfiles: this.options.priceProfiles }
+          : configuredPriceProfiles
+            ? { priceProfiles: configuredPriceProfiles }
+            : {}),
+      });
+      if (!jobReadiness.ready) {
+        logger.services.warn('Job readiness has blocking issues', {
+          blockers: jobReadiness.blockers.map((blocker) => blocker.code),
+        });
+      }
+      if (verbose) {
+        console.log(chalk.gray(`\n${formatJobReadinessReport(jobReadiness)}`));
+      }
+    }
     profileCheckpoint('config_load');
 
     // JT-04: the engine no longer stages or commits the user workspace. File
@@ -602,6 +680,19 @@ export class Bootstrap {
         noninteractiveAskPolicy,
         jobMode,
         ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
+        // JT-12: configured price profiles enable measured cost + dollar
+        // reservations; the worst-case output bound sizes each reservation.
+        ...(configuredPriceProfiles && configuredPriceProfiles.length > 0
+          ? { usagePriceProfiles: [...configuredPriceProfiles] }
+          : {}),
+        ...(maxOutputTokensPerRequest !== undefined ? { maxOutputTokensPerRequest } : {}),
+        // JT-09: the CLI writes the job header at job start so a SIGKILL before
+        // any side effect is still recoverable.
+        eagerJobLedger: true,
+        // JT-03/JT-05: operator-approved verification commands and the fixed
+        // acceptance plan. Required checks can only reference these ids.
+        ...(config.job?.commands?.length ? { jobCommands: config.job.commands } : {}),
+        ...(config.job?.checks?.length ? { jobChecks: config.job.checks } : {}),
         // Flow the configured memory section (incl. llmExtraction toggle)
         // into the engine's memory integration.
         memory: { config: config.memory },
@@ -649,6 +740,7 @@ export class Bootstrap {
       imBridge,
       mcpManager,
       state: bootstrapState,
+      ...(jobReadiness ? { jobReadiness } : {}),
     };
     }); // runWithScopedState
   }

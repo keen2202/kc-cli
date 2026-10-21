@@ -96,7 +96,12 @@ describe('createSerialQueue', () => {
     expect(queue.pending).toBe(2);
 
     await done;
-    await tick(20);
+    // The remaining queued tasks run on timers; under a loaded parallel suite a
+    // fixed 20ms tick can observe `running` before they finish. Poll (bounded)
+    // so the assertion checks correctness, not scheduler latency.
+    for (let i = 0; i < 100 && (queue.running || queue.pending > 0); i++) {
+      await tick(10);
+    }
     expect(queue.running).toBe(false);
     expect(queue.pending).toBe(0);
   });

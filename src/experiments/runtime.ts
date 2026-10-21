@@ -12,9 +12,11 @@ import {
   computeBaseHashJson,
   getActivePromotedVariant,
   parseCatalog,
+  parseCatalogDetailed,
   POLICY_ARTIFACT_ID,
   type Catalog,
   type CatalogArtifact,
+  type CatalogParseResult,
 } from './catalog.js';
 import {
   createNoopExperimentRuntime,
@@ -45,6 +47,13 @@ export interface FileExperimentRuntimeOptions {
   runtimePolicyBaseline?: RuntimePolicyOverlay;
   /** Force canary bucket (tests). When set, overrides sessionId hash. */
   forceCanaryBucket?: 'in' | 'out';
+  /**
+   * JT-16: when true, catalogs without a verified manifest (legacy schema)
+   * fall back to baseline with a stated reason. Production construction via
+   * `createExperimentRuntime` enables this; direct class use defaults to the
+   * compatibility behavior (load legacy catalogs) for existing callers.
+   */
+  requireVerifiedCatalog?: boolean;
 }
 
 /**
@@ -100,6 +109,8 @@ export class FileExperimentRuntime implements ExperimentRuntime {
   private readonly forceCanaryBucket: 'in' | 'out' | undefined;
   private assignments = new Map<string, LockedAssignment>();
   private initialized = false;
+  private readonly requireVerifiedCatalog: boolean;
+  private catalogDiagnostic: { state: string; reason?: string } = { state: 'missing' };
 
   constructor(options: FileExperimentRuntimeOptions) {
     this.enabled = options.enabled;
@@ -108,18 +119,28 @@ export class FileExperimentRuntime implements ExperimentRuntime {
     this.runsDir = path.resolve(cwd, options.runsDir ?? path.join('.kc-cli', 'experiments', 'runs'));
     this.sessionId = options.sessionId;
     this.forceCanaryBucket = options.forceCanaryBucket;
+    this.requireVerifiedCatalog = options.requireVerifiedCatalog ?? false;
     this.promptSurfaceBaselines = options.promptSurfaceBaselines ?? {};
     this.runtimePolicyBaseline = options.runtimePolicyBaseline ?? {};
+  }
+
+  /** Diagnostic for the last catalog load (JT-16 fallback reasons). */
+  getCatalogDiagnostic(): { state: string; reason?: string } {
+    return { ...this.catalogDiagnostic };
   }
 
   initialize(): void {
     if (this.initialized) return;
     this.initialized = true;
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      this.catalogDiagnostic = { state: 'disabled' };
+      return;
+    }
 
-    const catalog = this.loadCatalog();
-    this.assignPrompts(catalog);
-    this.assignPolicy(catalog);
+    const loaded = this.loadCatalog();
+    if (!loaded) return;
+    this.assignPrompts(loaded);
+    this.assignPolicy(loaded);
   }
 
   resolvePromptSurface(name: string, base: string): ResolvedVariant<string> {
@@ -210,18 +231,46 @@ export class FileExperimentRuntime implements ExperimentRuntime {
     }
   }
 
-  private loadCatalog(): Catalog {
+  private loadCatalog(): Catalog | null {
     try {
       if (!fs.existsSync(this.catalogPath)) {
+        this.catalogDiagnostic = { state: 'missing', reason: 'catalog file not found' };
         return parseCatalog('{"format":"kc.experiments.v1","artifacts":{}}');
       }
       const raw = fs.readFileSync(this.catalogPath, 'utf8');
-      return parseCatalog(raw);
+      const parsed: CatalogParseResult = parseCatalogDetailed(raw);
+      this.catalogDiagnostic = {
+        state: parsed.state,
+        ...(parsed.reason ? { reason: parsed.reason } : {}),
+      };
+      if (parsed.state === 'invalid') {
+        logger.services.warn(
+          `[experiments] ${parsed.reason ?? 'catalog invalid'}; falling back to baseline`,
+        );
+        return null;
+      }
+      if (parsed.state === 'lab-demo') {
+        logger.services.warn(
+          `[experiments] ${parsed.reason ?? 'lab-demo catalog'}; falling back to baseline`,
+        );
+        return null;
+      }
+      if (parsed.state === 'legacy' && this.requireVerifiedCatalog) {
+        logger.services.warn(
+          `[experiments] ${parsed.reason ?? 'legacy catalog'}; falling back to baseline`,
+        );
+        return null;
+      }
+      return parsed.catalog;
     } catch (err) {
+      this.catalogDiagnostic = {
+        state: 'invalid',
+        reason: `failed to read catalog: ${err instanceof Error ? err.message : String(err)}`,
+      };
       logger.services.warn(
-        `[experiments] failed to read catalog: ${err instanceof Error ? err.message : String(err)}`
+        `[experiments] failed to read catalog: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return parseCatalog('{"format":"kc.experiments.v1","artifacts":{}}');
+      return null;
     }
   }
 
@@ -290,5 +339,6 @@ export function createExperimentRuntime(options: FileExperimentRuntimeOptions): 
   if (!options.enabled) {
     return createNoopExperimentRuntime();
   }
-  return new FileExperimentRuntime(options);
+  // Production factory default: only a verified manifest may enable overlays.
+  return new FileExperimentRuntime({ requireVerifiedCatalog: true, ...options });
 }

@@ -188,11 +188,21 @@ export function computeCostUsd(usage: NormalizedUsage, profile: PriceProfile): n
  */
 export class UsageAccounting {
   private readonly priceProfiles: readonly PriceProfile[];
+  /**
+   * JT-12: explicit profile used instead of provider/model lookup. A sub-agent
+   * shares its parent's resolved profile so its spend settles against the same
+   * ledger; the caller is responsible for that profile matching the child model
+   * (documented limitation until per-child pricing is wired).
+   */
+  private readonly profileOverride: PriceProfile | null;
   private readonly records: UsageRecord[] = [];
   private readonly byRequestId = new Map<string, UsageRecord>();
 
-  constructor(options: { priceProfiles?: readonly PriceProfile[] } = {}) {
+  constructor(
+    options: { priceProfiles?: readonly PriceProfile[]; profileOverride?: PriceProfile | null } = {},
+  ) {
     this.priceProfiles = options.priceProfiles ?? [];
+    this.profileOverride = options.profileOverride ?? null;
   }
 
   record(input: RecordUsageInput): UsageRecord {
@@ -231,7 +241,7 @@ export class UsageAccounting {
     }
 
     const profile = quality === 'measured'
-      ? resolvePriceProfile(this.priceProfiles, input.provider, input.model)
+      ? this.profileOverride ?? resolvePriceProfile(this.priceProfiles, input.provider, input.model)
       : undefined;
     const actualCostUsd = profile ? computeCostUsd(usage, profile) : null;
 

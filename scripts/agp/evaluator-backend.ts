@@ -27,16 +27,201 @@
  * 从未被改写；baseline 指针由 catalog/runtime 默认路径保证）。
  */
 
+import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type {
   EvalSet,
   EvalTask,
+  EvidenceClass,
   SplitResult,
   TaskResult,
-} from '../eval/metrics';
+} from '../eval/metrics.js';
+import { GATE_POLICY_VERSION, METRICS_SCHEMA_VERSION, snapshotTree } from '../eval/metrics.js';
+import { computeBaseHashJson } from './lab-paths.js';
 
 export type { EvalSet, EvalTask, SplitResult, TaskResult };
+
+export interface EvidenceIdentity {
+  artifactId: string | null;
+  variantId: string | null;
+  /** SHA-256 of the complete candidate payload (never a display summary). */
+  canonicalPayloadHash: string | null;
+  baseHash: string | null;
+  /** Prompt + fixture + oracle hash of the frozen eval set. */
+  taskSetHash: string;
+  evaluatorHash: string;
+  backend: string;
+  backendVersion: string;
+  configHash: string;
+  provider: string | null;
+  model: string | null;
+  /** Distinct completed run ids covered by this evidence. */
+  runIds: string[];
+  /** 0-based index of this run inside a repeat series (negative = aggregate). */
+  repeatIndex: number;
+  /** Number of independent repeated runs the evidence claims. */
+  repeatCount: number;
+  environmentFingerprint: string;
+  gatePolicyVersion: string;
+  evidenceClass: EvidenceClass;
+  safetyStatus: 'observed' | 'unknown';
+}
+
+export const EVALUATOR_PROTOCOL_VERSION = 'agp-evaluator.v2';
+export const EVALUATOR_BACKEND_VERSION = '1.0.0';
+export const EVALUATION_SCHEMA_VERSION = 'kc.agp.evaluation.v2';
+
+/** SHA-256 of the frozen set: prompts, fixtures, oracles and limits. */
+export function computeTaskSetHash(
+  set: EvalSet,
+  options: { fixturesRoot?: string } = {},
+): string {
+  const root = options.fixturesRoot ?? process.cwd();
+  const tasks = [...set.tasks]
+    .sort((a, b) => a.taskId.localeCompare(b.taskId))
+    .map(task => {
+      const rel = task.repo.startsWith('local:') ? task.repo.slice('local:'.length) : task.repo;
+      const fixtureDir = path.isAbsolute(rel) ? rel : path.join(root, rel);
+      let fixtureHash: string;
+      try {
+        fixtureHash = computeBaseHashJson(snapshotTree(fixtureDir));
+      } catch {
+        fixtureHash = 'sha256:missing-fixture';
+      }
+      return {
+        taskId: task.taskId,
+        repo: task.repo,
+        commit: task.commit,
+        prompt: task.prompt,
+        testCommand: task.testCommand,
+        verificationCommand: task.verificationCommand,
+        maxTurns: task.maxTurns,
+        maxBudgetUsd: task.maxBudgetUsd,
+        timeoutSec: task.timeoutSec,
+        intent: task.intent,
+        patchExpectation: task.patchExpectation,
+        fixtureHash,
+      };
+    });
+  return computeBaseHashJson({ format: 'kc.agp.task_set.v1', split: set.split, tasks });
+}
+
+/** Combine per-split task-set hashes into one stable gate-report identity. */
+export function combineTaskSetHashes(hashes: readonly string[]): string {
+  return computeBaseHashJson({
+    format: 'kc.agp.task_set.aggregate.v1',
+    hashes: [...new Set(hashes)].sort(),
+  });
+}
+
+/** SHA-256 of the complete candidate payload (never a sanitized excerpt). */
+export function computePayloadHash(payload: unknown): string {
+  return computeBaseHashJson(payload);
+}
+
+export function computeEvaluatorHash(backend: string): string {
+  return computeBaseHashJson({
+    protocol: EVALUATOR_PROTOCOL_VERSION,
+    backend,
+    backendVersion: EVALUATOR_BACKEND_VERSION,
+    metricsSchema: METRICS_SCHEMA_VERSION,
+    evaluationSchema: EVALUATION_SCHEMA_VERSION,
+  });
+}
+
+export function computeConfigHash(options: EvalOptions = {}): string {
+  return computeBaseHashJson({
+    protocol: EVALUATOR_PROTOCOL_VERSION,
+    timeoutSec: options.timeoutSec ?? null,
+    maxBudgetUsd: options.maxBudgetUsd ?? null,
+    repeats: options.repeats ?? null,
+  });
+}
+
+/** Deterministic environment fingerprint (no hostnames / paths / clock). */
+export function environmentFingerprint(): string {
+  return computeBaseHashJson({
+    protocol: EVALUATOR_PROTOCOL_VERSION,
+    platform: process.platform,
+    arch: process.arch,
+    node: process.versions.node,
+  });
+}
+
+export interface BuildIdentityInput {
+  pin: VariantPin | null;
+  taskSetHash: string;
+  evaluatorHash: string;
+  backend: string;
+  configHash: string;
+  runId: string;
+  repeatIndex?: number;
+  repeatCount?: number;
+  evidenceClass: EvidenceClass;
+  safetyStatus: 'observed' | 'unknown';
+  provider?: string | null;
+  model?: string | null;
+}
+
+/** Build a per-run evidence identity. */
+export function buildEvidenceIdentity(input: BuildIdentityInput): EvidenceIdentity {
+  const pin = input.pin;
+  return {
+    artifactId: pin?.artifactId ?? null,
+    variantId: pin?.variantId ?? null,
+    canonicalPayloadHash:
+      pin && pin.payload !== undefined ? computePayloadHash(pin.payload) : null,
+    baseHash: pin?.baseHash ?? null,
+    taskSetHash: input.taskSetHash,
+    evaluatorHash: input.evaluatorHash,
+    backend: input.backend,
+    backendVersion: EVALUATOR_BACKEND_VERSION,
+    configHash: input.configHash,
+    provider: input.provider ?? 'mock',
+    model: input.model ?? 'deterministic-mock',
+    runIds: [input.runId],
+    repeatIndex: input.repeatIndex ?? 0,
+    repeatCount: input.repeatCount ?? 1,
+    environmentFingerprint: environmentFingerprint(),
+    gatePolicyVersion: GATE_POLICY_VERSION,
+    evidenceClass: input.evidenceClass,
+    safetyStatus: input.safetyStatus,
+  };
+}
+
+export interface VerificationCommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  /** Node error code when the command could not run (EPERM, ETIMEDOUT, …). */
+  errorCode?: string;
+}
+
+export type VerificationRunner = (
+  command: string,
+  opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number },
+) => VerificationCommandResult;
+
+/** Real subprocess runner. Tests inject an in-process runner offline. */
+export const defaultVerificationRunner: VerificationRunner = (command, opts) => {
+  const result = spawnSync(command, {
+    cwd: opts.cwd,
+    shell: true,
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: opts.timeoutMs,
+    env: opts.env,
+  });
+  return {
+    status: typeof result.status === 'number' ? result.status : null,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    ...(result.error && (result.error as NodeJS.ErrnoException).code
+      ? { errorCode: String((result.error as NodeJS.ErrnoException).code) }
+      : {}),
+  };
+};
 
 /** Pin one evaluation arm to baseline or a candidate variant. */
 export interface VariantPin {
@@ -113,12 +298,16 @@ export interface EvalOptions {
   maxBudgetUsd?: number;
   /** Reserved for T6 gate (repeats >= 3). Default 1. */
   repeats?: number;
+  /** 0-based index of this run inside a repeat series (identity only). */
+  repeatIndex?: number;
 }
 
 export type EvalRunStatus = 'ok' | 'blocked';
 
 export interface EvalRunBlocked {
   status: 'blocked';
+  /** Stable run id even when evaluation is blocked (JT-15). */
+  runId?: string;
   reason: string;
   backend: string;
   /** Task records collected before the block (may be empty). */
@@ -135,6 +324,8 @@ export interface EvalRunOk {
   tasks: TaskResult[];
   /** Absolute path of `.kc-cli/experiments/eval-runs/<runId>/` (or override). */
   runDir: string;
+  /** Full evidence identity for this run (JT-15). */
+  identity: EvidenceIdentity;
 }
 
 export type EvalRunResult = EvalRunOk | EvalRunBlocked;

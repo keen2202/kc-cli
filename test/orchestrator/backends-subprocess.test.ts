@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import { versions } from 'node:process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventBus } from '../../src/orchestrator/event-bus';
 import { SubprocessBackend } from '../../src/orchestrator/backends/subprocess';
+import { WorkspaceLeaseManager } from '../../src/orchestrator/workspace-lease';
 import { logger } from '../../src/services/logger';
+import { AgentOrchestrator } from '../../src/orchestrator/agent-orchestrator';
+import { ConfigSchema } from '../../src/bootstrap/config';
+import { initializeState, resetState } from '../../src/bootstrap/state';
 import { deriveChildPermissions } from '../../src/orchestrator/permission-cascader';
 import type { SubAgentSpawnConfig } from '../../src/orchestrator/types';
 import type { PermissionMode } from '../../src/permissions/protocol';
@@ -109,6 +114,21 @@ const CRASH_WORKER = writeFixture(
   ].join('\n'),
 );
 
+/** Ready, returns a result envelope carrying a child job outcome (JT-06). */
+const OUTCOME_WORKER = writeFixture(
+  'outcome-worker.mjs',
+  [
+    "process.send({ type: 'ready' });",
+    "process.on('message', (m) => {",
+    "  if (m && m.type === 'init') {",
+    "    const name = (m.config && m.config.name) || 'unknown';",
+    "    const jobOutcome = { schemaVersion: 1, jobId: 'job-child', sessionId: 's-child', status: 'unresolved', stopReason: 'verification_missing', reasons: ['verification_missing'], assurance: 'none', workspaceDigest: 'sha256:child', modifiedFiles: [], verification: [], evidenceComplete: true, usageQuality: 'unknown', actualCostUsd: null, reservedCostUsd: 0 };",
+    "    process.send({ type: 'result', result: { agentId: process.env.KC_AGENT_ID, name, success: true, output: 'child outcome', toolUseCount: 0, totalTokensUsed: 0, duration: 1, meta: { jobOutcome } } });",
+    '  }',
+    '});',
+  ].join('\n'),
+);
+
 /**
  * Ready, echoes the init config name inside a proper result envelope — proves
  * child-authored results are propagated verbatim to the event bus.
@@ -136,14 +156,16 @@ const TAP_WORKER = writeFixture(
   'tap-worker.mjs',
   [
     "import fs from 'node:fs';",
+    "import { pathToFileURL } from 'node:url';",
     'const tapFile = process.env.KC_TAP_FILE;',
     'const record = (m) => {',
     '  try {',
-    "    fs.appendFileSync(tapFile, JSON.stringify({ msg: m, env: { MODE: process.env.KC_PERMISSION_MODE, CWD: process.env.KC_CWD, AGENT: process.env.KC_AGENT_ID } }) + '\\n');",
+    "    fs.appendFileSync(tapFile, JSON.stringify({ msg: m, env: { MODE: process.env.KC_PERMISSION_MODE, CWD: process.env.KC_CWD, AGENT: process.env.KC_AGENT_ID, BUDGET: process.env.KC_BUDGET_LEDGER_FILE } }) + '\\n');",
     '  } catch {}',
     '};',
     "process.on('message', record);",
-    'await import(process.env.KC_REAL_WORKER);',
+    // Absolute Windows paths must be file:// URLs for ESM import.
+    'await import(pathToFileURL(process.env.KC_REAL_WORKER).href);',
   ].join('\n'),
 );
 
@@ -216,27 +238,39 @@ async function waitReady(backend: SubprocessBackend, agentId: string, ms = 5000)
 
 interface TapLine {
   msg: { type: string; config?: Record<string, unknown>; permissionMode?: string; cwd?: string };
-  env: { MODE?: string; CWD?: string; AGENT?: string };
+  env: { MODE?: string; CWD?: string; AGENT?: string; BUDGET?: string };
 }
 
 function readTapLines(tapFile: string): TapLine[] {
   if (!fs.existsSync(tapFile)) return [];
-  return fs
-    .readFileSync(tapFile, 'utf8')
-    .split('\n')
-    .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as TapLine);
+  const lines = fs.readFileSync(tapFile, 'utf8').split('\n').filter((l) => l.trim().length > 0);
+  // The parent polls while the child appends: a trailing partial line must be
+  // skipped rather than throwing "Unexpected end of JSON input".
+  const parsed: TapLine[] = [];
+  for (const line of lines) {
+    try {
+      parsed.push(JSON.parse(line) as TapLine);
+    } catch {
+      /* partial write; next poll reads the complete line */
+    }
+  }
+  return parsed;
 }
 
 afterAll(() => {
-  fs.rmSync(FIXTURE_DIR, { recursive: true, force: true });
+  // Windows: a just-killed child may still hold a fixture file for a few ms;
+  // retry and never fail the suite on temp-dir cleanup.
+  try {
+    fs.rmSync(FIXTURE_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  } catch {
+    /* best-effort temp cleanup */
+  }
 });
 
-// Windows: skipped — the backend relies on POSIX signals (SIGKILL escalation),
-// NODE_OPTIONS=--require with paths that may contain spaces, and __dirname
-// resolution that differs under win32. These are pre-existing platform
-// limitations of the subprocess backend, not test bugs.
-describe.skipIf(process.platform === 'win32')('SubprocessBackend (real child_process)', () => {
+// Cross-platform: the fixture workers are Node scripts and the TAP worker now
+// imports the real TS worker through a file:// URL, so Windows runs the same
+// suite (taskkill-based force-kill included) instead of skipping it.
+describe('SubprocessBackend (real child_process)', () => {
   describe('spawn startup and message protocol round-trip', () => {
     it('starts the real TS worker and surfaces its engine error instead of hanging', async () => {
       const { backend, collected } = makeBackend('default');
@@ -297,6 +331,162 @@ describe.skipIf(process.platform === 'win32')('SubprocessBackend (real child_pro
       // cleanup delays map removal by 5s to drain pending queries.
       expect(backend.listActive()).toContain(result.agentId);
     }, 15000);
+
+    it('demotes a child result whose job outcome is not succeeded (JT-06)', async () => {
+      const { backend, collected } = makeBackend('default');
+      const restore = withWorkerTarget(OUTCOME_WORKER);
+      try {
+        await spawnWith(backend, { name: 'outcome-child', prompt: 'work' });
+      } finally {
+        restore();
+      }
+
+      const done = await waitForEvent(collected, 'agent:subagent_completed', 8000);
+      expect(done).not.toBeNull();
+      const res = done!.event.result as {
+        success: boolean;
+        meta?: { jobOutcome?: { status?: string } };
+      };
+      expect(res.success).toBe(false);
+      expect(res.meta?.jobOutcome?.status).toBe('unresolved');
+      await backend.shutdownAll();
+    }, 15000);
+
+    it('binds an isolated spawn to its worktree, permission mode and budget env', async () => {
+      const repo = path.join(FIXTURE_DIR, 'lease-repo');
+      const worktreeRoot = path.join(FIXTURE_DIR, 'lease-worktrees');
+      fs.mkdirSync(repo, { recursive: true });
+      fs.mkdirSync(worktreeRoot, { recursive: true });
+      fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+      const git = (args: string[]): void => {
+        execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+      };
+      git(['init', '-q', '-b', 'main']);
+      git(['config', 'core.autocrlf', 'false']);
+      git(['add', '-A']);
+      execFileSync(
+        'git',
+        ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'baseline'],
+        { cwd: repo, stdio: 'ignore' },
+      );
+
+      const manager = new WorkspaceLeaseManager({ workspaceRoot: repo, worktreeRoot });
+      const bus = new EventBus();
+      const backend = new SubprocessBackend(bus, [], 'default', repo, { leaseManager: manager });
+      const tapFile = path.join(FIXTURE_DIR, 'tap-lease.jsonl');
+      const previousBudget = process.env.KC_BUDGET_LEDGER_FILE;
+      process.env.KC_BUDGET_LEDGER_FILE = 'C:/shared/budget.json';
+      const restore = withWorkerTarget(TAP_WORKER, {
+        KC_REAL_WORKER: REAL_TS_WORKER,
+        KC_TAP_FILE: tapFile,
+      });
+      let result;
+      try {
+        result = await spawnWith(backend, {
+          name: 'isolated',
+          prompt: 'edit the file',
+          workspaceIsolation: true,
+        });
+      } finally {
+        restore();
+        if (previousBudget === undefined) delete process.env.KC_BUDGET_LEDGER_FILE;
+        else process.env.KC_BUDGET_LEDGER_FILE = previousBudget;
+      }
+
+      const lease = backend.getWorkspaceLease(result.agentId);
+      expect(lease).not.toBeNull();
+      expect(lease!.worktreePath).toBeTruthy();
+
+      const deadline = Date.now() + 8000;
+      let init: TapLine | undefined;
+      while (Date.now() < deadline) {
+        init = readTapLines(tapFile).find((line) => line.msg.type === 'init');
+        if (init) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(init).toBeDefined();
+      expect(init!.msg.cwd).toBe(lease!.worktreePath);
+      expect(init!.env.CWD).toBe(lease!.worktreePath);
+      expect(init!.env.MODE).toBe('default');
+      expect(init!.env.BUDGET).toBe('C:/shared/budget.json');
+
+      expect(await backend.releaseWorkspaceLease(result.agentId)).toBe(true);
+      await backend.shutdownAll();
+    }, 20000);
+
+    it('propagates inherited sandbox enforcement while a spawn may tighten it', async () => {
+      const bus = new EventBus();
+      const backend = new SubprocessBackend(bus, [], 'default', FIXTURE_DIR, {
+        sandboxFailIfNoSandbox: true,
+      });
+      const tapFile = path.join(FIXTURE_DIR, 'tap-sandbox.jsonl');
+      const restore = withWorkerTarget(TAP_WORKER, {
+        KC_REAL_WORKER: REAL_TS_WORKER,
+        KC_TAP_FILE: tapFile,
+      });
+      try {
+        await spawnWith(backend, { name: 'inherits', prompt: 'one' });
+        await spawnWith(backend, {
+          name: 'tightens',
+          prompt: 'two',
+          sandboxFailIfNoSandbox: false,
+        });
+
+        const deadline = Date.now() + 8000;
+        let inits: TapLine[] = [];
+        while (Date.now() < deadline) {
+          inits = readTapLines(tapFile).filter((line) => line.msg.type === 'init');
+          if (inits.length >= 2) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        expect(inits.length).toBeGreaterThanOrEqual(2);
+        expect(inits[0]!.msg.config?.sandboxFailIfNoSandbox).toBe(true);
+        // An explicit spawn value wins over the inherited default.
+        expect(inits[1]!.msg.config?.sandboxFailIfNoSandbox).toBe(false);
+      } finally {
+        restore();
+      }
+      await backend.shutdownAll();
+    }, 20000);
+
+    it('inherits the parent provider, model and dollar cap into the child init config', async () => {
+      resetState();
+      initializeState({
+        cwd: FIXTURE_DIR,
+        permissionMode: 'default',
+        maxBudgetUsd: 2.5,
+        config: ConfigSchema.parse({ provider: 'openai', model: 'gpt-4o' }),
+      });
+
+      const tapFile = path.join(FIXTURE_DIR, 'tap-inherit.jsonl');
+      const restore = withWorkerTarget(TAP_WORKER, {
+        KC_REAL_WORKER: REAL_TS_WORKER,
+        KC_TAP_FILE: tapFile,
+      });
+      const orchestrator = new AgentOrchestrator([], 2, { backend: 'subprocess' });
+      try {
+        await orchestrator.spawn(
+          { name: 'inherit', prompt: 'do work', systemPromptMode: 'default' },
+          {} as never,
+        );
+
+        const deadline = Date.now() + 8000;
+        let init: TapLine | undefined;
+        while (Date.now() < deadline) {
+          init = readTapLines(tapFile).find((line) => line.msg.type === 'init');
+          if (init) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        expect(init).toBeDefined();
+        expect(init!.msg.config?.provider).toBe('openai');
+        expect(init!.msg.config?.model).toBe('gpt-4o');
+        expect(init!.msg.config?.maxBudgetUsd).toBe(2.5);
+      } finally {
+        restore();
+        await orchestrator.shutdownAll();
+        resetState();
+      }
+    }, 20000);
   });
 
   describe('timeout handling', () => {

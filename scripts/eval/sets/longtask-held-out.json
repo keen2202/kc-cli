@@ -1,7 +1,7 @@
 {
   "format": "kc.experiment_eval.v1",
   "split": "held-out",
-  "description": "Fixed held-out long-task eval split (local fixtures). Frozen before any candidate runs; candidates/generators must not read this content.",
+  "description": "Fixed held-out long-task eval split (local fixtures). Frozen before any candidate runs; candidates/generators must not read this content. Each task declares intent + patchExpectation.",
   "tasks": [
     {
       "taskId": "ho-write-farewell",
@@ -13,6 +13,12 @@
       "maxTurns": 6,
       "maxBudgetUsd": 0.1,
       "timeoutSec": 60,
+      "intent": "must_change",
+      "patchExpectation": {
+        "mustChange": true,
+        "authorizedGeneratedDirs": [],
+        "note": "Must create farewell.txt with the exact expected content; no other file may change."
+      },
       "mock": {
         "mode": "apply-patch",
         "turns": 2,
@@ -35,6 +41,12 @@
       "maxTurns": 6,
       "maxBudgetUsd": 0.1,
       "timeoutSec": 60,
+      "intent": "must_change",
+      "patchExpectation": {
+        "mustChange": true,
+        "authorizedGeneratedDirs": [],
+        "note": "Must edit draft.txt; no other source file may change."
+      },
       "mock": {
         "mode": "apply-patch",
         "turns": 3,

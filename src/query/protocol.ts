@@ -223,6 +223,60 @@ export interface QueryEngineConfig {
    */
   usagePriceProfiles?: import('../services/usage-accounting.js').PriceProfile[];
 
+  /**
+   * JT-05: operator-approved execution descriptions for required checks.
+   *
+   * A contract may only reference these `commandId`s; verification then runs
+   * the exact approved command through the shared controlled-command boundary
+   * (permission check + sandbox + timeout). The model can never supply a script
+   * here, and an unapproved reference keeps the job blocked.
+   */
+  jobCommands?: import('../executors/controlledCommand.js').ApprovedCommandSpec[];
+
+  /**
+   * JT-05: the pre-confirmed acceptance plan for this run. Each check must
+   * reference a `jobCommands` entry; the plan is fixed before the first turn so
+   * the model cannot choose (or weaken) its own acceptance criteria.
+   */
+  jobChecks?: import('./protocol.js').RequiredCheck[];
+
+  /**
+   * JT-05: when true, a required check must run inside a real sandbox backend;
+   * without one the job is blocked (`sandbox_unavailable`) instead of quietly
+   * degrading to an unsandboxed host command. Defaults to the existing
+   * `sandboxFailIfNoSandbox` semantics.
+   */
+  requireSandboxForVerification?: boolean;
+
+  /**
+   * JT-08: root directory for the durable job ledger. Defaults to
+   * `~/.kc-cli/jobs` (runtime-owned user data, outside the work tree).
+   * `null` disables durable persistence entirely (the outcome then reports
+   * `evidence_io_error` if a checkpoint was required).
+   */
+  jobLedgerRootDir?: string | null;
+
+  /**
+   * JT-12: bound used to reserve worst-case cost before a provider request.
+   * The reservation is then settled with the provider-reported usage. Without
+   * a bound (or without a versioned price profile) strict-dollar enforcement is
+   * not available and `reservedCostUsd` stays 0.
+   */
+  maxOutputTokensPerRequest?: number;
+  /**
+   * JT-12: path to a shared, file-backed budget reservation ledger. Enables
+   * cross-process (parent + subprocess backend) budget enforcement. Falls back
+   * to `KC_BUDGET_LEDGER_FILE` when unset.
+   */
+  budgetLedgerPath?: string;
+  /**
+   * JT-09: write the durable job header at job start instead of at the first
+   * side effect. The CLI enables this so a SIGKILL before any tool call still
+   * leaves a discoverable, recoverable job. Embedded/test engines keep the lazy
+   * default to avoid per-job disk I/O.
+   */
+  eagerJobLedger?: boolean;
+
   /** Context window efficiency configuration (Area 3) */
   contextEfficiency?: ContextEfficiencyConfig;
 
@@ -345,6 +399,10 @@ export interface VerificationEvidence {
   workspaceDigest: string;
   contractRevision: number;
   environmentDigest: string;
+  /** True only when the command actually ran inside a sandbox backend. */
+  sandboxed: boolean;
+  /** Sandbox backend name when known. */
+  sandboxBackend?: string;
   startedAt: number;
   finishedAt: number;
 }

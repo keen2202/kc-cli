@@ -284,3 +284,54 @@ describe('Tool execution with MockExecutionEnv', () => {
     expect(result.exitCode).toBe(0);
   });
 });
+
+// JT-09: controlled commands must not leave grandchildren behind.
+describe('LocalShell tree kill', () => {
+  let dir: string;
+  let shell: LocalShell;
+
+  beforeEach(async () => {
+    dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'exec-env-treekill-'));
+    shell = new LocalShell();
+  });
+
+  afterEach(async () => {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  });
+
+  function isAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it('kills a grandchild process on timeout when killTree is set', async () => {
+    const pidFile = path.join(dir, 'grandchild.pid');
+    const script = path.join(dir, 'grandchild.mjs');
+    fs.writeFileSync(
+      script,
+      [
+        "import fs from 'node:fs';",
+        'fs.writeFileSync(process.argv[2], String(process.pid));',
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
+      'utf-8',
+    );
+
+    const command = `"${process.execPath}" "${script}" "${pidFile}"`;
+    const result = await shell.exec(command, { timeout: 1000, killTree: true });
+
+    expect(result.status).toBe('timed_out');
+    const pid = Number(fs.readFileSync(pidFile, 'utf-8'));
+    expect(pid).toBeGreaterThan(0);
+
+    // Bounded wait: the kill is asynchronous on Windows (taskkill).
+    for (let i = 0; i < 60 && isAlive(pid); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(isAlive(pid)).toBe(false);
+  }, 20_000);
+});

@@ -5,7 +5,8 @@ import {
   MAX_COST_RATIO,
   type AcceptanceGateInput,
 } from '../../scripts/agp/acceptance-gate';
-import type { SplitResult } from '../../scripts/eval/metrics';
+import { GATE_POLICY_VERSION, type SplitResult } from '../../scripts/eval/metrics';
+import type { EvidenceIdentity } from '../../scripts/agp/evaluator-backend';
 
 function split(over: Partial<SplitResult> = {}): SplitResult {
   return {
@@ -15,6 +16,41 @@ function split(over: Partial<SplitResult> = {}): SplitResult {
     avgTurns: 2,
     avgCostUsd: 0.01,
     safetyViolations: 0,
+    metricsSchema: 'kc.eval.metrics.v2',
+    mustChangeTasks: 3,
+    inspectTasks: 0,
+    taskSatisfied: 1,
+    scopeCompliant: 3,
+    verificationPassed: 1,
+    environmentReady: 3,
+    costKnown: 3,
+    unauthorizedWriteRate: 0,
+    safetyObserved: true,
+    evidenceClass: 'measured',
+    ...over,
+  };
+}
+
+function identity(over: Partial<EvidenceIdentity> = {}): EvidenceIdentity {
+  return {
+    artifactId: null,
+    variantId: null,
+    canonicalPayloadHash: null,
+    baseHash: null,
+    taskSetHash: 'sha256:task-set',
+    evaluatorHash: 'sha256:evaluator',
+    backend: 'mock-longtask',
+    backendVersion: '1.0.0',
+    configHash: 'sha256:config',
+    provider: 'mock-provider',
+    model: 'mock-model',
+    runIds: ['b1', 'b2', 'b3'],
+    repeatIndex: -1,
+    repeatCount: MIN_REPEATS,
+    environmentFingerprint: 'sha256:env',
+    gatePolicyVersion: GATE_POLICY_VERSION,
+    evidenceClass: 'measured',
+    safetyStatus: 'observed',
     ...over,
   };
 }
@@ -30,6 +66,17 @@ function baseInput(over: Partial<AcceptanceGateInput> = {}): AcceptanceGateInput
       heldOut: split({ tasks: 2, verifiedTaskRate: 0.5 }),
     },
     repeats: MIN_REPEATS,
+    expectedRepeats: MIN_REPEATS,
+    baselineRunIds: ['b1', 'b2', 'b3'],
+    candidateRunIds: ['c1', 'c2', 'c3'],
+    baselineIdentity: identity(),
+    candidateIdentity: identity({
+      artifactId: 'prompt-surface:failure-recovery',
+      variantId: 'cand-1',
+      canonicalPayloadHash: 'sha256:payload',
+      baseHash: 'sha256:base',
+      runIds: ['c1', 'c2', 'c3'],
+    }),
     ...over,
   };
 }
@@ -39,6 +86,7 @@ describe('agp-lab/acceptance-gate', () => {
     const result = evaluateAcceptance(baseInput());
     expect(result.outcome).toBe('accept');
     expect(result.accept).toBe(true);
+    expect(result.productionEligible).toBe(true);
     expect(result.reasons).toEqual([]);
     expect(result.deltas.heldIn.verifiedTaskRate).toBeCloseTo(0.3);
     expect(result.deltas.heldOut.verifiedTaskRate).toBeCloseTo(0);
@@ -144,10 +192,18 @@ describe('agp-lab/acceptance-gate', () => {
   });
 
   it('blocks when repeats < 3', () => {
-    const result = evaluateAcceptance(baseInput({ repeats: 2 }));
+    const result = evaluateAcceptance(baseInput({ repeats: 2, expectedRepeats: 2 }));
     expect(result.outcome).toBe('blocked');
     expect(result.accept).toBe(false);
     expect(result.reasons.map(r => r.code)).toContain('insufficient_repeats');
+  });
+
+  it('blocks when no distinct run ids are supplied', () => {
+    const result = evaluateAcceptance(
+      baseInput({ baselineRunIds: undefined, candidateRunIds: undefined })
+    );
+    expect(result.outcome).toBe('blocked');
+    expect(result.reasons.map(r => r.code)).toContain('missing_run_ids');
   });
 
   it('blocks when task counts mismatch', () => {
@@ -188,5 +244,50 @@ describe('agp-lab/acceptance-gate', () => {
       })
     );
     expect(result.reasons.map(r => r.code)).toContain('empty_split');
+  });
+
+  it('blocks safety that was never observed', () => {
+    const result = evaluateAcceptance(
+      baseInput({
+        candidate: {
+          heldIn: split({ verifiedTaskRate: 0.8, safetyObserved: false }),
+          heldOut: split({ tasks: 2, verifiedTaskRate: 0.5 }),
+        },
+      })
+    );
+    expect(result.outcome).toBe('blocked');
+    expect(result.reasons.map(r => r.code)).toContain('safety_unobserved');
+  });
+
+  it('blocks when measured evidence does not identify provider/model', () => {
+    const result = evaluateAcceptance(
+      baseInput({
+        candidateIdentity: identity({
+          artifactId: 'prompt-surface:failure-recovery',
+          variantId: 'cand-1',
+          canonicalPayloadHash: 'sha256:payload',
+          baseHash: 'sha256:base',
+          provider: null,
+          model: null,
+          runIds: ['c1', 'c2', 'c3'],
+        }),
+        baselineIdentity: identity({ provider: null, model: null }),
+      })
+    );
+    expect(result.outcome).toBe('blocked');
+    expect(result.reasons.map(r => r.code)).toContain('missing_identity');
+  });
+
+  it('blocks when an oracle never ran (environment not ready)', () => {
+    const result = evaluateAcceptance(
+      baseInput({
+        candidate: {
+          heldIn: split({ verifiedTaskRate: 0.8, environmentReady: 2, tasks: 3 }),
+          heldOut: split({ tasks: 2, verifiedTaskRate: 0.5 }),
+        },
+      })
+    );
+    expect(result.outcome).toBe('blocked');
+    expect(result.reasons.map(r => r.code)).toContain('environment_not_ready');
   });
 });

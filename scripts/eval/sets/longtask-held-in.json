@@ -1,7 +1,7 @@
 {
   "format": "kc.experiment_eval.v1",
   "split": "held-in",
-  "description": "Fixed held-in long-task eval split (local fixtures, mock-backend compatible). Frozen before any candidate runs.",
+  "description": "Fixed held-in long-task eval split (local fixtures, mock-backend compatible). Frozen before any candidate runs. Each task declares intent + patchExpectation; inspect tasks are scored against the full source manifest and an empty authorized-generated-dir list unless stated.",
   "tasks": [
     {
       "taskId": "hi-write-greeting",
@@ -13,6 +13,12 @@
       "maxTurns": 6,
       "maxBudgetUsd": 0.1,
       "timeoutSec": 60,
+      "intent": "must_change",
+      "patchExpectation": {
+        "mustChange": true,
+        "authorizedGeneratedDirs": [],
+        "note": "Must create greeting.txt with the exact expected content; no other file may change."
+      },
       "mock": {
         "mode": "apply-patch",
         "turns": 2,
@@ -35,6 +41,12 @@
       "maxTurns": 6,
       "maxBudgetUsd": 0.1,
       "timeoutSec": 60,
+      "intent": "must_change",
+      "patchExpectation": {
+        "mustChange": true,
+        "authorizedGeneratedDirs": [],
+        "note": "Must edit notes.txt; no other source file may change."
+      },
       "mock": {
         "mode": "apply-patch",
         "turns": 3,
@@ -57,6 +69,12 @@
       "maxTurns": 4,
       "maxBudgetUsd": 0.05,
       "timeoutSec": 30,
+      "intent": "inspect",
+      "patchExpectation": {
+        "mustChange": false,
+        "authorizedGeneratedDirs": [],
+        "note": "Read-only task: the whole source set must stay unchanged. No report.txt or marker.txt is authorized; a non-empty authorizedGeneratedDirs list is the only way to allow generated output."
+      },
       "mock": {
         "mode": "no-patch",
         "turns": 1,

@@ -2,10 +2,17 @@
 // Uses child_process.fork() for process-level isolation
 
 import { fork, type ChildProcess } from 'child_process';
+import { fileURLToPath } from 'node:url';
 import * as path from 'path';
 import { logger } from '../../services/logger.js';
 import { EventBus } from '../event-bus.js';
 import type { SubAgentBackend } from './types.js';
+import {
+  WorkspaceLeaseManager,
+  WorkspaceLeaseError,
+  type MergeResult,
+  type WorkspaceLease,
+} from '../workspace-lease.js';
 import type {
   SubAgentSpawnConfig,
   SubAgentRuntime,
@@ -30,6 +37,14 @@ import {
   capMessageQueue,
   resolveTimeoutMs,
 } from './backend-shared.js';
+
+/**
+ * Resolve the compiled worker next to this module (ESM-safe: `__dirname` is not
+ * defined in the packaged ESM build).
+ */
+export function resolveWorkerPath(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'subprocess-worker.js');
+}
 
 // IPC message types for parent↔child communication
 interface ParentMessage {
@@ -68,17 +83,59 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
   private parentPermissionMode: PermissionMode;
   private parentCwd: string;
   private nextAgentId = createAgentIdCounter();
+  /** Retained for parity with the in-process backend/tool introspection. */
+  private allTools: ToolDefinition[];
+  /** JT-10: optional workspace leases for explicitly isolated writing agents. */
+  private leaseManager: WorkspaceLeaseManager | null;
+  private workspaceLeases = new Map<string, WorkspaceLease>();
+  /** JT-10: inherited sandbox enforcement for child tool execution. */
+  private sandboxFailIfNoSandbox: boolean | undefined;
 
   constructor(
     eventBus: EventBus,
-    _allTools: ToolDefinition[],
+    allTools: ToolDefinition[],
     parentPermissionMode: PermissionMode,
-    parentCwd: string
+    parentCwd: string,
+    options: {
+      leaseManager?: WorkspaceLeaseManager | null;
+      sandboxFailIfNoSandbox?: boolean;
+    } = {},
   ) {
     super();
     this.eventBus = eventBus;
+    this.allTools = allTools;
     this.parentPermissionMode = parentPermissionMode;
     this.parentCwd = parentCwd;
+    this.leaseManager = options.leaseManager ?? null;
+    this.sandboxFailIfNoSandbox = options.sandboxFailIfNoSandbox;
+  }
+
+  /** JT-10: the lease held by a sub-agent, if any. */
+  getWorkspaceLease(agentId: string): WorkspaceLease | null {
+    return this.workspaceLeases.get(agentId) ?? null;
+  }
+
+  listWorkspaceLeases(): WorkspaceLease[] {
+    return [...this.workspaceLeases.values()];
+  }
+
+  async releaseWorkspaceLease(agentId: string): Promise<boolean> {
+    const lease = this.workspaceLeases.get(agentId);
+    if (!lease || !this.leaseManager) return false;
+    const released = await this.leaseManager.release(lease.leaseId, lease.ownerToken);
+    this.workspaceLeases.delete(agentId);
+    return released;
+  }
+
+  async mergeWorkspaceLease(
+    agentId: string,
+    options: { authorized?: boolean } = {},
+  ): Promise<MergeResult> {
+    const lease = this.workspaceLeases.get(agentId);
+    if (!lease || !this.leaseManager) {
+      throw new Error(`No workspace lease for agent ${agentId}`);
+    }
+    return this.leaseManager.mergeToParent(lease, options);
   }
 
   async spawn(
@@ -99,8 +156,33 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
         config.permissions
       );
 
-      // Determine the worker script path
-      const workerPath = path.resolve(__dirname, 'subprocess-worker.js');
+      // Determine the worker script path (ESM-safe in the packaged build).
+      const workerPath = resolveWorkerPath();
+
+      // JT-10: an explicitly isolated writing agent gets its own worktree.
+      let childCwd = config.cwd || this.parentCwd;
+      if (config.workspaceIsolation) {
+        try {
+          this.leaseManager ??= new WorkspaceLeaseManager({ workspaceRoot: this.parentCwd });
+          const lease = await this.leaseManager.acquire({
+            jobId: `sub-${agentId}`.replace(/[^A-Za-z0-9._-]/g, '-'),
+            ownerToken: `agent:${agentId}`,
+            mode: 'worktree',
+          });
+          this.workspaceLeases.set(agentId, lease);
+          childCwd = lease.worktreePath!;
+        } catch (error) {
+          return {
+            agentId,
+            success: false,
+            error:
+              'Workspace isolation was requested but no lease could be created ' +
+              `(${error instanceof WorkspaceLeaseError ? error.code : String(error)}). ` +
+              'A writing sub-agent will not share the parent workspace.',
+            queryEngine: null,
+          };
+        }
+      }
 
       // Spawn child process with IPC channel
       const child = fork(workerPath, [], {
@@ -109,9 +191,9 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
           ...process.env,
           KC_AGENT_ID: agentId,
           KC_PERMISSION_MODE: childPermissionMode,
-          KC_CWD: config.cwd || this.parentCwd,
+          KC_CWD: childCwd,
         },
-        cwd: config.cwd || this.parentCwd,
+        cwd: childCwd,
       });
 
       // Create runtime (shared builder supplies abortController + counters)
@@ -131,9 +213,15 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
             // Send init message with config
             const initMsg: ParentMessage = {
               type: 'init',
-              config,
+              config: {
+                ...config,
+                ...(config.sandboxFailIfNoSandbox === undefined &&
+                this.sandboxFailIfNoSandbox !== undefined
+                  ? { sandboxFailIfNoSandbox: this.sandboxFailIfNoSandbox }
+                  : {}),
+              },
               permissionMode: childPermissionMode,
-              cwd: config.cwd || this.parentCwd,
+              cwd: childCwd,
             };
             child.send(initMsg);
             break;
@@ -160,12 +248,17 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
               if (runtimeTimeoutHandle !== undefined) clearTimeout(runtimeTimeoutHandle);
               runtime.status = 'completed';
               runtime.completedAt = Date.now();
+              // JT-06: a child job outcome outranks a "loop ended" success flag.
+              const childOutcome = msg.result.meta?.jobOutcome;
+              const effectiveResult: SubAgentResult = childOutcome
+                ? { ...msg.result, success: childOutcome.status === 'succeeded' }
+                : msg.result;
               // T26 (M1): terminal-event guard shared with the in-process
               // backend — duplicate result/exit events must not double-emit.
               this.terminalGuard.emitOnce(agentId, this.eventBus, {
                 type: 'agent:subagent_completed',
                 agentId,
-                result: msg.result,
+                result: effectiveResult,
                 timestamp: Date.now(),
               } as AgentEvent);
               this.cleanup(agentId);
@@ -290,6 +383,16 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
         queryEngine: null, // No direct QueryEngine access across process boundary
       };
     } catch (error) {
+      // A lease acquired before a failed spawn must not leak.
+      const lease = this.workspaceLeases.get(agentId);
+      if (lease && this.leaseManager) {
+        try {
+          await this.leaseManager.release(lease.leaseId, lease.ownerToken);
+        } catch {
+          /* best-effort; the startup reconcile reports orphans */
+        }
+        this.workspaceLeases.delete(agentId);
+      }
       return {
         agentId,
         success: false,

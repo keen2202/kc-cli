@@ -5,6 +5,8 @@
 //   request 1 → FileWrite(proof.txt)
 //   request 2 → FileRead(proof.txt)
 //   request 3 → FileRestore(undo-last)
+//   request 4 → FileWrite(final.txt) — leaves a durable net change so the
+//               must_change job is satisfied (JT-06 outcome semantics)
 //   request 4 → final text
 //
 // `mode: 'write'` keeps returning FileWrite after the planning turn so the
@@ -101,12 +103,22 @@ function nextToolCall(body) {
   if (toolMessages === 1) {
     return { id: 'call_read', name: 'FileRead', args: { path: 'proof.txt' } };
   }
-  return { id: 'call_undo', name: 'FileRestore', args: { action: 'undo-last' } };
+  if (toolMessages === 2) {
+    return { id: 'call_undo', name: 'FileRestore', args: { action: 'undo-last' } };
+  }
+  // The undo restores the pre-job workspace. A must_change job that ends with
+  // a net-zero change is correctly `unresolved` (JT-06), so the scripted
+  // roundtrip delivers one durable file after proving the undo worked.
+  return {
+    id: 'call_write_final',
+    name: 'FileWrite',
+    args: { path: 'final.txt', content: 'roundtrip complete\n' },
+  };
 }
 
 /**
  * Start the fixture server. Port 0 picks a free port.
- * @param {{ mode?: 'ok' | 'error' | 'write'; host?: string; port?: number }} [options]
+ * @param {{ mode?: 'ok' | 'error' | 'write' | 'hang' | 'text'; host?: string; port?: number }} [options]
  */
 export async function startProviderServer(options = {}) {
   const { mode = 'ok', host = '127.0.0.1', port = 0 } = options;
@@ -137,6 +149,19 @@ export async function startProviderServer(options = {}) {
       return;
     }
 
+    if (mode === 'hang') {
+      // Keep the request open forever: used by the SIGKILL recovery test so the
+      // child process is provably killed while a job is in flight.
+      return;
+    }
+
+    if (mode === 'text') {
+      // Plain text for every request; closes the planning phase deterministically
+      // so a real subprocess worker can finish a job end to end.
+      respondWithText(res, 'Plan complete. Done.');
+      return;
+    }
+
     // QueryEngine starts in a planning phase that never executes tools. The
     // scripted model closes that phase with a completion phrase on the first
     // request, then performs the real tool roundtrip in the main phase.
@@ -157,7 +182,7 @@ export async function startProviderServer(options = {}) {
     }
 
     const toolMessages = toolMessageCount(body);
-    if (toolMessages >= 3) {
+    if (toolMessages >= 4) {
       respondWithText(res, 'smoke complete');
       return;
     }
@@ -175,6 +200,14 @@ export async function startProviderServer(options = {}) {
   return {
     baseUrl,
     requests,
-    close: () => new Promise((resolve) => server.close(() => resolve(undefined))),
+    close: () =>
+      new Promise((resolve) => {
+        try {
+          server.closeAllConnections?.();
+        } catch {
+          /* older Node */
+        }
+        server.close(() => resolve(undefined));
+      }),
   };
 }

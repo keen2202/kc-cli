@@ -51,6 +51,16 @@ export interface ToolUseContext {
    * upper bound only (never as an allow decision).
    */
   jobContract?: JobScopeBoundary;
+  /**
+   * JT-12: parent budget reservation ledger. Sub-agents spawned from this
+   * context share the parent's spend instead of each getting a full budget.
+   */
+  budgetLeaseLedger?: import('../services/budget-leases.js').BudgetLeaseLedger;
+  /**
+   * JT-12: resolved price profile used to size reservations. Shared with
+   * sub-agents so their requests consume the same ledger.
+   */
+  budgetPriceProfile?: import('../services/usage-accounting.js').PriceProfile;
   /** Optional handler for blocking user clarification (H4). Undefined in non-interactive runs. */
   interaction?: UserInteractionHandler;
   onProgress?: (progress: ToolCallProgress) => void;

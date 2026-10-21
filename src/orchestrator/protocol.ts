@@ -4,6 +4,7 @@ import type { ToolName } from '../tools/protocol.js';
 import type { PermissionMode } from '../permissions/protocol.js';
 import type { AgentEvent } from '../state/types.js';
 import type { StreamEvent } from '../query/protocol.js';
+import type { LLMProvider } from '../api/index.js';
 
 /**
  * QueryEngine interface - avoids circular import while providing type safety
@@ -39,8 +40,25 @@ export interface SubAgentSpawnConfig {
   timeoutSeconds?: number; // Timeout in seconds (default: 300)
   tokenBudget?: number; // Token budget
   model?: string; // Model override
+  /** Provider for a process-isolated child (defaults to the parent's config). */
+  provider?: LLMProvider;
+  /** Dollar cap inherited by a process-isolated child (null = unlimited). */
+  maxBudgetUsd?: number | null;
   permissions?: PermissionMode; // Permission mode (cannot exceed parent)
   cwd?: string; // Working directory
+  /**
+   * JT-10: give this sub-agent its own Git worktree lease. Required for
+   * write-capable parallel work: two agents editing the same relative path must
+   * not share a directory. When the workspace is not a Git repo (or the
+   * worktree cannot be created) spawning fails instead of silently sharing.
+   */
+  workspaceIsolation?: boolean;
+  /**
+   * JT-10: sandbox enforcement for this child's tool execution. The
+   * orchestrator fills it from the resolved runtime config; a spawn may only
+   * tighten the inherited value.
+   */
+  sandboxFailIfNoSandbox?: boolean;
   /** Controller checkpoint questions that must be answered explicitly. */
   checkpoints?: string[];
   /**
@@ -128,6 +146,17 @@ export interface SubAgentReportMeta {
   unresolved?: boolean;
   /** Number of report follow-up turns already consumed. */
   followUpsUsed?: number;
+  /**
+   * JT-06: the child engine's terminal job outcome, when it emitted one. The
+   * parent must not treat a child as completed just because its loop ended.
+   */
+  jobOutcome?: import('../query/protocol.js').JobOutcome;
+  /** JT-10: provider-reported usage aggregated inside a subprocess worker. */
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
 }
 
 /**

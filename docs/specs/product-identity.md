@@ -4,6 +4,12 @@
 > 日期：2026-09-13
 > 用途：回答产品身份三个问题，并作为 v3.3 期间源码「留 / 移」的唯一裁决标准。
 > 与本文冲突的 README、AGENTS.md、repowiki 或旧 roadmap 表述，实施时以本文为准更新。
+>
+> **2026-10 实施复核（JTR-SPEC v1.0）：** 本文承诺的“无人值守 job”运行时已落地一部分：
+> `JobContract`/`JobOutcome`、受控验证、ledger/恢复、预算预占、workspace lease 均已实现并处于
+> `review`（见 `trusted-job-runtime-spec.md` §7）；**G-core 与 G-lab 仍未达成**——真实
+> sandbox/native/live-provider/跨平台 lane 未执行，真实 agent 对照评估（JT-17）待外部授权。
+> 本文不据此宣称已交付“可信作业”或生产实验收益。
 
 ---
 

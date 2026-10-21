@@ -203,3 +203,30 @@ Automatic cleanup:
 - Max 500 tracked executions
 - 5-minute age limit
 - Eviction on state update if limits exceeded
+
+## Durable Job Ledger
+
+`src/state/job-ledger.ts` persists the runtime-owned record of one job outside the
+working tree (`~/.kc-cli/jobs/<project-hash>/<jobId>/ledger.jsonl`). It is
+deliberately small and non-secret: raw stdout/stderr stay in memory.
+
+- **Envelope** — `{ schemaVersion: 1, jobId, seq, recordedAt, checksum, payload }`
+  with contiguous `seq` and `sha256` over `seq\0canonicalJson(payload)`.
+- **Payloads** — `job` (validated `JobContract`), `checkpoint` (baseline digest,
+  pending operations, budget reservation ids), `operation` (command identity,
+  process outcome, file pre/post hashes), `outcome` (the single terminal
+  `JobOutcome`).
+- **Reads** validate schema, sequence and checksum. An incomplete tail line is
+  ignored as a crash-during-append and truncated before the next write; a gap or
+  checksum error in the middle throws `JobLedgerError` and leaves the file for
+  inspection.
+- **Writes** are serialized per instance, fsynced (production) and atomic for the
+  registry; an outcome is written idempotently per job.
+- **Recovery** (`job-recovery.ts`) reconciles pre/post content hashes into
+  `applied` / `not_executed` / `conflict`; operations without receipts (shell,
+  network) are `unknown` and never replayed. Findings are reported at startup
+  (stderr in JSON mode, transcript notice in the UI).
+- **Retention** (`job-retention.ts`) removes only terminal jobs, by age (default
+  30 days) or project byte budget (default 1 GiB); active/unresolved/protected/
+  corrupt ledgers are always kept, and over-budget is reported rather than
+  force-deleted.

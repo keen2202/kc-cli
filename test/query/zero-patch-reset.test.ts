@@ -1,4 +1,4 @@
-﻿// Zero-patch retry budget reset + failOnZeroPatch gating.
+// Zero-patch retry budget reset + failOnZeroPatch gating.
 //
 // Problem fixed: zeroPatchRetries/verificationRetries/typeCheckRetries were
 // engine-instance fields that resetForNewQuery() never cleared, so a few

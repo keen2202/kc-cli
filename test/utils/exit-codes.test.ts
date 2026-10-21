@@ -89,6 +89,8 @@ describe('SIGTERM wiring', () => {
 
   it('sets process.exitCode in JSON mode rather than exiting abruptly', () => {
     // process.exit() would truncate buffered stdout; exitCode is flushed first.
-    expect(mainSource).toMatch(/process\.exitCode = exitCodeFor\(outcome\)/);
+    // JT-06: the versioned JobOutcome is authoritative when present; the legacy
+    // accumulator remains the fallback for jobs without an outcome.
+    expect(mainSource).toMatch(/process\.exitCode = exitCodeForJobRun\(outcome, jobOutcomes\)/);
   });
 });

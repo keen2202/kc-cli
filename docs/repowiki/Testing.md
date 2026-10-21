@@ -1,6 +1,6 @@
 # Testing
 
-Vitest-based test suite with 3899 tests across 178 files, mock utilities, and co-located test patterns.
+Vitest-based test suite with 5600+ tests across 360+ files: a main `test/**` tree mirroring `src/`, a smaller set of co-located `src/**/*.test.ts` files, mock utilities, and a real-AppRoot UI behavior harness.
 
 ## Framework
 
@@ -15,24 +15,13 @@ npm test               # Run all tests
 npm run test:watch     # Watch mode
 npm run test:coverage  # With coverage report
 npm run test:ci        # CI mode (coverage + verbose)
+npm run test:trusted-job  # Contracts, outcome, verification, ledger, recovery, leases, budget
+npm run test:package   # Pack tarball → install outside repo → CLI + scripted provider smoke
 ```
 
 ## Test Locations
 
-Tests are co-located with source code as `*.test.ts` files:
-
-```
-src/
-  tools/
-    BashTool/
-      index.ts
-      index.test.ts       ← co-located test
-  permissions/
-    engine.ts
-    engine.test.ts        ← co-located test
-```
-
-Integration tests are in the `test/` directory, mirroring `src/` structure:
+The main body lives in `test/`, mirroring `src/`; a smaller set of tests is co-located as `*.test.ts` (see `include` in `vitest.config.ts`):
 
 ```
 test/
@@ -40,13 +29,22 @@ test/
     full-workflow.test.ts
     multi-agent.test.ts
     sandbox-e2e.test.ts
-    lsp-e2e.test.ts
+    trusted-job-acceptance.test.ts
+    job-recovery.test.ts
   query/
     QueryEngine.test.ts
-    steering.test.ts
-  tools/
-    BashTool.test.ts
-    FileReadTool.test.ts
+```
+
+Co-located unit tests cover module-internal behavior:
+
+```
+src/
+  query/
+    QueryEnginePlanning.test.ts
+  permissions/
+    readonlyCommands.test.ts
+  services/cache/
+    FileContentCache.test.ts
 ```
 
 ## Mock Utilities

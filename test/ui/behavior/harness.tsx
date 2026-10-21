@@ -205,6 +205,8 @@ export interface HarnessOptions {
   maxTurns?: number;
   /** Session restored before render — seeded into the transcript once. */
   resumedSession?: { sessionId: string; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; timestamp: number }>; turnCount: number };
+  /** JT-09: interrupted-job notices seeded into the transcript at startup. */
+  recoveryNotes?: string[];
   /** Override ink render options. The default (`debug: true`) writes full
    *  unthrottled frames, which is what frame-content assertions want; frame-
    *  transport tests (diff/erase behavior) pass `debug: false` plus the
@@ -253,6 +255,7 @@ export async function renderApp(options: HarnessOptions = {}): Promise<Harness> 
       model={options.model ?? 'test-model'}
       maxTurns={options.maxTurns ?? 50}
       resumedSession={options.resumedSession}
+      recoveryNotes={options.recoveryNotes}
     />,
     {
       stdout: stdout as unknown as NodeJS.WriteStream,

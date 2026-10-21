@@ -8,6 +8,7 @@ import { updateStatus } from '../ui/statusline.js';
 import { runWithScopedState } from './state.js';
 import { VERSION } from './cli-config.js';
 import { ReplSessionService } from '../services/replSession.js';
+import { reportJobRecovery } from './job-recovery-report.js';
 import { getErrorMessage } from '../utils/errors.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
 import type { ChatMessage } from '../query/protocol.js';
@@ -38,6 +39,8 @@ export interface RunAgentOptions {
     maxTurns: number;
     /** Set when kc --continue/--resume restored a session before dispatch. */
     resumedSession?: ResumedSession;
+    /** JT-09: interrupted-job notices discovered during startup. */
+    recoveryNotes?: string[];
   }) => void;
   /** Called to run the fallback REPL. */
   onRunREPL: (queryEngine: QueryEngine, resumedSessionId?: string) => Promise<void>;
@@ -132,6 +135,21 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     sessionStartTime: Date.now(),
   });
 
+  // ── JT-09: report interrupted jobs (crash recovery is never silent) ──
+  // A completed/legacy job produces no output. JSON mode writes the report to
+  // stderr so stdout stays a clean event protocol.
+  const jsonMode = Boolean(opts.json || opts.jsonPretty);
+  const recoveryReports = await reportJobRecovery({
+    workspaceRoot: state.cwd,
+    jsonMode,
+    ...(process.env.KC_JOB_LEDGER_DIR ? { ledgerRoot: process.env.KC_JOB_LEDGER_DIR } : {}),
+  });
+  // The interactive UI gets the same findings as transcript notices (its own
+  // screen is cleared after the banner, so stdout alone is not enough).
+  const recoveryNotes = recoveryReports.map(
+    (report) => `Recovery: job ${report.jobId} — ${report.status} (${report.notes.join('; ')})`,
+  );
+
   // ── Register IM bridge shutdown handlers ──
   if (imBridge) {
     const shutdownIM = async () => {
@@ -167,6 +185,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     }
   }
 
+  // JT-09: a session snapshot restores the conversation, never file effects.
+  // Say so explicitly instead of implying full recovery.
+  if (resumeTarget) {
+    const note =
+      'Restored conversation only — file side effects are not recovered (legacy session semantics).';
+    if (opts.json || opts.jsonPretty) process.stderr.write(`${note}\n`);
+    else console.log(chalk.gray(note));
+  }
+
   // ── Phase 5: Dispatch to REPL / single prompt / JSON mode ──
   if (opts.json || opts.jsonPretty) {
     if (resumeTarget) queryEngine.restoreSession(resumeTarget);
@@ -190,6 +217,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
       model,
       maxTurns,
       resumedSession,
+      ...(recoveryNotes.length > 0 ? { recoveryNotes } : {}),
     });
   } else {
     await options.onRunREPL(queryEngine, resumeTarget?.sessionId);

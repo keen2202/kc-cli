@@ -2,6 +2,7 @@
 
 import type { SubAgentSpawnConfig, SubAgentStatus, SubAgentRuntime, SpawnResult, SubAgentMessage } from '../types.js';
 import type { ToolUseContext } from '../../tools/protocol.js';
+import type { WorkspaceLease, MergeResult } from '../workspace-lease.js';
 
 /**
  * SubAgentBackend - Abstract interface for executing sub-agents
@@ -46,4 +47,11 @@ export interface SubAgentBackend {
    * Shutdown all sub-agents
    */
   shutdownAll(): Promise<void>;
+
+  // ── JT-10: optional workspace-lease capabilities ─────────────────────
+  /** Lease held by a sub-agent, when the backend supports isolation. */
+  getWorkspaceLease?(agentId: string): WorkspaceLease | null;
+  listWorkspaceLeases?(): WorkspaceLease[];
+  releaseWorkspaceLease?(agentId: string): Promise<boolean>;
+  mergeWorkspaceLease?(agentId: string, options?: { authorized?: boolean }): Promise<MergeResult>;
 }

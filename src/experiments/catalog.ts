@@ -6,6 +6,25 @@ import { z } from 'zod';
 import { logger } from '../services/logger.js';
 
 export const CATALOG_FORMAT = 'kc.experiments.v1';
+/** Verification manifest embedded in catalogs written after JT-16. */
+export const CATALOG_MANIFEST_FORMAT = 'kc.agp.catalog_manifest.v1';
+export type CatalogQualification = 'production' | 'lab-demo';
+
+const catalogManifestSchema = z.object({
+  format: z.literal(CATALOG_MANIFEST_FORMAT),
+  /** Only a fully verified manifest may enable experiments. */
+  verified: z.literal(true),
+  /**
+   * `lab-demo` catalogs come from mock/simulated lab runs and must never
+   * confer production authorization; the runtime falls back to baseline.
+   */
+  qualification: z.enum(['production', 'lab-demo']),
+  /** SHA-256 over `{format, artifacts}` (stable across updatedAt/manifest). */
+  catalogHash: z.string().min(1),
+  evidenceRefs: z.array(z.string()).default([]),
+  gatePolicyVersion: z.string().min(1),
+  createdAt: z.number(),
+});
 
 const variantSchema = z.object({
   variantId: z.string().min(1),
@@ -45,10 +64,13 @@ const catalogSchema = z.object({
   format: z.literal(CATALOG_FORMAT),
   updatedAt: z.number().optional(),
   artifacts: z.record(artifactSchema).default({}),
+  /** JT-16: absence = legacy catalog (compatibility mode). */
+  manifest: catalogManifestSchema.optional(),
 });
 
 export type CatalogVariant = z.infer<typeof variantSchema>;
 export type CatalogArtifact = z.infer<typeof artifactSchema>;
+export type CatalogManifest = z.infer<typeof catalogManifestSchema>;
 export type Catalog = z.infer<typeof catalogSchema>;
 
 export const EMPTY_CATALOG: Catalog = {
@@ -84,28 +106,87 @@ function sortDeep(value: unknown): unknown {
   return value;
 }
 
+/** Stable content hash of the runtime-relevant catalog body. */
+export function computeCatalogContentHash(catalog: Pick<Catalog, 'format' | 'artifacts'>): string {
+  return computeBaseHashJson({ format: catalog.format, artifacts: catalog.artifacts });
+}
+
+export type CatalogParseState = 'valid' | 'legacy' | 'invalid' | 'lab-demo';
+
+export interface CatalogParseResult {
+  catalog: Catalog;
+  state: CatalogParseState;
+  /** Human-readable reason, always set for non-valid states. */
+  reason?: string;
+}
+
 /**
- * Parse catalog JSON text. Invalid / unknown / missing → empty catalog + warn.
+ * Parse and VERIFY a catalog (JT-16).
+ *
+ * - `valid`   → verified production manifest; safe to load.
+ * - `legacy`  → no manifest (pre-JT-16 catalog); callers decide whether to
+ *               accept compatibility mode or fall back to baseline.
+ * - `lab-demo`→ verified manifest but lab-only qualification; runtime refuses.
+ * - `invalid` → missing/unparsable/hash-mismatched manifest; runtime refuses.
  */
-export function parseCatalog(raw: string): Catalog {
+export function parseCatalogDetailed(raw: string): CatalogParseResult {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch (err) {
-    logger.services.warn(
-      `[experiments] catalog JSON parse failed: ${err instanceof Error ? err.message : String(err)}`
-    );
-    return EMPTY_CATALOG;
+    return {
+      catalog: EMPTY_CATALOG,
+      state: 'invalid',
+      reason: `catalog JSON parse failed: ${err instanceof Error ? err.message : String(err)}`,
+    };
   }
 
   const result = catalogSchema.safeParse(json);
   if (!result.success) {
-    logger.services.warn(
-      `[experiments] catalog schema invalid (${result.error.issues.length} issues); using baseline`
-    );
-    return EMPTY_CATALOG;
+    return {
+      catalog: EMPTY_CATALOG,
+      state: 'invalid',
+      reason: `catalog schema invalid (${result.error.issues.length} issues)`,
+    };
   }
-  return result.data;
+
+  const catalog = result.data;
+  if (!catalog.manifest) {
+    return {
+      catalog,
+      state: 'legacy',
+      reason: 'catalog has no verification manifest (pre-JT-16 schema)',
+    };
+  }
+
+  const expectedHash = computeCatalogContentHash(catalog);
+  if (catalog.manifest.catalogHash !== expectedHash) {
+    return {
+      catalog: EMPTY_CATALOG,
+      state: 'invalid',
+      reason: 'catalog manifest hash does not match catalog content',
+    };
+  }
+  if (catalog.manifest.qualification !== 'production') {
+    return {
+      catalog,
+      state: 'lab-demo',
+      reason: 'catalog is lab-demo qualified and never authorizes production experiments',
+    };
+  }
+  return { catalog, state: 'valid' };
+}
+
+/**
+ * Parse catalog JSON text. Invalid / unknown / missing → empty catalog + warn.
+ * Compatibility wrapper; runtime uses parseCatalogDetailed to decide fallback.
+ */
+export function parseCatalog(raw: string): Catalog {
+  const result = parseCatalogDetailed(raw);
+  if (result.state === 'invalid') {
+    logger.services.warn(`[experiments] ${result.reason ?? 'catalog invalid'}; using baseline`);
+  }
+  return result.catalog;
 }
 
 /** Active promoted variant for an artifact, if any. */

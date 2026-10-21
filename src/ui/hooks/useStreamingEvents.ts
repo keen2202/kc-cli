@@ -5,7 +5,34 @@ import { createSidebarData, classifyThinkingSteps, summarizeToolInput } from '..
 import { normalizeUIEvent } from '../event-normalizer.js';
 import { formatUserFacingError } from '../../utils/errors.js';
 import type { AgentEvent } from '../../state/types.js';
-import type { StreamEvent } from '../../query/protocol.js';
+import type { StreamEvent, JobOutcome } from '../../query/protocol.js';
+
+/**
+ * JT-06: one-line transcript notice for a terminal job result.
+ *
+ * The loop ending is not a success claim, so the UI must render the versioned
+ * outcome (including unverified/unresolved/blocked) instead of silence.
+ */
+function formatJobOutcomeNotice(outcome: JobOutcome): string {
+  const parts = [`Job ${outcome.status} (${outcome.stopReason})`];
+  if (outcome.modifiedFiles.length > 0) {
+    parts.push(`${outcome.modifiedFiles.length} file(s) changed`);
+  }
+  if (outcome.verification.length > 0) {
+    parts.push(`${outcome.verification.length} verification record(s)`);
+    const sandboxed = outcome.verification.filter((record) => record.sandboxed).length;
+    parts.push(
+      sandboxed === outcome.verification.length
+        ? 'all sandboxed'
+        : `${sandboxed}/${outcome.verification.length} sandboxed`,
+    );
+  }
+  if (!outcome.evidenceComplete) parts.push('evidence incomplete');
+  if (outcome.reservedCostUsd > 0) {
+    parts.push(`$${outcome.reservedCostUsd.toFixed(4)} reserved`);
+  }
+  return parts.join(' · ');
+}
 
 /** Live engine activity derived from the event stream (drives the status bar). */
 export type StreamActivity = 'idle' | 'streaming' | 'executing' | 'error';
@@ -35,6 +62,10 @@ export function useStreamingEvents(eventBus: UIEventBus): StreamingState & {
   const currentThinkingChainRef = useRef<ThinkingChain | null>(null);
   const currentAssistantIdRef = useRef<string | null>(null);
   const totalTokensUsedRef = useRef<number>(0);
+  /** Job ids whose terminal outcome was already rendered (one notice per job). */
+  const jobOutcomeSeenRef = useRef<Set<string>>(new Set());
+  /** Workspace leases whose review notice was already rendered. */
+  const workspaceLeaseSeenRef = useRef<Set<string>>(new Set());
 
   // Render state (updated to trigger re-renders)
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -248,6 +279,31 @@ export function useStreamingEvents(eventBus: UIEventBus): StreamingState & {
             ? ev.result.output
             : ev.result !== undefined ? JSON.stringify(ev.result.output) : undefined;
           finalizeLastRunningTool(status, output, ev.toolCall?.toolName, ev.toolCall?.id);
+          // JT-10: surface a writing sub-agent's isolated worktree so the user
+          // can review its diff instead of assuming the parent workspace changed.
+          const resultMeta = (ev.result as unknown as { metadata?: Record<string, unknown> } | undefined)?.metadata;
+          const leaseId = typeof resultMeta?.workspace_lease === 'string'
+            ? resultMeta.workspace_lease
+            : undefined;
+          const worktree = typeof resultMeta?.workspace_worktree === 'string'
+            ? resultMeta.workspace_worktree
+            : undefined;
+          if (leaseId && worktree && !workspaceLeaseSeenRef.current.has(leaseId)) {
+            workspaceLeaseSeenRef.current.add(leaseId);
+            messagesRef.current = [
+              ...messagesRef.current,
+              {
+                id: `workspace_lease_${leaseId}`,
+                role: 'system',
+                content:
+                  `Sub-agent workspace: isolated worktree ${worktree} (lease ${leaseId}). ` +
+                  'The parent workspace is unchanged; review the diff before merging.',
+                timestamp: Date.now(),
+              },
+            ];
+            dirtyRef.current.messages = true;
+            flushRender();
+          }
           dirtyRef.current.messages = true;
           dirtyRef.current.sidebar = true;
           setActivity('streaming');
@@ -284,8 +340,34 @@ export function useStreamingEvents(eventBus: UIEventBus): StreamingState & {
           break;
         }
 
-        case 'turn_complete': {
-          mergeThinkingChunks();
+        case 'job_outcome': {
+          // JT-06: render the terminal job result once. A failed/unverified job
+          // must not look like a normal completed turn.
+          const outcome = ev.outcome as JobOutcome | undefined;
+          if (
+            outcome &&
+            typeof outcome.jobId === 'string' &&
+            typeof outcome.status === 'string' &&
+            !jobOutcomeSeenRef.current.has(outcome.jobId)
+          ) {
+            jobOutcomeSeenRef.current.add(outcome.jobId);
+            messagesRef.current = [
+              ...messagesRef.current,
+              {
+                id: `job_outcome_${outcome.jobId}`,
+                role: 'system',
+                content: formatJobOutcomeNotice(outcome),
+                timestamp: Date.now(),
+              },
+            ];
+            dirtyRef.current.messages = true;
+            if (outcome.status !== 'succeeded') setActivity('error');
+            flushRender();
+          }
+          break;
+        }
+
+        case 'turn_complete': {          mergeThinkingChunks();
           currentAssistantIdRef.current = null;
           setIsStreaming(false);
           setActivity('idle');

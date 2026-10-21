@@ -24,17 +24,18 @@ npm run kc             # Start interactive REPL
 - **Permissions**: `src/permissions/` — 6-step deny-first with bypass-immune protected paths + plugin-contributed rules (Step 3.5)
 - **Sandbox**: `src/services/sandbox*.ts` — platform `auto` backend (Linux bubblewrap → seccomp → docker; macOS/Windows docker → windows-sandbox) with fallback chain; default `failIfNoSandbox=true` (tests opt out via `test/setup.ts`)
 - **Experiments**: `src/experiments/` — offline experiment runtime port (default-off catalog overlay for prompt surfaces / runtime policy); offline lab lives in `scripts/agp/**` (see `docs/specs/agp-experiment-runtime-spec.md`); core never imports the lab. Legacy `src/agp/**` was removed in T13.
-- **Orchestrator**: `src/orchestrator/` — Multi-agent with `AsyncLocalStorage` isolation; protocol types in `orchestrator/protocol.ts`. Zero-trust reporting layer: `report-validator.ts` (deterministic R1–R5 findings), optional `reportPolicy`/`checkpoints` gate with bounded resume follow-ups in `agent-orchestrator.ts`, and a bounded in-memory ExecutionEnv trace attached to `SubAgentResult.meta`.
+- **Orchestrator**: `src/orchestrator/` — Multi-agent with `AsyncLocalStorage` isolation; protocol types in `orchestrator/protocol.ts`. Zero-trust reporting layer: `report-validator.ts` (deterministic R1–R5 findings), optional `reportPolicy`/`checkpoints` gate with bounded resume follow-ups in `agent-orchestrator.ts`, and a bounded in-memory ExecutionEnv trace attached to `SubAgentResult.meta`. `workspace-lease.ts` + `InProcessBackend` enforce workspace isolation for writing sub-agents in the production orchestrator: auto worktree in a Git repo, exactly one shared-directory writer in a non-Git workspace (concurrent writer blocked), explicit opt-out still serialized, patch/merge review (`mergeWorkspaceLease`), parent-digest conflict check, owner-only release, crash reconcile. Direct backend constructions default to legacy shared cwd unless `enforceWorkspaceIsolation` is passed.
+- **Trusted job runtime**: `query/JobContract.ts` (Zod authorization envelope; only narrows), `query/JobOutcome.ts` (pure terminal-status table), `query/JobRuntime.ts` (per-job facts + single idempotent finalizer), `query/JobVerification.ts` (required-check plan, runner classification, versioned evidence), `query/jobExit.ts` (multi-job exit codes), `executors/controlledCommand.ts` (approved commands through permission+sandbox+timeout), `services/workspace-snapshot.ts` (content-hash snapshots), `services/budget-leases.ts` (micro-USD reserve/settle), `state/job-ledger.ts` (append-only seq+checksum), `state/job-recovery.ts`/`job-retention.ts` (crash reconciliation, bounded GC), `bootstrap/job-readiness.ts`/`job-recovery-report.ts`.
 - **Memory**: `src/memory/` — File-based persistent memory with YAML frontmatter, 4 types (user/feedback/project/reference), relevance search, LLM auto-extraction (consolidation parked — see `docs/specs/memory-consolidation-pending.md`)
 - **UI**: `src/ui/` — ink/React terminal UI with theme system, focus-stack dialogs, multi-panel layout, steer mode (Ctrl+I)
 - **LSP**: `src/lsp/` — Language server integration (TS, Go, Python, Rust, Java, C++, Ruby)
 - **MCP**: `src/mcp/` — Model Context Protocol client with stdio/HTTP transports
-- **State**: `src/state/` — Observable state store (`store.ts`), state machine validation (`machine.ts`), session tree for branching conversations (`session-tree.ts`), event types (`events.ts`); protocol types in `state/protocol.ts`
+- **State**: `src/state/` — Observable state store (`store.ts`), state machine validation (`machine.ts`), session tree for branching conversations (`session-tree.ts`), file-operation journal (`file-operation-journal.ts`), durable job ledger/recovery/retention (`job-ledger.ts`, `job-recovery.ts`, `job-retention.ts`), event types (`events.ts`); protocol types in `state/protocol.ts`
 - **Plugins**: `src/plugins/` — Contribution-based plugin system (tools, hooks, permissionRules, prompts, mcpServers)
 - **Compaction**: `src/services/compaction/` — Tiered engine (CachedMicro→Snip→Full→Force) with priority-based selection
 - **Cache**: `src/services/cache/` — TieredCache (memory + disk), LRU eviction, compression, consistency
-- **Budget**: `src/services/budget.ts` — Proactive token/cost budget enforcement per session/turn/tool-result/sub-agent
-- **ExecutionEnv**: `src/services/execution-env.ts` — Swappable FileSystem/Shell abstraction for tools
+- **Budget**: `src/services/budget.ts` — Proactive token/cost budget enforcement per session/turn/tool-result/sub-agent; `budget-leases.ts` adds integer-micro-USD per-request reservations that settle with real usage and are shared by sub-agents; `budget-ledger-file.ts` shares one ledger across processes via an exclusive lock + atomic replace (`KC_BUDGET_LEDGER_FILE` / `QueryEngineConfig.budgetLedgerPath`).
+- **ExecutionEnv**: `src/services/execution-env.ts` — Swappable FileSystem/Shell abstraction for tools (traced variant included)
 - **Commands**: `src/commands/` — CLI command handlers (/branch, /checkout, /history)
 - **Metrics**: `src/metrics/` — Cache hit/miss tracking
 - **Executors**: `src/executors/` — Tool execution orchestration (`toolExecutor.ts`)
@@ -44,8 +45,7 @@ npm run kc             # Start interactive REPL
 
 ## Conventions
 
-- TypeScript strict mode, ES2022 target, ESNext modules
-- Path alias: `@/*` → `src/*`
+- TypeScript strict mode, ES2022 target, ESNext modules (NodeNext at runtime: local relative imports use explicit `.js`/`index.js` specifiers)
 - Tool inputs use Zod schemas for validation
 - Tests live primarily in the `test/` tree mirroring `src/` structure (`test/**/*.test.{ts,tsx}`); a smaller set of co-located `src/**/*.test.ts` files also runs (see `include` in `vitest.config.ts`)
 - Coverage thresholds: lines 60%, branches 50%, functions 60%, statements 60%
@@ -77,6 +77,14 @@ What the permission system (`src/permissions/`) actually enforces on agent behav
 - Execution traces are memory-only: command + exit code + stdout/stderr truncated to 4 KB, plus an observed file-write list. They are attached to `SubAgentResult.meta.executionTrace` and never persisted to disk.
 - Main-agent post-turn output gets the same R1/R2-style audit via the registered reporting-integrity hook in `src/hooks/postTurnHooks.ts`; findings are attached as message metadata for controller display.
 
+### Job runtime boundary (JTR-SPEC v1.0)
+
+- A `submitMessage` is one job with a host-owned `JobContract`; identity/source/jobId are host-assigned, and `--job-mode`/`--job-contract` may only narrow scope/acceptance.
+- The loop ending is not success: consumers must render the terminal `JobOutcome` (`succeeded` exit 0; `unverified`/`unresolved`/`blocked`/`failed` exit 1; `cancelled` 130/143). Required checks must run against the delivered workspace at the current contract revision; non-zero exit, empty/all-skipped collections, timeouts and missing evidence never count as success.
+- Never auto-commit or stage user work; explicit delivery goes through the Git tool. Session snapshots restore messages only, never file effects.
+- Durable state lives in `~/.kc-cli/jobs/<project-hash>/<jobId>/ledger.jsonl` (append-only, seq+checksum; no raw output). Interrupted jobs are reconciled from content hashes; unknown shell/external effects are surfaced to the operator and never replayed.
+- With a versioned price profile and `--max-budget`, provider requests reserve worst-case cost before sending and settle with real usage; unknown usage keeps the reservation outstanding and sub-agents share the parent ledger.
+
 ## Key Types
 
 - `ToolDefinition` — Tool interface (`call` + optional `checkPermissions`; no per-tool prepare/finalize hooks)
@@ -87,6 +95,8 @@ What the permission system (`src/permissions/`) actually enforces on agent behav
 - `KCError` — Typed error with stable ErrorCode (20 codes: api_rate_limit, tool_timeout, budget_exceeded, etc.)
 - `ExecutionEnv` — Swappable FileSystem + Shell abstraction for tool backends
 - `SessionTree` — Non-linear conversation tree with branching, checkout, merge
+- `JobContract` / `JobOutcome` — Host-owned job authorization envelope and the only machine-readable terminal result (status/stopReason/reasons/evidence)
+- `JobRecoveryReport` — Crash-reconciliation result (applied/not_executed/conflict/unknown, operator attention, outstanding reservations)
 
 ## Testing
 
@@ -96,6 +106,9 @@ What the permission system (`src/permissions/`) actually enforces on agent behav
 - Mock ExecutionEnv: `MockFileSystem` + `MockShell` for tool testing without real I/O
 - Sandbox tests: `sandbox-e2e.test.ts` for isolation verification
 - Multi-agent tests: `multi-agent.test.ts` for orchestrator coverage
+- Job-runtime suites: `npm run test:trusted-job` (contracts, outcome, verification, ledger, recovery/crash, leases, budget reservations, retention, performance contract)
+- Release/package smoke: `npm run test:package` (packs the tarball, installs outside the repo, runs CLI + scripted provider)
+- Artifact contents: `npm run test:artifact` after `npm run build` (required runtime modules, no source/test/secret leakage)
 - Reproduce a single failing test: `npx vitest run <file-path>` (add `-t "<test name>"` to narrow to one case)
 - **Soft-skip ban** (audit round3 T03): environment-dependent tests must skip via `it.skipIf`/`describe.skipIf` so they appear in the reporter's skipped count — silent early-`return` inside a test body, or runtime-conditional `try { await import() }` + `describe.skip` downgrades, are forbidden; a green CI run with hidden skips is treated as unverified. CI runs a dedicated `sandbox-e2e` job (ubuntu + bubblewrap) where the backend exists and skips indicate regressions.
 - **Mock ban for security-critical modules** (audit round3 C4): do not `vi.mock` permissions/sandbox/protectedPaths and then assert call counts on the mocks — such mock-asserts-mock cases are invalid coverage; drive the real implementation with `MockFileSystem`/`MockShell` instead.

@@ -126,6 +126,31 @@ Both files are read in parallel for reduced latency.
 }
 ```
 
+### Pricing Config (JT-12)
+```typescript
+{
+  pricing: {
+    // Worst-case output bound reserved before each provider request (default 4096).
+    maxOutputTokensPerRequest?: number;
+    profiles: Array<{
+      id: string;
+      version: string;          // versioned price data, never "latest"
+      provider: string;
+      modelPattern: string;     // exact model id or "*" (provider-wide)
+      currency: 'USD';
+      inputPer1k: number;
+      outputPer1k: number;
+      cacheReadPer1k?: number;
+      cacheCreationPer1k?: number;
+      source: string;           // where the numbers came from
+      updatedAt: string;
+    }>;
+  }
+}
+```
+No profiles means no measured `actualCostUsd` and no dollar reservations; a
+strict-dollar readiness check blocks rather than inventing prices.
+
 ### General Config
 ```typescript
 {

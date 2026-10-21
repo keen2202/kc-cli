@@ -67,6 +67,13 @@ export interface ShellOptions {
   env?: Record<string, string>;
   timeout?: number;
   signal?: AbortSignal;
+  /**
+   * Kill the entire process tree (shell + descendants) on timeout/abort, not
+   * just the direct child. Used by controlled verification commands so a
+   * background grandchild cannot outlive its job. Backends that cannot offer
+   * tree-kill may ignore it.
+   */
+  killTree?: boolean;
 }
 
 export interface Shell {

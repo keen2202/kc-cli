@@ -1,20 +1,24 @@
 #!/usr/bin/env node
 // Startup benchmark: cold-starts the CLI from source (via tsx, matching the
-// npm run kc path) with KC_BENCH_STARTUP=1, records wall-clock p50/p95,
-// writes scripts/perf-current.json. Wall time includes tsx transform
-// overhead; every run pays it equally, so relative comparisons stay valid.
+// npm run kc path) with KC_BENCH_STARTUP=1, records wall-clock p50/p95, writes
+// scripts/perf-current.json. Wall time includes tsx transform overhead; every
+// run pays it equally, so relative comparisons stay valid.
+//
+// Sample policy (JTR-SPEC §8.4): 5 warm-up runs (discarded) + 30 measured runs.
+// Override with KC_BENCH_WARMUP / KC_BENCH_RUNS.
 // Pass --update to (re)write the committed scripts/perf-baseline.json.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const RUNS = 10;
+const WARMUP = Math.max(0, Number(process.env.KC_BENCH_WARMUP ?? 5) || 5);
+const RUNS = Math.max(1, Number(process.env.KC_BENCH_RUNS ?? 30) || 30);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const entry = path.join(repoRoot, 'src', 'main.ts');
 
 const samples = [];
-for (let i = 0; i < RUNS; i++) {
+for (let i = 0; i < WARMUP + RUNS; i++) {
   const t0 = performance.now();
   const res = spawnSync(process.execPath, ['--import', 'tsx', entry], {
     env: {
@@ -34,6 +38,7 @@ for (let i = 0; i < RUNS; i++) {
     console.error(`[bench:startup] run ${i} exited ${res.status}:`, String(res.stderr).slice(0, 500));
     process.exit(1);
   }
+  if (i < WARMUP) continue; // warm-up: discarded from statistics
   samples.push(elapsed);
 }
 
@@ -44,6 +49,7 @@ const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))
 const result = {
   metric: 'startup_ms',
   runs: RUNS,
+  warmup: WARMUP,
   p50: round1(p50),
   p95: round1(p95),
   samples: samples.map(round1),
@@ -64,5 +70,7 @@ if (process.argv.includes('--update')) {
   fs.writeFileSync(baselinePath, JSON.stringify(baseline, null, 2) + '\n');
   console.log(`[bench:startup] baseline updated: p50=${result.p50}ms p95=${result.p95}ms`);
 } else {
-  console.log(`[bench:startup] p50=${result.p50}ms p95=${result.p95}ms (samples: ${result.samples.join(', ')})`);
+  console.log(
+    `[bench:startup] p50=${result.p50}ms p95=${result.p95}ms (warmup=${WARMUP}, runs=${RUNS}, samples: ${result.samples.join(', ')})`,
+  );
 }

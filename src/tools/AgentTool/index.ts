@@ -24,6 +24,12 @@ const AgentInputSchema = z.object({
     .boolean()
     .default(false)
     .describe('Run in background (return immediately with agent ID)'),
+  workspace_isolation: z
+    .boolean()
+    .default(false)
+    .describe(
+      'Give this sub-agent its own Git worktree lease (required for parallel writes; blocks when the workspace is not a Git repo)',
+    ),
 });
 
 export type AgentInput = z.infer<typeof AgentInputSchema>;

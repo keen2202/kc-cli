@@ -17,6 +17,29 @@ export const ConfigSchema = z.object({
   // Derived from PROVIDER_SPECS — adding a provider row there extends this enum.
   provider: z.enum(PROVIDER_IDS).default('deepseek'),
 
+  // JT-12 / JR-08: versioned price profiles used for measured USD cost and
+  // strict-dollar reservations. Empty by default: without a profile the engine
+  // never claims a measured cost and never creates dollar reservations.
+  pricing: z.object({
+    profiles: z.array(z.object({
+      id: z.string().min(1),
+      version: z.string().min(1),
+      provider: z.string().min(1),
+      /** Exact model id, or `*` for a provider-wide profile. */
+      modelPattern: z.string().min(1),
+      currency: z.literal('USD').default('USD'),
+      inputPer1k: z.number().nonnegative(),
+      outputPer1k: z.number().nonnegative(),
+      cacheReadPer1k: z.number().nonnegative().optional(),
+      cacheCreationPer1k: z.number().nonnegative().optional(),
+      /** Where the numbers came from (provider pricing page + date). */
+      source: z.string().default('unstated'),
+      updatedAt: z.string().default('unknown'),
+    })).default([]),
+    /** Worst-case bound reserved before each provider request (default 4096). */
+    maxOutputTokensPerRequest: z.number().int().positive().optional(),
+  }).default({ profiles: [] }),
+
   // Permission Configuration
   permissionMode: z.enum(['default', 'bypassPermissions', 'dontAsk', 'plan', 'acceptEdits', 'auto']).default('default'),
   permissions: z.object({
@@ -117,6 +140,38 @@ export const ConfigSchema = z.object({
         }),
       })
     ).default([]),
+  }).default({}),
+
+  // Trusted job readiness (JT-20) — static/offline checks only.
+  // `strict` blocks unknown model capabilities / missing sandbox / missing
+  // runner rather than silently downgrading; `strictDollar` additionally
+  // requires a versioned price profile before a job may run. Operator-supplied
+  // capability data is accepted but never treated as verified.
+  job: z.object({
+    strict: z.boolean().default(true),
+    strictDollar: z.boolean().default(false),
+    operatorCapabilities: z.array(z.object({
+      provider: z.string().min(1),
+      model: z.string().min(1),
+      supportsToolUse: z.boolean(),
+      supportsStreamingToolCalls: z.boolean().optional(),
+      maxContextWindow: z.number().int().positive().optional(),
+      maxOutputTokens: z.number().int().positive().optional(),
+    })).default([]),
+    // JT-03/JT-05: operator-approved verification commands and the fixed
+    // acceptance plan. Required checks may only reference these command ids.
+    commands: z.array(z.object({
+      commandId: z.string().trim().min(1),
+      command: z.string().trim().min(1),
+      cwd: z.string().optional(),
+      timeoutMs: z.number().int().positive().optional(),
+      label: z.string().optional(),
+    })).default([]),
+    checks: z.array(z.object({
+      id: z.string().trim().min(1),
+      commandId: z.string().trim().min(1),
+      required: z.boolean().default(true),
+    })).default([]),
   }).default({}),
 
   // MCP Configuration
@@ -529,6 +584,29 @@ export function loadEnvConfig(): Partial<Config> {
       sb.toolPolicies = JSON.parse(process.env.KC_SANDBOX_TOOL_POLICIES);
     } catch {
       logger.services.warn('Failed to parse KC_SANDBOX_TOOL_POLICIES environment variable');
+    }
+  }
+
+  // Trusted job readiness (JT-20). These are static inputs only: no provider
+  // probe is triggered by enabling them.
+  if (!config.job) config.job = {} as Partial<Config['job']> as Config['job'];
+  const job = config.job;
+  if (process.env.KC_JOB_STRICT) {
+    job.strict = process.env.KC_JOB_STRICT === 'true' || process.env.KC_JOB_STRICT === '1';
+  }
+  if (process.env.KC_JOB_STRICT_DOLLAR) {
+    job.strictDollar = process.env.KC_JOB_STRICT_DOLLAR === 'true' || process.env.KC_JOB_STRICT_DOLLAR === '1';
+  }
+  if (process.env.KC_JOB_OPERATOR_CAPABILITIES) {
+    try {
+      const parsed = JSON.parse(process.env.KC_JOB_OPERATOR_CAPABILITIES);
+      if (Array.isArray(parsed)) {
+        job.operatorCapabilities = parsed;
+      } else {
+        logger.services.warn('KC_JOB_OPERATOR_CAPABILITIES must be a JSON array -- discarding');
+      }
+    } catch {
+      logger.services.warn('Failed to parse KC_JOB_OPERATOR_CAPABILITIES environment variable');
     }
   }
 

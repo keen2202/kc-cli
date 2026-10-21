@@ -1,9 +1,14 @@
 # AGP 受控实验运行时（Experiment Runtime）Spec
 
 > 依据：`docs/specs/product-identity.md` v3.3 承诺、`docs/specs/audit-remediation-round3-spec.md` H8/T09、`docs/specs/harness-evolution-hardening-spec.md`、2026-09-13 对 `src/agp/**` / `bootstrap` / `prompts` / `query` 的只读核查
-> Generated: 2026-09-13 | Version: 1.0（设计已批准，待实施） | Status: `pending implementation`
+> Generated: 2026-09-13 | Version: 1.0（设计已批准） | Status: `implemented (review)` — see JTR tasks JT-13–JT-17
 > Scope: `src/experiments/**`、`scripts/agp/**`、`scripts/eval/**`、`src/query/**`、`src/api/prompts/**`、`src/bootstrap/**`、`test/experiments/**`、`test/agp-lab/**`
 > 原则基线：**默认关闭 · 离线演化 · 证据晋升 · 会话锁定 · 可回滚 · 不阻塞主任务**
+>
+> **2026-10 实施复核：** 离线实验运行时（`src/experiments/catalog.ts`、`runtime.ts`）、
+> `scripts/agp/**` 证据/晋升事务、`scripts/eval/**` oracle 与 lab 测试已实现，默认关闭；
+> 旧的无身份证据只读且不可晋升。真实 agent 对照评估与晋升（JT-17）仍需外部 provider/预算授权，
+> G-lab 未达成；本文不宣称任何生产实验收益。
 
 ---
 

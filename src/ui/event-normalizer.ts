@@ -31,6 +31,7 @@ export type CanonicalEventType =
   | 'summary_response'
   | 'planning_decision'
   | 'patch_guarantee'
+  | 'job_outcome'
   | 'thinking_delta'
   | 'text_delta'
   | 'inter_agent_message'
@@ -67,6 +68,8 @@ const AGENT_PREFIX_MAP: Record<string, CanonicalEventType> = {
   'agent:summary_response': 'summary_response',
   'agent:planning_decision': 'planning_decision',
   'agent:patch_guarantee': 'patch_guarantee',
+  // JT-06: terminal, versioned job result (succeeded/unverified/unresolved/…).
+  'agent:job_outcome': 'job_outcome',
   'agent:inter_agent_message': 'inter_agent_message',
 };
 

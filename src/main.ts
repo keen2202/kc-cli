@@ -15,6 +15,8 @@ import {
 } from './utils/exit-codes.js';
 import { installGlobalCrashGuards } from './utils/crash-guards.js';
 import { createSerialQueue } from './utils/async-helpers.js';
+import { exitCodeForJobRun } from './query/jobExit.js';
+import type { JobOutcome } from './query/protocol.js';
 
 import { profileCheckpoint, getProfileReport } from './bootstrap/profiler.js';
 import { getState, updateState } from './bootstrap/state.js';
@@ -47,6 +49,24 @@ let currentSpinner: Spinner | null = null;
 
 const crashGuards = installGlobalCrashGuards();
 
+/** One-line human summary of a terminal job outcome (non-JSON entry points). */
+function formatJobOutcome(outcome: JobOutcome): string {
+  const label =
+    outcome.status === 'succeeded'
+      ? chalk.green('succeeded')
+      : outcome.status === 'cancelled'
+        ? chalk.yellow('cancelled')
+        : outcome.status === 'unverified'
+          ? chalk.yellow('unverified')
+          : outcome.status === 'unresolved'
+            ? chalk.red('unresolved')
+            : outcome.status === 'blocked'
+              ? chalk.red('blocked')
+              : chalk.red('failed');
+  const files = outcome.modifiedFiles.length > 0 ? `, ${outcome.modifiedFiles.length} file(s) changed` : '';
+  return `\n${label} — ${outcome.stopReason}${files}`;
+}
+
 // ── JSON output mode ──
 
 async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined, pretty: boolean): Promise<void> {
@@ -71,6 +91,9 @@ async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined,
   // just print something. `process.exitCode` (rather than process.exit) is used
   // so buffered stdout is still flushed before the process ends.
   const outcome = createRunOutcome();
+  // JT-06: the versioned per-job outcomes are authoritative once present; the
+  // legacy accumulator still records failures for jobs with no outcome.
+  const jobOutcomes: import('./query/protocol.js').JobOutcome[] = [];
 
   const runOne = async (text: string): Promise<void> => {
     try {
@@ -78,13 +101,16 @@ async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined,
         if (isFailureEvent(event)) {
           markFailed(outcome, event.type);
         }
+        if (event.type === 'agent:job_outcome') {
+          jobOutcomes.push((event as { outcome: import('./query/protocol.js').JobOutcome }).outcome);
+        }
         emit(event);
       }
     } catch (error) {
       markFailed(outcome, `submitMessage: ${getErrorMessage(error)}`);
       emit({ type: 'error', error: { message: getErrorMessage(error) }, timestamp: Date.now() });
     }
-    process.exitCode = exitCodeFor(outcome);
+    process.exitCode = exitCodeForJobRun(outcome, jobOutcomes);
   };
 
   if (prompt) {
@@ -99,11 +125,22 @@ async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined,
     // their events and emitting duplicate `sequence` values.
     const queue = createSerialQueue();
 
+    const drained = new Promise<void>((resolve) => {
+      rl.once('close', resolve);
+    });
+
     rl.on('line', (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
       void queue.push(() => runOne(trimmed));
     });
+
+    // JT-06/JT-13: on stdin EOF, wait for every queued job (and therefore its
+    // finalizer/ledger write) before setting the aggregate exit code. Using
+    // process.exitCode (not process.exit) lets stdout drain.
+    await drained;
+    await queue.push(async () => undefined);
+    process.exitCode = exitCodeForJobRun(outcome, jobOutcomes);
   }
 }
 
@@ -114,11 +151,15 @@ async function executePrompt(queryEngine: QueryEngine, prompt: string) {
 
   // R3: permission denials / agent errors used to leave the exit code at 0.
   const outcome = createRunOutcome();
+  const jobOutcomes: JobOutcome[] = [];
 
   try {
     for await (const event of queryEngine.submitMessage(prompt)) {
       if (isFailureEvent(event)) {
         markFailed(outcome, event.type);
+      }
+      if (event.type === 'agent:job_outcome') {
+        jobOutcomes.push((event as { outcome: JobOutcome }).outcome);
       }
       handleStreamEvent(event);
     }
@@ -130,8 +171,9 @@ async function executePrompt(queryEngine: QueryEngine, prompt: string) {
     process.exit(EXIT.FAILURE);
   }
 
-  if (outcome.failed) {
-    process.exit(EXIT.FAILURE);
+  const exitCode = exitCodeForJobRun(outcome, jobOutcomes);
+  if (exitCode !== EXIT.OK) {
+    process.exit(exitCode);
   }
 }
 
@@ -199,6 +241,12 @@ function handleStreamEvent(event: AgentEvent | StreamEvent): void {
 
       case 'agent:complete':
         console.log();
+        break;
+
+      // JT-06: the loop ending is not a success claim. Print the versioned
+      // outcome (including unverified/blocked/unresolved) for text consumers.
+      case 'agent:job_outcome':
+        console.log(formatJobOutcome(event.outcome));
         break;
     }
   } else {
@@ -569,10 +617,10 @@ function registerCrashSnapshot(queryEngine: QueryEngine): void {
 }
 
 main({
-  onInteractiveUI: async ({ queryEngine, provider, model, maxTurns, resumedSession }) => {
+  onInteractiveUI: async ({ queryEngine, provider, model, maxTurns, resumedSession, recoveryNotes }) => {
     registerCrashSnapshot(queryEngine);
     const { renderInkUI } = await import('./ui/renderer.js');
-    renderInkUI({ queryEngine, provider, model, maxTurns, resumedSession });
+    renderInkUI({ queryEngine, provider, model, maxTurns, resumedSession, recoveryNotes });
   },
   onRunREPL: runREPL,
   onExecutePrompt: (queryEngine, prompt) => {

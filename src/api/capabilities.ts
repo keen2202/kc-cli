@@ -557,3 +557,296 @@ export function hasCapability(provider: string, capability: keyof ProviderCapabi
 export function getMaxContextWindow(provider: string, model?: string): number {
   return getCapabilities(provider, model).maxContextWindow;
 }
+
+// ── Static capability registry & provider/model selection (JT-20) ──────────
+//
+// The tables above answer "what can this provider/model do" but a caller
+// cannot tell an explicit registry entry from the permissive
+// DEFAULT_CAPABILITIES fallback. Trusted job readiness must not treat that
+// fallback as verified capability data, so the helpers below add an explicit
+// source label and keep operator-supplied declarations separate.
+
+/**
+ * Explicit source table for capability data.
+ * - `registry`: shipped, statically reviewed data (not a live-provider claim).
+ * - `operator`: supplied in operator configuration; NEVER marked verified.
+ */
+export const MODEL_CAPABILITY_SOURCES = {
+  registry: {
+    verified: true,
+    description: 'shipped static model registry (not a live-provider verification)',
+  },
+  operator: {
+    verified: false,
+    description: 'operator-supplied declaration, unverified',
+  },
+} as const;
+
+export type ModelCapabilitySource = keyof typeof MODEL_CAPABILITY_SOURCES;
+
+/** Operator-supplied model capability declaration (custom/self-hosted models). */
+export interface OperatorModelCapability {
+  provider: string;
+  model: string;
+  supportsToolUse: boolean;
+  supportsStreamingToolCalls?: boolean;
+  maxContextWindow?: number;
+  maxOutputTokens?: number;
+}
+
+/** A capability record with an explicit provenance label. */
+export interface ModelCapabilityRecord {
+  provider: string;
+  model: string;
+  source: ModelCapabilitySource;
+  /** Only shipped registry rows can be verified; operator rows are always false. */
+  verified: boolean;
+  supportsToolUse: boolean;
+  supportsStreamingToolCalls: boolean;
+  maxContextWindow: number;
+  maxOutputTokens: number;
+}
+
+function modelRegistryKey(provider: string, model: string): string {
+  return `${provider}/${model}`;
+}
+
+/**
+ * Model ids the registry actually declares (defaults, supported lists and
+ * model-specific overrides). Anything else is "unknown capability", never
+ * silently treated as the permissive provider fallback.
+ */
+const REGISTRY_KNOWN_MODELS: ReadonlySet<string> = new Set<string>([
+  ...(Object.keys(PROVIDER_MODELS) as LLMProvider[]).flatMap((provider) => {
+    const info = PROVIDER_MODELS[provider];
+    const keys = info.supported.map((model) => modelRegistryKey(provider, model));
+    if (info.default) keys.push(modelRegistryKey(provider, info.default));
+    return keys;
+  }),
+  ...Object.keys(MODEL_OVERRIDES),
+]);
+
+/** Whether the shipped registry has an explicit row for provider/model. */
+export function isModelKnownToRegistry(provider: string, model: string): boolean {
+  if (!model) return false;
+  return REGISTRY_KNOWN_MODELS.has(modelRegistryKey(provider, model));
+}
+
+function providersForModel(model: string): LLMProvider[] {
+  if (!model) return [];
+  return (Object.keys(PROVIDER_MODELS) as LLMProvider[]).filter((provider) => {
+    const info = PROVIDER_MODELS[provider];
+    return (
+      info.default === model ||
+      info.supported.includes(model) ||
+      Object.prototype.hasOwnProperty.call(MODEL_OVERRIDES, modelRegistryKey(provider, model))
+    );
+  });
+}
+
+/**
+ * Resolve a capability record for one provider/model, preferring the shipped
+ * registry over an operator declaration. Returns `undefined` when neither
+ * source knows the model — callers must fail closed for strict jobs.
+ */
+export function getModelCapabilityRecord(
+  provider: string,
+  model: string,
+  operator?: OperatorModelCapability,
+): ModelCapabilityRecord | undefined {
+  if (!model) return undefined;
+  const base = getCapabilities(provider, model);
+
+  if (isModelKnownToRegistry(provider, model)) {
+    return {
+      provider,
+      model,
+      source: 'registry',
+      verified: MODEL_CAPABILITY_SOURCES.registry.verified,
+      supportsToolUse: base.supportsToolUse,
+      supportsStreamingToolCalls: base.supportsStreamingToolCalls,
+      maxContextWindow: base.maxContextWindow,
+      maxOutputTokens: base.maxOutputTokens,
+    };
+  }
+
+  if (operator && operator.provider === provider && operator.model === model) {
+    return {
+      provider,
+      model,
+      source: 'operator',
+      // Never flip this to true: operator data is a declaration, not evidence.
+      verified: MODEL_CAPABILITY_SOURCES.operator.verified,
+      supportsToolUse: operator.supportsToolUse,
+      supportsStreamingToolCalls:
+        operator.supportsStreamingToolCalls ?? base.supportsStreamingToolCalls,
+      maxContextWindow: operator.maxContextWindow ?? base.maxContextWindow,
+      maxOutputTokens: operator.maxOutputTokens ?? base.maxOutputTokens,
+    };
+  }
+
+  return undefined;
+}
+
+export type ModelSelectionSource = 'explicit' | 'configured' | 'provider-default';
+
+export type ModelSelectionIssueCode =
+  | 'unknown-provider'
+  | 'provider-requires-explicit-model'
+  | 'incompatible-explicit-model';
+
+export interface ModelSelectionIssue {
+  code: ModelSelectionIssueCode;
+  detail: string;
+  fix: string;
+}
+
+export interface ResolveProviderModelInput {
+  provider: string;
+  /** Model from config/CLI, before provider-compatibility handling. */
+  requestedModel: string;
+  /** True only when the operator explicitly selected the model (CLI/env/config layer). */
+  modelExplicit: boolean;
+}
+
+export interface ModelSelection {
+  provider: string;
+  requestedModel: string;
+  model: string;
+  source: ModelSelectionSource;
+  /** Set when a non-explicit model was replaced to avoid cross-provider inheritance. */
+  replacedModel?: string;
+  issue?: ModelSelectionIssue;
+}
+
+/**
+ * Resolve the effective model for a provider.
+ *
+ * - An explicitly selected model is never silently rewritten; an incompatible
+ *   explicit choice returns an issue so the caller can block instead.
+ * - A config default inherited from another provider (the historical
+ *   `KC_PROVIDER` switch bug) is replaced by the provider's known default.
+ * - A provider with no known default (openai-compatible) requires an explicit
+ *   model; Ollama keeps the model tag namespace open but never auto-pulls.
+ */
+export function resolveProviderModelSelection(
+  input: ResolveProviderModelInput,
+): ModelSelection {
+  const provider = input.provider;
+  const requestedModel = input.requestedModel?.trim() ?? '';
+  const info = (PROVIDER_MODELS as Record<string, ProviderModelInfo | undefined>)[provider];
+
+  if (!info) {
+    return {
+      provider,
+      requestedModel,
+      model: requestedModel,
+      source: input.modelExplicit && requestedModel ? 'explicit' : 'configured',
+      issue: {
+        code: 'unknown-provider',
+        detail: `Unknown provider "${provider}".`,
+        fix: `Choose one of: ${Object.keys(PROVIDER_MODELS).join(', ')}.`,
+      },
+    };
+  }
+
+  const defaultModel = info.default?.trim() ?? '';
+
+  if (input.modelExplicit && requestedModel) {
+    if (info.supported.length > 0 && !isModelKnownToRegistry(provider, requestedModel)) {
+      const owners = providersForModel(requestedModel).filter((owner) => owner !== provider);
+      if (owners.length > 0) {
+        return {
+          provider,
+          requestedModel,
+          model: requestedModel,
+          source: 'explicit',
+          issue: {
+            code: 'incompatible-explicit-model',
+            detail:
+              `Model "${requestedModel}" belongs to ${owners.join(', ')}, not "${provider}". ` +
+              'An explicit model is never silently rewritten.',
+            fix:
+              `Pass --model with a ${provider} model (e.g. "${defaultModel || info.supported[0]}") ` +
+              'or change the provider.',
+          },
+        };
+      }
+    }
+    return { provider, requestedModel, model: requestedModel, source: 'explicit' };
+  }
+
+  if (!requestedModel) {
+    if (defaultModel) {
+      return { provider, requestedModel, model: defaultModel, source: 'provider-default' };
+    }
+    return {
+      provider,
+      requestedModel,
+      model: '',
+      source: 'configured',
+      issue: {
+        code: 'provider-requires-explicit-model',
+        detail: `Provider "${provider}" has no known default model.`,
+        fix: 'Pass --model (or set model in settings) to select one explicitly.',
+      },
+    };
+  }
+
+  if (isModelKnownToRegistry(provider, requestedModel)) {
+    return { provider, requestedModel, model: requestedModel, source: 'configured' };
+  }
+
+  const owners = providersForModel(requestedModel).filter((owner) => owner !== provider);
+  if (owners.length > 0) {
+    if (defaultModel) {
+      return {
+        provider,
+        requestedModel,
+        model: defaultModel,
+        source: 'provider-default',
+        replacedModel: requestedModel,
+      };
+    }
+    return {
+      provider,
+      requestedModel,
+      model: requestedModel,
+      source: 'configured',
+      issue: {
+        code: 'provider-requires-explicit-model',
+        detail:
+          `Configured model "${requestedModel}" belongs to ${owners.join(', ')} and ` +
+          `provider "${provider}" has no known compatible default.`,
+        fix: 'Pass --model with a model supported by this provider.',
+      },
+    };
+  }
+
+  // Open-ended providers (Ollama / openai-compatible) accept custom tags.
+  if (info.supported.length === 0) {
+    return { provider, requestedModel, model: requestedModel, source: 'configured' };
+  }
+
+  if (defaultModel) {
+    return {
+      provider,
+      requestedModel,
+      model: defaultModel,
+      source: 'provider-default',
+      replacedModel: requestedModel,
+    };
+  }
+
+  return {
+    provider,
+    requestedModel,
+    model: requestedModel,
+    source: 'configured',
+    issue: {
+      code: 'provider-requires-explicit-model',
+      detail: `Provider "${provider}" cannot resolve model "${requestedModel}".`,
+      fix: 'Pass --model with a model supported by this provider.',
+    },
+  };
+}

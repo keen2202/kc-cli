@@ -3,7 +3,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { exec } from 'node:child_process';
+import { exec, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
   ExecutionEnv,
@@ -20,6 +20,7 @@ import { logger } from './logger.js';
 import { getErrorMessage, isAbortError } from '../utils/errors.js';
 import { buildSafeEnv } from '../utils/env-sanitize.js';
 import { withFileLock } from './file-lock.js';
+import { registerChildProcess, unregisterChildProcess } from './process-registry.js';
 import { createTracedExecutionEnv } from './execution-env.js';
 
 const execAsync = promisify(exec);
@@ -187,7 +188,116 @@ export class LocalFileSystem implements FileSystem {
 }
 
 export class LocalShell implements Shell {
+  /**
+   * JT-09: exec with whole-tree termination. The shell is spawned as a process
+   * group (POSIX) or killed via `taskkill /T` (Windows) so a grandchild cannot
+   * survive a timeout/abort and keep writing after the job ended.
+   */
+  private execWithTreeKill(command: string, options: ShellOptions): Promise<ShellResult> {
+    return new Promise<ShellResult>((resolve) => {
+      const child = spawn(command, {
+        shell: true,
+        cwd: options.cwd,
+        env: options.env ?? buildSafeEnv(),
+        windowsHide: true,
+        // POSIX: become a process-group leader so kill(-pid) reaches descendants.
+        detached: process.platform !== 'win32',
+      });
+
+      let stdout = '';
+      let stderr = '';
+      let timedOut = false;
+      let aborted = false;
+      let spawnError: Error | null = null;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // JT-09: report-only survivor registry (never auto-killed).
+      let registryFile: string | null = null;
+
+      const append = (current: string, chunk: Buffer | string): string => {
+        const next = current + String(chunk);
+        return next.length > DEFAULT_MAX_BUFFER ? next.slice(0, DEFAULT_MAX_BUFFER) : next;
+      };
+
+      const killTree = (): void => {
+        const pid = child.pid;
+        if (!pid) return;
+        if (process.platform === 'win32') {
+          try {
+            spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+          } catch {
+            /* fall through to child.kill */
+          }
+        } else {
+          try {
+            process.kill(-pid, 'SIGKILL');
+          } catch {
+            /* group already gone */
+          }
+        }
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* already exited */
+        }
+      };
+
+      const finish = (exitCode: number, signal: NodeJS.Signals | null): void => {
+        if (settled) return;
+        settled = true;
+        unregisterChildProcess(registryFile);
+        registryFile = null;
+        if (timer !== undefined) clearTimeout(timer);
+        options.signal?.removeEventListener('abort', onAbort);
+        const status: NonNullable<ShellResult['status']> = timedOut
+          ? 'timed_out'
+          : aborted
+            ? 'cancelled'
+            : spawnError
+              ? 'spawn_error'
+              : 'completed';
+        if (status !== 'completed' || exitCode !== 0) {
+          logger.services.warn(
+            `[shell] Tree-killed command (${status}, exit ${exitCode}${signal ? `, signal ${signal}` : ''}): ` +
+              command.slice(0, 200),
+          );
+        }
+        resolve({ stdout, stderr, exitCode, status });
+      };
+
+      const onAbort = (): void => {
+        aborted = true;
+        killTree();
+      };
+
+      child.stdout?.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk); });
+      child.stderr?.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk); });
+      if (child.pid) {
+        registryFile = registerChildProcess({ pid: child.pid, commandPreview: command });
+      }
+      child.on('error', (error: Error) => {
+        spawnError = error;
+        finish(1, null);
+      });
+      child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+        finish(typeof code === 'number' ? code : 1, signal);
+      });
+
+      if (options.timeout !== undefined) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          killTree();
+        }, Math.max(1, options.timeout));
+      }
+      if (options.signal) {
+        if (options.signal.aborted) onAbort();
+        else options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+  }
+
   async exec(command: string, options: ShellOptions): Promise<ShellResult> {
+    if (options.killTree) return this.execWithTreeKill(command, options);
     try {
       const { stdout, stderr } = await execAsync(command, {
         cwd: options.cwd,

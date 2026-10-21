@@ -178,6 +178,11 @@ interface AppOpenCodeProps {
   maxTurns: number;
   /** Session restored by kc --continue/--resume; seeded into the transcript once. */
   resumedSession?: ResumedSession;
+  /**
+   * JT-09: one-line summaries of interrupted jobs found at startup. Seeded as
+   * system notices so a crash is visible in the UI, not only on stderr.
+   */
+  recoveryNotes?: string[];
 }
 
 /** Normalize an Ink (input, key) pair into a KeypressEvent for the focus stack. */
@@ -233,7 +238,7 @@ function toKeypressEvent(input: string, key: any): KeypressEvent {
   return { name, ctrl: !!key.ctrl, meta: !!key.meta, shift: !!key.shift, isPrintable: printable };
 }
 
-function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, resumedSession }: AppOpenCodeProps) {
+function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, resumedSession, recoveryNotes }: AppOpenCodeProps) {
   // Create event bus and keybinding manager (stable across renders)
   const eventBus = useMemo(() => new UIEventBus(), []);
   const keybindingManager = useMemo(() => createDefaultKeybindings(), []);
@@ -370,6 +375,22 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
     setTurnCount(resumedSession.turnCount);
     setSessionId(resumedSession.sessionId);
   }, [resumedSession, setMessages]);
+
+  // JT-09: surface crash-recovery findings from startup as transcript notices.
+  // Seeded once; these are informational (never synthesized tool results).
+  const recoverySeededRef = useRef(false);
+  useEffect(() => {
+    if (!recoveryNotes || recoveryNotes.length === 0 || recoverySeededRef.current) return;
+    recoverySeededRef.current = true;
+    recoveryNotes.forEach((note, index) => {
+      addMessage({
+        id: `job_recovery_${index}_${Date.now()}`,
+        role: 'system',
+        content: note,
+        timestamp: Date.now(),
+      });
+    });
+  }, [recoveryNotes, addMessage]);
 
   // Register the interactive authorization handler with the engine.
   //
@@ -1364,9 +1385,11 @@ interface AppRootProps {
   themeName?: string;
   /** Session restored by kc --continue/--resume before the UI started. */
   resumedSession?: ResumedSession;
+  /** JT-09: interrupted-job notices reported at startup. */
+  recoveryNotes?: string[];
 }
 
-export function AppRoot({ queryEngine, provider, model, maxTurns, themeName, resumedSession }: AppRootProps) {
+export function AppRoot({ queryEngine, provider, model, maxTurns, themeName, resumedSession, recoveryNotes }: AppRootProps) {
   return (
     <ThemeProvider initialTheme={themeName || DEFAULT_THEME}>
       <AppOpenCode
@@ -1375,6 +1398,7 @@ export function AppRoot({ queryEngine, provider, model, maxTurns, themeName, res
         model={model || 'unknown'}
         maxTurns={maxTurns || 50}
         resumedSession={resumedSession}
+        recoveryNotes={recoveryNotes}
       />
     </ThemeProvider>
   );

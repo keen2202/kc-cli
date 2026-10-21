@@ -32,12 +32,19 @@ import {
   capMessageQueue,
   resolveTimeoutMs,
 } from './backend-shared.js';
+import { WorkspaceLeaseManager, WorkspaceLeaseError, type WorkspaceLease } from '../workspace-lease.js';
 
 // Async context store for sub-agent isolation
 const agentContextStore = new AsyncLocalStorage<SubAgentRuntime>();
 
 // Cached QueryEngine class to avoid repeated dynamic import on every spawn
-let CachedQueryEngine: (new (config: Record<string, unknown>, tools: unknown[]) => QueryEngineLike) | null = null;
+let CachedQueryEngine:
+  | (new (
+      config: Record<string, unknown>,
+      tools: unknown[],
+      deps?: Record<string, unknown>,
+    ) => QueryEngineLike)
+  | null = null;
 
 /**
  * Reset the cached QueryEngine (for testing)
@@ -71,18 +78,102 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
   private parentContexts = new Map<string, ToolUseContext>();
   /** Per-agent trace reused across report follow-up turns. */
   private executionTraces = new Map<string, ExecutionTrace>();
+  /** JT-10: workspace leases held by running sub-agents. */
+  private leaseManager: WorkspaceLeaseManager | null;
+  private workspaceLeases = new Map<string, WorkspaceLease>();
+  /**
+   * JT-10: enforce isolation for writing sub-agents (production). Disabled for
+   * bare backend constructions/tests so legacy shared-cwd callers keep working.
+   */
+  private readonly enforceWorkspaceIsolation: boolean;
+  /** Agent currently using the shared directory as a single writer. */
+  private sharedWriterAgentId: string | null = null;
 
   constructor(
     eventBus: EventBus,
     allTools: ToolDefinition[],
     parentPermissionMode: PermissionMode,
-    parentCwd: string
+    parentCwd: string,
+    leaseManager?: WorkspaceLeaseManager | null,
+    options: { enforceWorkspaceIsolation?: boolean } = {},
   ) {
     super();
     this.eventBus = eventBus;
     this.allTools = new Map(allTools.map((t) => [t.name, t]));
     this.parentPermissionMode = parentPermissionMode;
     this.parentCwd = parentCwd;
+    this.leaseManager = leaseManager ?? null;
+    this.enforceWorkspaceIsolation = options.enforceWorkspaceIsolation ?? false;
+  }
+
+  /**
+   * Whether this child's filtered toolset can modify the workspace.
+   * Unknown/unannotated tools are treated as write-capable (fail-safe); only
+   * tools marked read-only (or on the explicit read-only list) may share.
+   */
+  private toolsMayWrite(tools: readonly ToolDefinition[]): boolean {
+    const explicitReadOnly = new Set([
+      'FileRead', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'LSP', 'Config',
+      'Monitor', 'TodoWrite', 'AskUser', 'TaskList', 'TaskGet',
+    ]);
+    return tools.some((tool) => {
+      if (explicitReadOnly.has(tool.name)) return false;
+      if (!tool.isReadOnly) return true;
+      try {
+        return tool.isReadOnly({} as never) !== true;
+      } catch {
+        return true;
+      }
+    });
+  }
+
+  /** JT-10: only one shared-directory writer at a time. */
+  private markSharedWriter(agentId: string): boolean {
+    if (this.sharedWriterAgentId !== null) return false;
+    this.sharedWriterAgentId = agentId;
+    return true;
+  }
+
+  private releaseSharedWriter(agentId: string): void {
+    if (this.sharedWriterAgentId === agentId) this.sharedWriterAgentId = null;
+  }
+
+  /** JT-10: the lease held by a sub-agent, if any. */
+  getWorkspaceLease(agentId: string): WorkspaceLease | null {
+    return this.workspaceLeases.get(agentId) ?? null;
+  }
+
+  /** JT-10: all leases currently held by sub-agents of this backend. */
+  listWorkspaceLeases(): WorkspaceLease[] {
+    return [...this.workspaceLeases.values()];
+  }
+
+  /**
+   * Release a sub-agent's own lease. Retained leases (completed agents) stay on
+   * disk for review until explicitly released.
+   */
+  async releaseWorkspaceLease(agentId: string): Promise<boolean> {
+    const lease = this.workspaceLeases.get(agentId);
+    if (!lease || !this.leaseManager) return false;
+    const released = await this.leaseManager.release(lease.leaseId, lease.ownerToken);
+    this.workspaceLeases.delete(agentId);
+    return released;
+  }
+
+  /**
+   * Merge a sub-agent's worktree into the parent workspace (explicit delivery).
+   * Requires operator authorization; the lease stays on disk for review until
+   * released.
+   */
+  async mergeWorkspaceLease(
+    agentId: string,
+    options: { authorized?: boolean } = {},
+  ): Promise<import('../workspace-lease.js').MergeResult> {
+    const lease = this.workspaceLeases.get(agentId);
+    if (!lease || !this.leaseManager) {
+      throw new Error(`No workspace lease for agent ${agentId}`);
+    }
+    return this.leaseManager.mergeToParent(lease, options);
   }
 
   /**
@@ -102,27 +193,89 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         config.permissions
       );
 
+      // Build allowed tool list first: the isolation policy depends on whether
+      // this child can modify the workspace.
+      const parentTools = Array.from(this.allTools.keys()) as ToolName[];
+      const allowedToolNames = buildChildToolAllowList(parentTools, {
+        tools: config.tools,
+        deniedTools: config.deniedTools,
+      });
+      const allowedToolNamesSet = new Set(allowedToolNames);
+      const childTools = Array.from(this.allTools.values()).filter((tool) =>
+        allowedToolNamesSet.has(tool.name as ToolName)
+      );
+      const writeCapable = this.toolsMayWrite(childTools);
+
       // Determine child working directory
-      const childCwd = config.cwd || this.parentCwd;
+      let childCwd = config.cwd || this.parentCwd;
+
+      // JT-10: a writing sub-agent gets its own Git worktree lease. When the
+      // workspace is not a Git repository, an enforced run allows a single
+      // shared-directory writer and rejects a second one instead of silently
+      // letting two writers race.
+      const isolationRequested = config.workspaceIsolation === true;
+      const isolationDisabled = config.workspaceIsolation === false;
+      if (isolationRequested || (this.enforceWorkspaceIsolation && writeCapable && !isolationDisabled)) {
+        try {
+          this.leaseManager ??= new WorkspaceLeaseManager({ workspaceRoot: this.parentCwd });
+          const lease = await this.leaseManager.acquire({
+            jobId: `sub-${agentId}`.replace(/[^A-Za-z0-9._-]/g, '-'),
+            ownerToken: `agent:${agentId}`,
+            mode: 'worktree',
+          });
+          this.workspaceLeases.set(agentId, lease);
+          childCwd = lease.worktreePath!;
+        } catch (error) {
+          // Match by stable code, not class identity: injected managers/tests
+          // may load a different module instance of WorkspaceLeaseError.
+          const code =
+            (error as { code?: string }).code ??
+            (error instanceof WorkspaceLeaseError ? error.code : 'worktree_create_failed');
+          if (code === 'not_a_git_repo' && this.enforceWorkspaceIsolation && !isolationRequested) {
+            // Non-Git workspace: exactly one writing sub-agent may use the
+            // shared directory; a concurrent writer is blocked.
+            if (!this.markSharedWriter(agentId)) {
+              return {
+                agentId,
+                success: false,
+                error:
+                  'Workspace isolation is enforced, the workspace is not a Git repository, and ' +
+                  'another writing sub-agent already uses the shared directory. ' +
+                  'Wait for it to finish or run the workspace under Git.',
+                queryEngine: null,
+              };
+            }
+          } else {
+            return {
+              agentId,
+              success: false,
+              error:
+                'Workspace isolation was requested but no lease could be created ' +
+                `(${error instanceof Error ? error.message : String(error)}). ` +
+                'A writing sub-agent will not share the parent workspace.',
+              queryEngine: null,
+            };
+          }
+        }
+      } else if (this.enforceWorkspaceIsolation && writeCapable && isolationDisabled) {
+        // Explicitly opted out of isolation: still never allow two writers.
+        if (!this.markSharedWriter(agentId)) {
+          return {
+            agentId,
+            success: false,
+            error:
+              'Workspace isolation was explicitly disabled, but another writing sub-agent is ' +
+              'already using the shared directory. Serialize write agents or enable isolation.',
+            queryEngine: null,
+          };
+        }
+      }
 
       // Create scoped state for per-agent isolation
       const scopedState = createScopedState(getState(), {
         cwd: childCwd,
         permissionMode: childPermissionMode,
       });
-
-      // Build allowed tool list
-      const parentTools = Array.from(this.allTools.keys()) as ToolName[];
-      const allowedToolNames = buildChildToolAllowList(parentTools, {
-        tools: config.tools,
-        deniedTools: config.deniedTools,
-      });
-
-      // Filter tools - use Set for O(1) lookup instead of O(n) Array.includes
-      const allowedToolNamesSet = new Set(allowedToolNames);
-      const childTools = Array.from(this.allTools.values()).filter((tool) =>
-        allowedToolNamesSet.has(tool.name as ToolName)
-      );
 
       // Create runtime (shared builder supplies abortController + counters)
       const runtime = createSubAgentRuntime(agentId, config, startedAt);
@@ -168,7 +321,17 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
             maxBudgetUsd: null,
             systemPrompt: config.systemPrompt,
           },
-          childTools
+          childTools,
+          // JT-12: a sub-agent shares the parent's budget ledger/profile, so a
+          // job cannot multiply its budget by spawning children.
+          {
+            ...(parentContext.budgetLeaseLedger
+              ? { budgetLeaseLedger: parentContext.budgetLeaseLedger }
+              : {}),
+            ...(parentContext.budgetPriceProfile
+              ? { leasePriceProfile: parentContext.budgetPriceProfile }
+              : {}),
+          },
         );
 
         runtime.queryEngine = qe;
@@ -203,6 +366,20 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         queryEngine,
       };
     } catch (error) {
+      // A lease acquired before a later failure must not be left dangling.
+      const lease = this.workspaceLeases.get(agentId);
+      if (lease && this.leaseManager) {
+        try {
+          await this.leaseManager.release(lease.leaseId, lease.ownerToken);
+        } catch (releaseError) {
+          logger.orchestrator.warn(
+            `[in-process] Failed to release workspace lease ${lease.leaseId}: ` +
+              `${releaseError instanceof Error ? releaseError.message : String(releaseError)}`,
+          );
+        }
+        this.workspaceLeases.delete(agentId);
+      }
+      this.releaseSharedWriter(agentId);
       return {
         agentId,
         success: false,
@@ -241,6 +418,8 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
 
         let lastAssistantMessage = '';
         let hasToolCalls = false;
+        /** JT-06: child job outcome (authoritative over "loop ended"). */
+        let childJobOutcome: import('../../query/protocol.js').JobOutcome | undefined;
 
         for await (const rawEvent of eventGenerator) {
           // Check if aborted
@@ -266,6 +445,8 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
           } else if (event.type === 'agent:tool_completed') {
             const tokensUsed = Number(event.result?.metadata?.tokensUsed) || 0;
             runtime.totalTokensUsed += tokensUsed;
+          } else if (event.type === 'agent:job_outcome') {
+            childJobOutcome = (event as { outcome?: import('../../query/protocol.js').JobOutcome }).outcome;
           }
         }
 
@@ -290,12 +471,17 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
           const result: SubAgentResult = {
             agentId,
             name: config.name,
-            success: true,
+            // JT-06: the child's job outcome outranks "the loop ended normally".
+            success: childJobOutcome ? childJobOutcome.status === 'succeeded' : true,
             output: lastAssistantMessage || 'No output generated',
             toolUseCount: runtime.toolUseCount,
             totalTokensUsed: runtime.totalTokensUsed,
             duration,
-            meta: { executionTrace, trace: executionTrace },
+            meta: {
+              executionTrace,
+              trace: executionTrace,
+              ...(childJobOutcome ? { jobOutcome: childJobOutcome } : {}),
+            },
           };
 
           this.terminalGuard.emitOnce(agentId, this.eventBus, {
@@ -322,6 +508,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         // Only clean up when this loop is genuinely terminal.
         if (runtime.status !== 'running') {
           this.activeAgents.delete(agentId);
+          this.releaseSharedWriter(agentId);
         }
         const gated = Boolean(config.reportPolicy) ||
           (Array.isArray(config.checkpoints) && config.checkpoints.length > 0);
@@ -452,6 +639,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         });
 
       this.activeAgents.delete(agentId);
+      this.releaseSharedWriter(agentId);
       return true;
     }
 

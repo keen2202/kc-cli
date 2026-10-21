@@ -5,7 +5,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { type LabPaths } from './lab-paths';
+import { type LabPaths } from './lab-paths.js';
 
 export type DecisionAction = 'promote' | 'rollback' | 'reject' | 'archive';
 

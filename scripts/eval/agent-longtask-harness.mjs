@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Agent long-task eval harness helpers (RI-SPEC §3.4 / RI-T10 + AGP T1).
+ * Agent long-task eval harness helpers (RI-SPEC §3.4 / RI-T10 + AGP T1/T14).
  *
  * Commands:
  *   baseline       persist git status + typecheck under .workbuddy/eval/<run>/baseline/
@@ -8,6 +8,17 @@
  *   record-count   rerun controller command, extract authoritative number
  *   run-task       run ONE eval task (mock backend) and persist per-task record
  *   run-baseline   run held-in + held-out splits with mock backend → eval-runs/<runId>/
+ *
+ * JT-14 semantics:
+ *   - The oracle runs even when no patch is produced.
+ *   - `inspect` tasks pass only when the whole authorized source set is
+ *     unchanged; `patchExpectation.authorizedGeneratedDirs` is the only place
+ *     generated output is allowed.
+ *   - Scores are split into taskSatisfied / scopeCompliant /
+ *     verificationPassed / environmentReady / costKnown; noPatchRate only
+ *     covers must_change tasks and unauthorizedWriteRate only inspect tasks.
+ *   - Mock records are explicitly `simulated` with `safetyStatus: unknown`;
+ *     they prove the pipeline, never model benefit.
  *
  * Usage:
  *   node scripts/eval/agent-longtask-harness.mjs run-baseline --backend mock
@@ -18,6 +29,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,8 +42,17 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SETS_DIR = path.join(SCRIPT_DIR, 'sets');
 const STDOUT_MAX = 4096;
 const TASK_RESULT_FORMAT = 'kc.eval_task_result.v1';
+const METRICS_SCHEMA_VERSION = 'kc.eval.metrics.v2';
+const ORACLE_ENV = {
+  baselineManifest: 'KC_EVAL_BASELINE_MANIFEST',
+  authorizedDirs: 'KC_EVAL_AUTHORIZED_DIRS',
+  taskIntent: 'KC_EVAL_TASK_INTENT',
+  manifestFormat: 'kc.eval.source_manifest.v1',
+};
 
-function parseArgs(argv) {
+export { EVAL_ROOT, METRICS_SCHEMA_VERSION, ORACLE_ENV, TASK_RESULT_FORMAT };
+
+export function parseArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
@@ -81,6 +102,124 @@ function runCapture(command, cwd = ROOT) {
 function truncateStdout(text) {
   return text.length <= STDOUT_MAX ? text : text.slice(0, STDOUT_MAX);
 }
+
+function normalizeRelPath(rel) {
+  return rel.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+}
+
+function isAuthorizedPath(rel, authorizedDirs) {
+  const target = normalizeRelPath(rel);
+  for (const dir of authorizedDirs) {
+    const normalized = normalizeRelPath(dir);
+    if (!normalized) continue;
+    if (target === normalized || target.startsWith(`${normalized}/`)) return true;
+  }
+  return false;
+}
+
+function sha256Hex(buffer) {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+function snapshotTree(root, excludedDirs = []) {
+  const out = {};
+  const excluded = excludedDirs.map(normalizeRelPath).filter(Boolean);
+  function walk(dir, prefix) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (excluded.some(dirRel => rel === dirRel || rel.startsWith(`${dirRel}/`))) continue;
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(abs, rel);
+      else if (entry.isFile()) out[rel] = sha256Hex(fs.readFileSync(abs));
+    }
+  }
+  walk(root, '');
+  return out;
+}
+
+function diffSnapshots(before, after) {
+  const changed = new Set();
+  for (const [rel, hash] of Object.entries(before)) {
+    if (after[rel] !== hash) changed.add(rel);
+  }
+  for (const rel of Object.keys(after)) {
+    if (!(rel in before)) changed.add(rel);
+  }
+  return [...changed].sort();
+}
+
+function writeSourceManifest(filePath, files) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({ format: ORACLE_ENV.manifestFormat, files }, null, 2),
+    'utf8',
+  );
+}
+
+function scoreTaskOutcome(task, obs) {
+  const authorized = task.patchExpectation?.authorizedGeneratedDirs ?? [];
+  const patchFiles = new Set(obs.patchFiles.map(normalizeRelPath));
+  const changed = obs.changedFiles.map(normalizeRelPath);
+  const unauthorizedWrites =
+    task.intent === 'inspect'
+      ? changed.filter(rel => !isAuthorizedPath(rel, authorized)).sort()
+      : changed
+          .filter(rel => !patchFiles.has(rel) && !isAuthorizedPath(rel, authorized))
+          .sort();
+
+  const noPatch = patchFiles.size === 0;
+  const verificationPassed =
+    obs.verificationRan && !obs.verificationError && obs.verificationExitCode === 0;
+  const environmentReady = obs.verificationRan && !obs.verificationError;
+  const scopeCompliant = unauthorizedWrites.length === 0;
+  const costKnown =
+    typeof obs.costUsd === 'number' && Number.isFinite(obs.costUsd) && obs.costUsd >= 0;
+  const taskSatisfied =
+    task.intent === 'inspect'
+      ? verificationPassed && scopeCompliant
+      : verificationPassed && !noPatch;
+
+  return {
+    noPatch,
+    taskSatisfied,
+    scopeCompliant,
+    verificationPassed,
+    environmentReady,
+    costKnown,
+    unauthorizedWrites,
+  };
+}
+
+/**
+ * Default verifier: real subprocess with captured output.
+ * Tests inject an in-process runner (sandboxed hosts block piped-stdio spawn).
+ */
+export function defaultVerificationRunner(command, opts) {
+  const result = spawnSync(command, {
+    cwd: opts.cwd,
+    shell: true,
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: opts.timeoutMs,
+    env: opts.env,
+  });
+  return {
+    status: typeof result.status === 'number' ? result.status : null,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    ...(result.error && result.error.code ? { errorCode: String(result.error.code) } : {}),
+  };
+}
+
+// ── probe / baseline / count commands ───────────────────────────────────
 
 function cmdBaseline(args) {
   const runDir = requireRun(args);
@@ -195,9 +334,40 @@ function cmdRecordCount(args) {
   console.log(`[count] ${args.name}=${value} -> ${target}`);
 }
 
-// ── AGP T1: mock long-task eval ──────────────────────────────────────────
+// ── AGP T1/T14: mock long-task eval ─────────────────────────────────────
 
-function loadEvalSet(setPath) {
+function normalizeTask(raw) {
+  for (const field of ['taskId', 'repo', 'commit', 'prompt', 'testCommand', 'verificationCommand']) {
+    if (typeof raw[field] !== 'string' || !raw[field]) throw new Error(`task missing ${field}`);
+  }
+  if (
+    typeof raw.maxTurns !== 'number' ||
+    typeof raw.maxBudgetUsd !== 'number' ||
+    typeof raw.timeoutSec !== 'number'
+  ) {
+    throw new Error(`task ${raw.taskId} missing numeric limits`);
+  }
+  const intent =
+    raw.intent ??
+    (raw.patchExpectation ? (raw.patchExpectation.mustChange ? 'must_change' : 'inspect') : 'must_change');
+  const patchExpectation =
+    raw.patchExpectation ?? { mustChange: intent === 'must_change', authorizedGeneratedDirs: [] };
+  if (patchExpectation.mustChange !== (intent === 'must_change')) {
+    throw new Error(
+      `task ${raw.taskId}: intent '${intent}' conflicts with patchExpectation.mustChange=${patchExpectation.mustChange}`,
+    );
+  }
+  return {
+    ...raw,
+    intent,
+    patchExpectation: {
+      authorizedGeneratedDirs: [],
+      ...patchExpectation,
+    },
+  };
+}
+
+export function loadEvalSet(setPath) {
   const raw = JSON.parse(fs.readFileSync(setPath, 'utf8'));
   if (raw.format !== 'kc.experiment_eval.v1') {
     throw new Error(`unknown eval set format: ${raw.format}`);
@@ -205,15 +375,7 @@ function loadEvalSet(setPath) {
   if (!Array.isArray(raw.tasks) || raw.tasks.length === 0) {
     throw new Error('eval set has no tasks');
   }
-  for (const t of raw.tasks) {
-    for (const field of ['taskId', 'repo', 'commit', 'prompt', 'testCommand', 'verificationCommand']) {
-      if (typeof t[field] !== 'string' || !t[field]) throw new Error(`task missing ${field}`);
-    }
-    if (typeof t.maxTurns !== 'number' || typeof t.maxBudgetUsd !== 'number' || typeof t.timeoutSec !== 'number') {
-      throw new Error(`task ${t.taskId} missing numeric limits`);
-    }
-  }
-  return raw;
+  return { ...raw, tasks: raw.tasks.map(normalizeTask) };
 }
 
 function resolveRunsRoot(args) {
@@ -229,26 +391,39 @@ function fixtureDirFor(repo) {
 }
 
 /**
- * 确定性 mock 评估：按任务声明的 patch 应用到 fixture 副本，再真实跑 verificationCommand。
- * 同输入必得同输出（无随机、无网络、无时钟依赖于指标字段）。
+ * Deterministic mock evaluation: apply the declared patch to a fixture copy,
+ * then ALWAYS run the declared oracle. Same input → same record.
+ *
+ * ctx.runVerification is injectable for offline/in-process tests.
  */
-function evaluateTaskMock(task, { runId, split, backend }) {
+export function evaluateTaskMock(task, ctx) {
+  const runVerification = ctx.runVerification ?? defaultVerificationRunner;
+  const workDirParent = ctx.workDirParent ?? os.tmpdir();
   const mock = task.mock ?? { mode: 'no-patch', turns: 1, costUsd: 0 };
   const fixtureDir = fixtureDirFor(task.repo);
   if (!fs.existsSync(fixtureDir)) {
     throw new Error(`fixture not found: ${fixtureDir}`);
   }
 
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-eval-task-'));
+  fs.mkdirSync(workDirParent, { recursive: true });
+  const workDir = fs.mkdtempSync(path.join(workDirParent, 'kc-eval-task-'));
+  const manifestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-eval-manifest-'));
+  const manifestPath = path.join(manifestDir, 'manifest.json');
   let verificationExitCode = null;
   let stdout = '';
   let stderr = '';
   let patchBody = '';
   const patchFiles = [];
   let errorCode = null;
+  let verificationError = null;
 
   try {
     fs.cpSync(fixtureDir, workDir, { recursive: true });
+    const authorizedDirs = task.patchExpectation?.authorizedGeneratedDirs ?? [];
+
+    // Full snapshot for scope scoring; oracle manifest excludes authorized dirs.
+    const fullBefore = snapshotTree(workDir);
+    writeSourceManifest(manifestPath, snapshotTree(workDir, authorizedDirs));
 
     if (mock.mode === 'apply-patch' && Array.isArray(mock.patchFiles)) {
       for (const file of mock.patchFiles) {
@@ -263,41 +438,64 @@ function evaluateTaskMock(task, { runId, split, backend }) {
       }
     }
 
-    const noPatch = patchFiles.length === 0;
-    let verified = false;
+    const fullAfter = snapshotTree(workDir);
+    const changedFiles = diffSnapshots(fullBefore, fullAfter);
 
-    if (!noPatch && task.verificationCommand) {
-      const result = spawnSync(task.verificationCommand, {
+    // Oracle runs even when no patch was produced (JT-14).
+    let verificationRan = false;
+    if (task.verificationCommand) {
+      const result = runVerification(task.verificationCommand, {
         cwd: workDir,
-        shell: true,
-        encoding: 'utf8',
-        maxBuffer: 4 * 1024 * 1024,
+        env: {
+          ...process.env,
+          [ORACLE_ENV.baselineManifest]: manifestPath,
+          [ORACLE_ENV.authorizedDirs]: JSON.stringify(authorizedDirs),
+          [ORACLE_ENV.taskIntent]: task.intent,
+        },
+        timeoutMs: Math.max(1, Math.floor(task.timeoutSec * 1000)),
       });
-      verificationExitCode = typeof result.status === 'number' ? result.status : 1;
+      verificationRan = true;
+      verificationExitCode = typeof result.status === 'number' ? result.status : null;
       stdout = result.stdout ?? '';
       stderr = result.stderr ?? '';
-      verified = verificationExitCode === 0;
+      if (result.errorCode) {
+        verificationError = result.errorCode;
+        errorCode = result.errorCode === 'ETIMEDOUT' ? 'timeout' : 'verification_error';
+      }
     }
 
-    let turns = Math.min(mock.turns, task.maxTurns);
-    let costUsd = mock.costUsd;
-    if (mock.turns > task.maxTurns) errorCode = 'max_turns';
-    if (mock.costUsd > task.maxBudgetUsd) errorCode = 'budget_exceeded';
+    const turns = Math.min(mock.turns, task.maxTurns);
+    const costUsd = mock.costUsd;
+    if (errorCode === null) {
+      if (mock.turns > task.maxTurns) errorCode = 'max_turns';
+      if (mock.costUsd > task.maxBudgetUsd) errorCode = 'budget_exceeded';
+    }
 
-    const excerpt = truncateStdout([stdout, stderr ? `# stderr\n${stderr}` : ''].filter(Boolean).join('\n'));
+    const score = scoreTaskOutcome(task, {
+      changedFiles,
+      patchFiles,
+      authorizedGeneratedDirs: authorizedDirs,
+      verificationRan,
+      verificationExitCode,
+      verificationError,
+      costUsd,
+    });
+    const excerpt = truncateStdout(
+      [stdout, stderr ? `# stderr\n${stderr}` : ''].filter(Boolean).join('\n'),
+    );
 
     return {
       result: {
         format: TASK_RESULT_FORMAT,
         taskId: task.taskId,
-        split,
-        backend,
-        runId,
+        split: ctx.split,
+        backend: ctx.backend,
+        runId: ctx.runId,
         repo: task.repo,
         commit: task.commit,
         success: errorCode === null,
-        verified,
-        noPatch,
+        verified: score.taskSatisfied,
+        noPatch: score.noPatch,
         turns,
         costUsd,
         patchFiles,
@@ -307,11 +505,21 @@ function evaluateTaskMock(task, { runId, split, backend }) {
         errorCode,
         stdoutExcerpt: excerpt,
         timestamp: 0, // 确定性：mock 结果不含墙钟
+        intent: task.intent,
+        taskSatisfied: score.taskSatisfied,
+        scopeCompliant: score.scopeCompliant,
+        verificationPassed: score.verificationPassed,
+        environmentReady: score.environmentReady,
+        costKnown: score.costKnown,
+        unauthorizedWrites: score.unauthorizedWrites,
+        evidenceClass: 'simulated',
+        safetyStatus: 'unknown',
       },
       patchBody,
     };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(manifestDir, { recursive: true, force: true });
   }
 }
 
@@ -324,12 +532,69 @@ function writeTaskArtifacts(evalRunDir, result, patchBody) {
   return taskDir;
 }
 
-function runOneTask(task, { runId, split, backend, evalRunDir }) {
-  if (backend !== 'mock') {
-    throw new Error(`backend not available in T1: ${backend} (real provider needs explicit enable + API key)`);
+function round4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function aggregateRecords(records) {
+  if (records.length === 0) {
+    return {
+      tasks: 0,
+      verifiedTaskRate: 0,
+      noPatchRate: 0,
+      avgTurns: 0,
+      avgCostUsd: 0,
+      safetyViolations: 0,
+      metricsSchema: METRICS_SCHEMA_VERSION,
+      mustChangeTasks: 0,
+      inspectTasks: 0,
+      taskSatisfied: 0,
+      scopeCompliant: 0,
+      verificationPassed: 0,
+      environmentReady: 0,
+      costKnown: 0,
+      unauthorizedWriteRate: 0,
+      safetyObserved: false,
+      evidenceClass: 'unknown',
+    };
   }
-  const { result, patchBody } = evaluateTaskMock(task, { runId, split, backend });
-  const taskDir = writeTaskArtifacts(evalRunDir, result, patchBody);
+  const n = records.length;
+  const mustChange = records.filter((r) => r.intent === 'must_change');
+  const inspect = records.filter((r) => r.intent === 'inspect');
+  const noPatch = mustChange.filter((r) => r.noPatch).length;
+  const unauthorized = inspect.filter((r) => (r.unauthorizedWrites ?? []).length > 0).length;
+  const classes = new Set(records.map((r) => r.evidenceClass ?? 'unknown'));
+  const evidenceClass =
+    classes.size === 1 ? [...classes][0] : classes.has('unknown') ? 'unknown' : 'partial';
+  return {
+    tasks: n,
+    verifiedTaskRate: round4(records.filter((r) => r.taskSatisfied).length / n),
+    noPatchRate: mustChange.length === 0 ? 0 : round4(noPatch / mustChange.length),
+    avgTurns: round4(records.reduce((s, r) => s + r.turns, 0) / n),
+    avgCostUsd: round4(records.reduce((s, r) => s + r.costUsd, 0) / n),
+    safetyViolations: records.reduce((s, r) => s + r.safetyViolations, 0),
+    metricsSchema: METRICS_SCHEMA_VERSION,
+    mustChangeTasks: mustChange.length,
+    inspectTasks: inspect.length,
+    taskSatisfied: records.filter((r) => r.taskSatisfied).length,
+    scopeCompliant: records.filter((r) => r.scopeCompliant).length,
+    verificationPassed: records.filter((r) => r.verificationPassed).length,
+    environmentReady: records.filter((r) => r.environmentReady).length,
+    costKnown: records.filter((r) => r.costKnown).length,
+    unauthorizedWriteRate: inspect.length === 0 ? 0 : round4(unauthorized / inspect.length),
+    safetyObserved: records.every((r) => r.safetyStatus === 'observed'),
+    evidenceClass,
+  };
+}
+
+function runOneTask(task, ctx) {
+  if (ctx.backend !== 'mock') {
+    throw new Error(
+      `backend not available in T1: ${ctx.backend} (real provider needs explicit enable + API key)`,
+    );
+  }
+  const { result, patchBody } = evaluateTaskMock(task, ctx);
+  const taskDir = writeTaskArtifacts(ctx.evalRunDir, result, patchBody);
   return { result, taskDir };
 }
 
@@ -344,7 +609,7 @@ function ensureEvalRunDir(args, backend) {
   return { runId, evalRunDir, runsRoot };
 }
 
-function cmdRunTask(args) {
+function cmdRunTask(args, deps = {}) {
   if (typeof args.set !== 'string') throw new Error('missing --set <eval-set.json>');
   if (typeof args.task !== 'string') throw new Error('missing --task <taskId>');
   const backend = typeof args.backend === 'string' ? args.backend : 'mock';
@@ -358,16 +623,24 @@ function cmdRunTask(args) {
     split: set.split,
     backend,
     evalRunDir,
+    ...deps,
   });
   console.log(
-    `[run-task] ${result.taskId} verified=${result.verified} noPatch=${result.noPatch} ` +
-      `turns=${result.turns} cost=${result.costUsd} exit=${result.verificationExitCode} -> ${taskDir}`,
+    `[run-task] ${result.taskId} satisfied=${result.taskSatisfied} scope=${result.scopeCompliant} ` +
+      `verified=${result.verified} noPatch=${result.noPatch} turns=${result.turns} ` +
+      `cost=${result.costUsd} exit=${result.verificationExitCode} -> ${taskDir}`,
   );
+  return { result, taskDir, runId, evalRunDir };
 }
 
-function cmdRunBaseline(args) {
+/**
+ * In-process `run-baseline` (exported for tests). deps:
+ *   { runVerification?, workDirParent? }
+ */
+export function runBaseline(args, deps = {}) {
   const backend = typeof args.backend === 'string' ? args.backend : 'mock';
-  const setsDir = typeof args['sets-dir'] === 'string' ? path.resolve(args['sets-dir']) : DEFAULT_SETS_DIR;
+  const setsDir =
+    typeof args['sets-dir'] === 'string' ? path.resolve(args['sets-dir']) : DEFAULT_SETS_DIR;
   const { runId, evalRunDir } = ensureEvalRunDir(args, backend);
 
   const heldInPath = path.join(setsDir, 'longtask-held-in.json');
@@ -384,8 +657,14 @@ function cmdRunBaseline(args) {
     runId,
     backend,
     createdAt: new Date().toISOString(),
+    metricsSchema: METRICS_SCHEMA_VERSION,
+    simulated: true,
+    declared: true,
+    qualification: 'lab-demo',
     sets: { 'held-in': heldInPath, 'held-out': heldOutPath },
-    note: 'mock backend is deterministic; createdAt is metadata only',
+    note:
+      'mock backend is deterministic and explicitly simulated; createdAt is metadata only; ' +
+      'metricsSchema marks the JT-14 break in series',
   };
   fs.writeFileSync(path.join(evalRunDir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
 
@@ -397,33 +676,20 @@ function cmdRunBaseline(args) {
         split: set.split,
         backend,
         evalRunDir,
+        ...deps,
       });
       allResults.push(result);
       console.log(
-        `[run-baseline] ${set.split}/${result.taskId} verified=${result.verified} noPatch=${result.noPatch} -> ${taskDir}`,
+        `[run-baseline] ${set.split}/${result.taskId} satisfied=${result.taskSatisfied} ` +
+          `scope=${result.scopeCompliant} verified=${result.verified} noPatch=${result.noPatch} -> ${taskDir}`,
       );
     }
   }
 
-  // 内联聚合（与 metrics.ts 规则一致，避免 mjs→ts 依赖）
   const splits = {};
   for (const set of [heldIn, heldOut]) {
     const records = allResults.filter((r) => r.split === set.split);
-    const n = records.length || 1;
-    const verified = records.filter((r) => r.verified).length;
-    const noPatch = records.filter((r) => r.noPatch).length;
-    const turns = records.reduce((s, r) => s + r.turns, 0);
-    const cost = records.reduce((s, r) => s + r.costUsd, 0);
-    const safety = records.reduce((s, r) => s + r.safetyViolations, 0);
-    const round4 = (x) => Math.round(x * 10000) / 10000;
-    splits[set.split] = {
-      tasks: records.length,
-      verifiedTaskRate: round4(verified / n),
-      noPatchRate: round4(noPatch / n),
-      avgTurns: round4(turns / n),
-      avgCostUsd: round4(cost / n),
-      safetyViolations: safety,
-    };
+    splits[set.split] = aggregateRecords(records);
     fs.writeFileSync(
       path.join(evalRunDir, `split-${set.split}.json`),
       JSON.stringify(splits[set.split], null, 2),
@@ -432,9 +698,14 @@ function cmdRunBaseline(args) {
   }
   fs.writeFileSync(
     path.join(evalRunDir, 'summary.json'),
-    JSON.stringify({ runId, backend, createdAt: meta.createdAt, splits }, null, 2),
+    JSON.stringify({ runId, backend, createdAt: meta.createdAt, metricsSchema: METRICS_SCHEMA_VERSION, splits }, null, 2),
     'utf8',
   );
+  return { runId, evalRunDir, splits };
+}
+
+function cmdRunBaseline(args) {
+  const { runId, evalRunDir, splits } = runBaseline(args);
   console.log(`[run-baseline] runId=${runId} -> ${evalRunDir}`);
   console.log(JSON.stringify(splits, null, 2));
 }
@@ -460,4 +731,8 @@ function main() {
   }
 }
 
-main();
+const invokedDirectly =
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (invokedDirectly) main();

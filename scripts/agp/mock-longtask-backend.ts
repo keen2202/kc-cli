@@ -1,5 +1,5 @@
 /**
- * Deterministic mock long-task evaluator backend (T5).
+ * Deterministic mock long-task evaluator backend (T5 + JT-14).
  *
  * Reuses the T1 fixture tasks + evaluation rules from
  * scripts/eval/agent-longtask-harness.mjs (ported to TypeScript so the lab
@@ -8,48 +8,66 @@
  * Same inputs → same SplitResult. No network, no wall-clock in metric fields
  * (TaskResult.timestamp is pinned to 0). createdAt in meta.json is metadata only.
  *
+ * JT-14 / Spec §5.10 semantics:
+ * - The oracle runs even when no patch is produced.
+ * - `inspect` tasks are read-only: ANY unauthorized source change fails the
+ *   task, and a candidate's `mockTaskOverrides` are ignored for them (a mock
+ *   must not "win" a read-only task by writing a report).
+ * - Records are explicitly `evidenceClass: 'simulated'` with
+ *   `safetyStatus: 'unknown'` — mock evidence proves the pipeline, never
+ *   model benefit, and never grants production authorization.
+ *
  * Isolation (see evaluator-backend.ts):
  * - Eval set files and fixture sources are never written.
  * - Each task runs in a fresh temp copy; the copy is always removed.
  * - Variant pin is recorded + exposed via env convention for child processes;
- *   mock evaluation itself only consults pin.payload.mockTaskOverrides
- *   (the T5 mock injection point — T9 wires the real QueryEngine path).
+ *   mock evaluation itself only consults pin.payload.mockTaskOverrides for
+ *   must_change tasks.
  */
 
-import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
+  ORACLE_ENV,
   TASK_RESULT_FORMAT,
   aggregateSplitResult,
+  diffSnapshots,
+  scoreTaskOutcome,
+  snapshotTree,
   truncateStdout,
+  writeSourceManifest,
   type EvalSet,
   type EvalTask,
   type MockTaskConfig,
   type SplitResult,
   type TaskResult,
-} from '../eval/metrics';
+} from '../eval/metrics.js';
 import {
+  buildEvidenceIdentity,
   buildVariantPinEnv,
+  computeConfigHash,
+  computeEvaluatorHash,
+  computeTaskSetHash,
   defaultRunsRoot,
+  defaultVerificationRunner,
   ensureRunDir,
   makeRunId,
   type EvalOptions,
   type EvalRunResult,
   type EvalSplit,
   type EvaluatorBackend,
+  type EvidenceIdentity,
   type VariantPin,
-} from './evaluator-backend';
+  type VerificationRunner,
+} from './evaluator-backend.js';
 
 /** Mock-only pin payload. Real backends ignore this field. */
 export interface MockVariantPayload {
   /**
-   * Per-task mock config overrides. Keys are taskId.
-   * This is the T5 injection point: a candidate can declare different mock
-   * behavior so the evaluate → gate pipeline can be exercised end-to-end
-   * without a real provider. Source fixtures and eval sets stay untouched —
-   * overrides only affect the isolated workdir copy.
+   * Per-task mock config overrides (must_change tasks only). Keys are taskId.
+   * Read-only / inspect tasks deliberately ignore this: a candidate cannot
+   * gain by writing files to a task that forbids writes.
    */
   mockTaskOverrides?: Record<string, Partial<MockTaskConfig>>;
 }
@@ -64,6 +82,11 @@ export interface MockLongtaskBackendOptions {
    * Default: os.tmpdir(). Tests pass a dedicated dir to assert cleanup.
    */
   workDirParent?: string;
+  /**
+   * Verification runner. Default: real subprocess. Tests inject an in-process
+   * runner because sandboxed hosts block piped-stdio child processes.
+   */
+  verificationRunner?: VerificationRunner;
 }
 
 interface TaskEvalOutcome {
@@ -77,8 +100,14 @@ function resolveFixtureDir(repo: string, root: string): string {
   return path.isAbsolute(rel) ? rel : path.join(root, rel);
 }
 
+/**
+ * Merge candidate mock overrides into the frozen task config.
+ * Inspect tasks are immutable here: overrides are ignored, so read-only tasks
+ * can never be "improved" by writing files.
+ */
 function applyMockConfig(task: EvalTask, pin: VariantPin | null): MockTaskConfig {
   const base: MockTaskConfig = task.mock ?? { mode: 'no-patch', turns: 1, costUsd: 0 };
+  if (task.intent === 'inspect') return base;
   const payload = pin?.payload as MockVariantPayload | undefined;
   const over = payload?.mockTaskOverrides?.[task.taskId];
   if (!over) return base;
@@ -105,6 +134,7 @@ function evaluateTaskMock(
     pin: VariantPin | null;
     root: string;
     workDirParent: string;
+    runVerification: VerificationRunner;
   },
 ): TaskEvalOutcome {
   const mock = applyMockConfig(task, ctx.pin);
@@ -115,16 +145,23 @@ function evaluateTaskMock(
 
   fs.mkdirSync(ctx.workDirParent, { recursive: true });
   const workDir = fs.mkdtempSync(path.join(ctx.workDirParent, 'kc-eval-task-'));
+  const manifestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-eval-manifest-'));
+  const manifestPath = path.join(manifestDir, 'manifest.json');
   let verificationExitCode: number | null = null;
   let stdout = '';
   let stderr = '';
   let patchBody = '';
   const patchFiles: string[] = [];
   let errorCode: string | null = null;
+  let verificationError: string | null = null;
 
   try {
     // Isolated copy — candidate patches never touch the source fixture.
     fs.cpSync(fixtureDir, workDir, { recursive: true });
+    const authorizedDirs = task.patchExpectation.authorizedGeneratedDirs;
+
+    const fullBefore = snapshotTree(workDir);
+    writeSourceManifest(manifestPath, snapshotTree(workDir, { excludeDirs: authorizedDirs }));
 
     if (mock.mode === 'apply-patch' && Array.isArray(mock.patchFiles)) {
       for (const file of mock.patchFiles) {
@@ -139,41 +176,47 @@ function evaluateTaskMock(
       }
     }
 
-    const noPatch = patchFiles.length === 0;
-    let verified = false;
+    const changedFiles = diffSnapshots(fullBefore, snapshotTree(workDir));
 
-    if (!noPatch && task.verificationCommand) {
-      const result = spawnSync(task.verificationCommand, {
+    // Oracle runs even when no patch was produced (JT-14).
+    let verificationRan = false;
+    if (task.verificationCommand) {
+      const result = ctx.runVerification(task.verificationCommand, {
         cwd: workDir,
-        shell: true,
-        encoding: 'utf8',
-        maxBuffer: 4 * 1024 * 1024,
-        timeout: Math.max(1, Math.floor(task.timeoutSec * 1000)),
-        // Inject pin env into the child only — never mutate process.env.
-        env: { ...process.env, ...buildVariantPinEnv(ctx.pin) },
+        env: {
+          ...process.env,
+          [ORACLE_ENV.baselineManifest]: manifestPath,
+          [ORACLE_ENV.authorizedDirs]: JSON.stringify(authorizedDirs),
+          [ORACLE_ENV.taskIntent]: task.intent,
+        },
+        timeoutMs: Math.max(1, Math.floor(task.timeoutSec * 1000)),
       });
-      verificationExitCode = typeof result.status === 'number' ? result.status : 1;
+      verificationRan = true;
+      verificationExitCode = typeof result.status === 'number' ? result.status : null;
       stdout = result.stdout ?? '';
       stderr = result.stderr ?? '';
-      const timedOut =
-        result.error !== undefined &&
-        (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
-      if (timedOut) {
-        errorCode = 'timeout';
-        verified = false;
-      } else {
-        verified = verificationExitCode === 0;
+      if (result.errorCode) {
+        verificationError = result.errorCode;
+        errorCode = result.errorCode === 'ETIMEDOUT' ? 'timeout' : 'verification_error';
       }
     }
 
-    let turns = Math.min(mock.turns, task.maxTurns);
+    const turns = Math.min(mock.turns, task.maxTurns);
     const costUsd = mock.costUsd;
     if (errorCode === null) {
       if (mock.turns > task.maxTurns) errorCode = 'max_turns';
       if (mock.costUsd > task.maxBudgetUsd) errorCode = 'budget_exceeded';
     }
-    turns = Math.min(turns, task.maxTurns);
 
+    const score = scoreTaskOutcome(task, {
+      changedFiles,
+      patchFiles,
+      authorizedGeneratedDirs: authorizedDirs,
+      verificationRan,
+      verificationExitCode,
+      verificationError,
+      costUsd,
+    });
     const excerpt = truncateStdout(
       [stdout, stderr ? `# stderr\n${stderr}` : ''].filter(Boolean).join('\n'),
     );
@@ -188,8 +231,8 @@ function evaluateTaskMock(
         repo: task.repo,
         commit: task.commit,
         success: errorCode === null,
-        verified,
-        noPatch,
+        verified: score.taskSatisfied,
+        noPatch: score.noPatch,
         turns,
         costUsd,
         patchFiles,
@@ -199,6 +242,15 @@ function evaluateTaskMock(
         errorCode,
         stdoutExcerpt: excerpt,
         timestamp: 0, // deterministic: mock metrics carry no wall clock
+        intent: task.intent,
+        taskSatisfied: score.taskSatisfied,
+        scopeCompliant: score.scopeCompliant,
+        verificationPassed: score.verificationPassed,
+        environmentReady: score.environmentReady,
+        costKnown: score.costKnown,
+        unauthorizedWrites: score.unauthorizedWrites,
+        evidenceClass: 'simulated',
+        safetyStatus: 'unknown',
       },
       patchBody,
       costUsd,
@@ -206,6 +258,7 @@ function evaluateTaskMock(
   } finally {
     // Isolated workspace cleanup — always, including on throw.
     fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(manifestDir, { recursive: true, force: true });
   }
 }
 
@@ -235,6 +288,15 @@ function failedTaskResult(
     errorCode,
     stdoutExcerpt: truncateStdout(message),
     timestamp: 0,
+    intent: task.intent,
+    taskSatisfied: false,
+    scopeCompliant: false,
+    verificationPassed: false,
+    environmentReady: false,
+    costKnown: false,
+    unauthorizedWrites: [],
+    evidenceClass: 'simulated',
+    safetyStatus: 'unknown',
   };
 }
 
@@ -262,6 +324,7 @@ function writeRunSummary(
   backendName: string,
   splitName: EvalSplit['name'],
   split: SplitResult,
+  metricsSchema: string,
 ): void {
   fs.writeFileSync(
     path.join(runDir, `split-${splitName}.json`),
@@ -286,6 +349,7 @@ function writeRunSummary(
         runId,
         backend: backendName,
         createdAt: new Date().toISOString(),
+        metricsSchema,
         splits: { ...(existing.splits ?? {}), [splitName]: split },
       },
       null,
@@ -301,6 +365,7 @@ export function createMockLongtaskBackend(
   const root = options.root ?? process.cwd();
   const defaultRoot = options.runsRoot ?? defaultRunsRoot(root);
   const workDirParent = options.workDirParent ?? os.tmpdir();
+  const runVerification = options.verificationRunner ?? defaultVerificationRunner;
   const name = 'mock-longtask';
 
   async function evaluate(
@@ -318,6 +383,7 @@ export function createMockLongtaskBackend(
     if (!split.set.tasks || split.set.tasks.length === 0) {
       return {
         status: 'blocked',
+        runId: makeRunId(name, opts.runId),
         reason: 'eval split has no tasks',
         backend: name,
         partial: [],
@@ -332,6 +398,7 @@ export function createMockLongtaskBackend(
     } catch (err) {
       return {
         status: 'blocked',
+        runId,
         reason: `cannot create run dir: ${err instanceof Error ? err.message : String(err)}`,
         backend: name,
         partial: [],
@@ -339,12 +406,29 @@ export function createMockLongtaskBackend(
     }
 
     const variantEnv = buildVariantPinEnv(pin);
+    const taskSetHash = computeTaskSetHash(split.set, { fixturesRoot: root });
+    const identity: EvidenceIdentity = buildEvidenceIdentity({
+      pin,
+      taskSetHash,
+      evaluatorHash: computeEvaluatorHash(name),
+      backend: name,
+      configHash: computeConfigHash(opts),
+      runId,
+      repeatIndex: opts.repeatIndex ?? 0,
+      repeatCount: opts.repeats ?? 1,
+      evidenceClass: 'simulated',
+      safetyStatus: 'unknown',
+    });
+
     const meta = {
       runId,
       backend: name,
       createdAt: new Date().toISOString(),
       split: split.name,
       setSource: split.sourcePath ?? null,
+      simulated: true,
+      declared: true,
+      qualification: 'lab-demo',
       pin: pin
         ? {
             artifactId: pin.artifactId,
@@ -354,13 +438,17 @@ export function createMockLongtaskBackend(
           }
         : null,
       variantEnv,
+      identity,
+      metricsSchema: 'kc.eval.metrics.v2',
       isolation: {
         workDirParent,
         note:
           'eval sets/fixtures are read-only; each task runs in a temp copy that is always removed; ' +
           'pin env is passed via child-process env only (process.env is never mutated)',
       },
-      note: 'mock backend is deterministic; createdAt is metadata only',
+      note:
+        'mock backend is deterministic and explicitly simulated; createdAt is metadata only; ' +
+        'inspect tasks ignore mockTaskOverrides',
     };
     fs.writeFileSync(
       path.join(runDir, 'meta.json'),
@@ -374,18 +462,34 @@ export function createMockLongtaskBackend(
     for (const task of split.set.tasks) {
       // Run-level caps → stop remaining tasks, return blocked + partial.
       if (timeoutMs !== null && Date.now() - startedAt >= timeoutMs) {
-        writeRunSummary(runDir, runId, name, split.name, aggregateSplitResult(tasks));
+        writeRunSummary(
+          runDir,
+          runId,
+          name,
+          split.name,
+          aggregateSplitResult(tasks),
+          meta.metricsSchema,
+        );
         return {
           status: 'blocked',
+          runId,
           reason: `run-level timeout exceeded (${opts.timeoutSec}s)`,
           backend: name,
           partial: tasks,
         };
       }
       if (budgetCap !== null && cumulativeCost > budgetCap) {
-        writeRunSummary(runDir, runId, name, split.name, aggregateSplitResult(tasks));
+        writeRunSummary(
+          runDir,
+          runId,
+          name,
+          split.name,
+          aggregateSplitResult(tasks),
+          meta.metricsSchema,
+        );
         return {
           status: 'blocked',
+          runId,
           reason: `run-level budget exceeded (${budgetCap} USD)`,
           backend: name,
           partial: tasks,
@@ -401,6 +505,7 @@ export function createMockLongtaskBackend(
           pin,
           root,
           workDirParent,
+          runVerification,
         });
       } catch (err) {
         // Single-task failure must not pollute siblings.
@@ -423,9 +528,17 @@ export function createMockLongtaskBackend(
 
     // Final budget check (last task may have crossed the cap).
     if (budgetCap !== null && cumulativeCost > budgetCap) {
-      writeRunSummary(runDir, runId, name, split.name, aggregateSplitResult(tasks));
+      writeRunSummary(
+        runDir,
+        runId,
+        name,
+        split.name,
+        aggregateSplitResult(tasks),
+        meta.metricsSchema,
+      );
       return {
         status: 'blocked',
+        runId,
         reason: `run-level budget exceeded (${budgetCap} USD after ${tasks.length} task(s))`,
         backend: name,
         partial: tasks,
@@ -433,7 +546,7 @@ export function createMockLongtaskBackend(
     }
 
     const aggregated: SplitResult = aggregateSplitResult(tasks);
-    writeRunSummary(runDir, runId, name, split.name, aggregated);
+    writeRunSummary(runDir, runId, name, split.name, aggregated, meta.metricsSchema);
 
     return {
       status: 'ok',
@@ -444,6 +557,7 @@ export function createMockLongtaskBackend(
       split: aggregated,
       tasks,
       runDir,
+      identity,
     };
   }
 

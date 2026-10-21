@@ -342,6 +342,40 @@ describe('subprocess worker protocol (in-process)', () => {
     expect(String(err.stack)).toContain('engine unavailable');
   });
 
+  it('aggregates provider usage across turns and exposes it on the result', async () => {
+    workerHarness.registry.defaultScripts = [
+      [
+        {
+          type: 'agent:turn_complete',
+          message: { content: 'one' },
+          usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+          timestamp: 1,
+        },
+        {
+          type: 'agent:turn_complete',
+          message: { content: 'two' },
+          usage: { inputTokens: 4, outputTokens: 1, totalTokens: 5 },
+          timestamp: 2,
+        },
+      ],
+    ];
+
+    await fromParent({
+      type: 'init',
+      config: { name: 'usage-child', prompt: 'work', systemPromptMode: 'default' },
+      permissionMode: 'default',
+      cwd: '/tmp',
+    });
+
+    const results = sentOf('result');
+    const result = results.at(-1)!.result as {
+      totalTokensUsed: number;
+      meta?: { usage?: { inputTokens: number; outputTokens: number; totalTokens: number } };
+    };
+    expect(result.totalTokensUsed).toBe(10);
+    expect(result.meta?.usage).toEqual({ inputTokens: 7, outputTokens: 3, totalTokens: 10 });
+  });
+
   it('shuts down gracefully: aborts the live engine and schedules exit 0', async () => {
     workerHarness.registry.defaultScripts = [[]]; // engine stays idle
 
@@ -349,7 +383,7 @@ describe('subprocess worker protocol (in-process)', () => {
       type: 'init',
       config: { name: 'sleeper', prompt: 'idle' },
     });
-    expect(workerHarness.registry.instances).toHaveLength(3);
+    expect(workerHarness.registry.instances).toHaveLength(4);
 
     const before = sentMessages.length;
     await fromParent({ type: 'shutdown', force: false });

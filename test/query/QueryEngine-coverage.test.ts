@@ -208,9 +208,15 @@ describe('QueryEngine Coverage Part 1', () => {
       setTokenEstimate(COMPACTION_THRESHOLD + 1000);
       setStream(textEvents('ok'));
 
+      // Deterministic gate instead of a 50ms race: the turn must finish while
+      // compaction is still parked, and compaction must finish once released.
+      let releaseCompact!: () => void;
+      const compactGate = new Promise<void>((resolve) => {
+        releaseCompact = resolve;
+      });
       let compactResolved = false;
       (fullCompact as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-        await new Promise(r => setTimeout(r, 50));
+        await compactGate;
         compactResolved = true;
         return { wasCompacted: false, messages: [], tokensSaved: 0 };
       });
@@ -218,13 +224,13 @@ describe('QueryEngine Coverage Part 1', () => {
       engine = createTestEngine();
       await collectEvents(engine, 'test');
 
-      // Turn completed without waiting for the 50ms compaction to finish
+      // Turn completed without waiting for compaction to finish
       expect(fullCompact).toHaveBeenCalled();
       expect(compactResolved).toBe(false);
 
       // Compaction eventually finishes after the turn
-      await new Promise(r => setTimeout(r, 100));
-      expect(compactResolved).toBe(true);
+      releaseCompact();
+      await vi.waitFor(() => expect(compactResolved).toBe(true));
     });
 
     it('should disable compaction after max consecutive failures', async () => {

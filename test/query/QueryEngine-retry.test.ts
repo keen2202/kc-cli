@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { initializeState } from '../../src/bootstrap/state';
 import type { LLMProvider } from '../../src/api';

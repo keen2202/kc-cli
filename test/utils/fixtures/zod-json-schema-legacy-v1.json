@@ -1,5 +1,5 @@
 {
-  "$comment": "T22 fixture: outputs of the pre-migration handwritten src/utils/zodToJsonSchema.ts for every TOOL_MANIFEST tool input schema. Captured 2026-08-23 under zod@3.23.8 BEFORE the rewrite; the handwritten implementation has been deleted — this file and the embedded legacy converter in zodToJsonSchema-migration.test.ts are its only remaining form.",
+  "$comment": "T22 fixture: outputs of the pre-migration handwritten src/utils/zodToJsonSchema.ts for every TOOL_MANIFEST tool input schema. Captured 2026-08-23 under zod@3.23.8 BEFORE the rewrite; the handwritten implementation has been deleted — this file and the embedded legacy converter in zodToJsonSchema-migration.test.ts are its only remaining form. 2026-10-20 (JT-10): Agent gained the optional workspace_isolation flag; the captured Agent schema was extended to match, keeping the converter-drift check meaningful.",
   "capturedWith": {
     "zod": "3.23.8",
     "toolCount": 23
@@ -534,6 +534,10 @@
           "type": "string"
         },
         "background": {
+          "type": "boolean",
+          "default": false
+        },
+        "workspace_isolation": {
           "type": "boolean",
           "default": false
         }

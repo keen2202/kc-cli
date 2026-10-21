@@ -1,5 +1,10 @@
 # Spec: 子代理汇报完整性加固（Agent Report Integrity Hardening）
 
+> **2026-10 复核（JTR-SPEC v1.0）：** R1–R5 报告校验器与 `reportPolicy`/`checkpoints`
+> gate 仍在生产路径；此后新增的写子代理默认 workspace 隔离（JT-10）、父子共享预算租约
+> （JT-12）和 job ledger 不改变本文的“汇报不可信”语义：子代理结果仍须通过校验，未解决
+> blocker 仍强制 `success=false`。真实 agent 对照评估（JT-17）尚未运行。
+
 - **文档代号**：RI-SPEC
 - **版本**：v1.0（已批准）
 - **日期**：2026-09-11

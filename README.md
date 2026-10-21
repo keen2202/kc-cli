@@ -9,7 +9,8 @@ An AI-powered intelligent CLI assistant for software development, inspired by Cl
 - 🎨 **Redesigned UI**: ink/React terminal UI with sidebar (Tools/Files/Tasks/Memory), diff preview, command palette, focus-stack dialogs, theme system, multi-panel layout
 - 🔌 **LSP Integration**: Code completions, diagnostics, go-to-definition, find references, rename, quick fixes for 7 languages
 - 🧠 **Smart Model Adaptation**: Provider-specific prompts, dynamic parameter tuning, tiktoken-based token estimation
-- 🧪 **4700+ Tests**: Comprehensive test suite across 260 files
+- 🧪 **5600+ Tests**: Comprehensive test suite across 360+ files
+- ✅ **Trusted Job Runtime**: explicit `JobContract` (intent / patch expectation / writable scope / required checks), shared controlled-operation boundary for tools **and** verification, versioned `JobOutcome` (succeeded / unverified / unresolved / blocked / failed / cancelled), durable append-only job ledger, crash-recovery reconciliation and cost reservations with shared parent budgets
 - 🛡️ **Runtime Monitoring**: Sandbox resource monitoring (Docker stats, /proc), image management, and probe-based isolation verification
 - 🪟 **Windows Sandbox**: Native isolation via Windows Sandbox (WSB)
 - 🌳 **Session Tree**: Non-linear conversations with branching, checkout, merge, and branch summaries
@@ -33,7 +34,8 @@ An AI-powered intelligent CLI assistant for software development, inspired by Cl
 - **Tiered Compaction**: Four-engine system (CachedMicro → Snip → Full → Force) with priority-based selection and result caching
 - **Session Tree**: Non-linear conversations with branching (`/branch`), checkout (`/checkout`), merge, and tree visualization (`/history`)
 - **Steering**: Inject messages mid-execution via `steer()` or after completion via `followUp()`; Ctrl+I toggle in UI
-- **Budget Enforcement**: Proactive token limits per session/turn/tool-result/sub-agent with opt-in BudgetConfig
+- **Budget Enforcement**: Proactive token limits per session/turn/tool-result/sub-agent; with a versioned price profile, per-request cost **reservations** settle against real usage and are shared by sub-agents
+- **Trusted Job Runtime**: `JobContract` authorization envelope, controlled operation execution (permissions + sandbox + timeout for tools and required checks), versioned verification evidence, one terminal `JobOutcome` per job, durable ledger with crash-recovery reconciliation, and optional Git-worktree isolation for writing sub-agents
 - **Plugin Contributions**: Plugins can contribute tools, hooks, permission rules, prompt templates, and MCP server configs
 - **Typed Errors**: `KCError` with 20 stable codes (api_rate_limit, tool_timeout, budget_exceeded, etc.); never swallow errors silently
 - **ExecutionEnv**: Swappable FileSystem/Shell abstraction; MockExecutionEnv for testing without real I/O
@@ -78,9 +80,10 @@ npm run build
 npm run typecheck   # Should finish with no type errors
 ```
 
-> **Note:** KC-CLI has no global `bin` entry. You always run it from the project
-> directory — either through the npm scripts (`npm run kc`) or directly with
-> `node dist/main.js` after a build.
+> **Note:** The package declares a `kc` bin (`dist/main.js`). From a checkout you
+> normally run it through the npm scripts (`npm run kc`), directly with
+> `node dist/main.js` after a build, or — after `npm run test:package` packs and
+> installs the tarball outside the repo — as `kc`.
 
 **Run it:**
 
@@ -90,6 +93,36 @@ npm run kc -- "List all files here"      # Single-prompt mode
 # After `npm run build`:
 node dist/main.js -- "List all files here"
 ```
+
+### Run one unattended job (recommended first path)
+
+A job is one prompt with an explicit authorization envelope and a machine-checkable outcome. The agent loop ending is **not** success — exit `0` means the job's contract checks passed.
+
+```bash
+# 1) Pin the provider/model you intend to use (no silent cross-provider default).
+export KC_PROVIDER=deepseek
+export KC_MODEL=deepseek-v4-pro
+export KC_API_KEY=sk-xxx
+
+# 2) Static, offline readiness check: model/config/toolchain/sandbox.
+#    No network probe, no model pull, no paid request.
+kc readiness --cwd ./my-project            # exit 1 + blocking reasons when not ready
+kc readiness --json --cwd ./my-project     # machine-readable
+
+# 3) Run a narrow, budgeted inspect job (contract forbids writes).
+kc --print --cwd ./my-project \
+   --job-mode inspect --max-turns 12 --max-budget 0.50 \
+   "Review the permission system. Do not modify any files."
+
+# 4) Review the outcome before trusting it.
+echo $?                                  # 0 only when the job outcome is succeeded
+cat .kc-cli/reports/<session>-*.md       # acceptance report (when written)
+git diff                                 # edits are never auto-committed
+```
+
+`--job-mode inspect|modify|validate` and `--job-contract <path>` can only **tighten** the inferred job; a project config or a contract file can never widen the operator's authorization. Required checks reference operator-approved commands and run through the same permission + sandbox + timeout boundary as tools — see [Trusted Job Runtime](#trusted-job-runtime).
+
+> From a checkout, substitute `npm run kc --` for `kc` in the commands above (e.g. `npm run kc -- readiness --cwd .`). `kc` is the installed bin name from the published/packed package.
 
 ### Configuration
 
@@ -123,6 +156,70 @@ export KC_SANDBOX_BACKEND=auto   # auto | bubblewrap | docker | seccomp | window
 export KC_SANDBOX_FAIL_IF_NO_SANDBOX=true  # Set false to skip sandbox (dev only)
 ```
 
+#### Versioned price profiles (measured cost + strict dollar)
+
+Budget enforcement works without prices (token limits), but measured USD cost and
+per-request reservations need a **versioned** profile in project/user settings:
+
+```json
+{
+  "pricing": {
+    "maxOutputTokensPerRequest": 4096,
+    "profiles": [
+      {
+        "id": "deepseek-v4-pro-2026-10",
+        "version": "2026-10-01",
+        "provider": "deepseek",
+        "modelPattern": "deepseek-v4-pro",
+        "inputPer1k": 0.14,
+        "outputPer1k": 0.28,
+        "source": "provider pricing page, checked 2026-10-01",
+        "updatedAt": "2026-10-01"
+      }
+    ]
+  }
+}
+```
+
+`modelPattern: "*"` covers a provider-wide price. Without a matching profile,
+`actualCostUsd` stays `null` (never fabricated), no dollar reservation is taken,
+and `kc readiness --strict-dollar` blocks. Prices are operator-supplied data:
+re-check them against the provider before relying on budget numbers.
+
+#### Approved verification checks
+
+A job's required checks may only reference commands the operator registered in
+settings — the model (and a `--job-contract` file) can narrow the plan but never
+add a command:
+
+```json
+{
+  "job": {
+    "commands": [
+      { "commandId": "typecheck", "command": "npm run typecheck", "timeoutMs": 120000, "label": "Type check" }
+    ],
+    "checks": [
+      { "id": "types", "commandId": "typecheck", "required": true }
+    ]
+  }
+}
+```
+
+`kc readiness` validates the plan before a job starts: a check that references an\nunregistered command, a duplicate check id, or an invalid command (bad cwd/timeout)\nblocks with a concrete fix. Checks run through the same controlled boundary as tools (permission decision →
+sandbox policy → timeout/process-tree kill), and the real exit code plus
+workspace/environment digests become versioned evidence.
+
+To share one budget across processes (for example a parent job and a
+subprocess tool host), point both at the same lock-backed ledger file:
+
+```bash
+export KC_BUDGET_LEDGER_FILE="$HOME/.kc-cli/budget/session.json"
+```
+
+Reservations are then serialized through an exclusive lock: a crashed holder's
+lock is reclaimed, a live holder is never bypassed, and a corrupt or
+limit-mismatched file fails closed instead of resetting spend.
+
 See `.env.example` for all available environment variables.
 
 ## Usage
@@ -153,16 +250,28 @@ npm run kc -- tools    # List available tools
 ```
 Options:
   -c, --cwd <directory>       Working directory
-  -m, --mode <mode>           Permission mode (default/bypassPermissions/auto)
-  --model <model>             LLM model to use
+  -m, --mode <mode>           Permission mode (default/bypassPermissions/dontAsk/acceptEdits/auto/plan)
+  --model <model>             LLM model to use (required when the provider has no known default)
   --provider <provider>       LLM provider (anthropic/openai/deepseek/qwen/glm/mimo/kimi/step/gemini/openai-compatible/ollama)
   --max-turns <number>        Maximum number of agent turns
   --max-budget <amount>       Maximum budget in USD
-  -v, --verbose               Enable verbose output
+  --job-mode <mode>           Job intent: inspect|modify|validate (may only tighten inference)
+  --job-contract <path>       Job contract suggestion (may only narrow the inferred job)
+  --auto-extend-turns         Extend the turn budget while progress is detected
   --print                     Print response and exit
+  --json / --json-pretty      NDJSON event stream (stdout) / formatted JSON
+  --resume [sessionId]        Resume a saved session (defaults to latest for this cwd)
+  --continue                  Resume the latest session for this cwd
+  --dangerously-skip-permissions  Auto-approve non-interactive 'ask' decisions (accepts risk)
+  --bypass-permissions        Bypass permission checks (requires KC_ALLOW_BYPASS=1)
+  -v, --verbose               Enable verbose output
   --bare                      Minimal mode
-  --bypass-permissions        Bypass all permission
   --profile                   Show startup profile
+
+Commands:
+  config                      Show resolved configuration
+  tools                       List available tools
+  readiness                   Static job readiness check (offline; --no-strict, --strict-dollar, --json)
 ```
 
 ### REPL Slash Commands
@@ -227,6 +336,63 @@ npm run kc -- "Spawn two sub-agents: one audits the permission engine, one audit
 npm run kc -- --print "Summarize the open TODOs in src/tools"
 npm run kc -- --mode plan "Propose a refactor of the compaction engines"   # read-only plan mode
 ```
+
+## Trusted Job Runtime
+
+Every `submitMessage` is one **job**: a host-owned authorization contract, controlled operations, versioned verification evidence, and exactly one terminal `JobOutcome`.
+
+### Contract and outcome
+
+- **Contract** — intent (`inspect` / `modify` / `validate`), patch expectation (`must_not_change` / `may_change` / `must_change`), workspace root + baseline, writable scope, required checks, and revision. Identity and `source` are host-owned; prompt text and contract files can only narrow (`--job-mode`, `--job-contract`).
+- **Outcome** — `JobOutcome` is computed from observed facts, never from "the loop ended": required checks must actually run and pass against the delivered workspace, at the current contract revision, with an unchanged environment.
+
+| Status | Meaning | Exit code |
+|---|---|---|
+| `succeeded` | Contract, net change, required checks, evidence all satisfied | 0 |
+| `unverified` | Product exists but required evidence is missing/incomplete (skipped, empty collection, timeout, evidence write failed) | 1 |
+| `unresolved` | Required check failed, or budget/turns ran out before the task was done | 1 |
+| `blocked` | Missing authorization, isolation capability, or required clarification (`needs_input`) | 1 |
+| `failed` | Scope violation, evidence tampering, or unrecoverable execution/provider error | 1 |
+| `cancelled` | SIGINT / SIGTERM | 130 / 143 |
+
+A net-zero change on a `must_change` job is `unresolved`; zero edits on `inspect` / `must_not_change` is success.
+
+### Verification evidence
+
+Required checks run through the shared controlled-operation boundary (permission decision → sandbox wrap → timeout/cancel → structured process result), not on the host bypassing policy. Each evidence record binds `checkId`, `commandId`, `operationId`, contract revision, workspace digest, environment digest, real exit code and timing. A non-zero exit is a failure even if stdout says "N passed"; empty or all-skipped test collections never pass; a workspace change after verification invalidates the evidence (`unverified`).
+
+### Durable ledger and crash recovery
+
+- Ledger: `~/.kc-cli/jobs/<project-hash>/<jobId>/ledger.jsonl` (runtime-owned user data, outside the working tree). Append-only records with contiguous `seq` and a checksum; the contract, pre-side-effect checkpoints, operation pre/post content hashes and **one** terminal outcome are stored. Raw tool output/transcripts are never persisted there.
+- On startup, unfinished jobs are reconciled: file operations are proven `applied` / `not_executed` from content hashes; shell/external effects without receipts are reported as `needs_attention` and are **never replayed**. Findings appear on stderr in `--json` mode and in the interactive UI transcript.
+- A ledger record that fails to write demotes the outcome (never silently reports success). Corrupt or unknown-schema ledgers are refused and left on disk for inspection.
+
+### Cost, workspace isolation and Git
+
+- With a versioned price profile and `--max-budget`, each provider request **reserves** its worst-case cost before sending and settles with real usage. Unknown usage keeps the reservation outstanding (an unknown bill is not free budget); `/clear` does not reset spend; sub-agents share the parent's ledger.
+- The engine never auto-commits or stages. Explicit delivery goes through the Git tool. Writing sub-agents can request an isolated Git worktree lease (`workspace_isolation` on the Agent tool); leases expose patch/merge review, refuse to merge after the parent workspace changed, and are never merged/committed automatically.
+- Session snapshots (`--continue` / `--resume`) restore the **conversation only**; file side effects are not restored (legacy semantics).
+
+### Migration notes (from pre-job-runtime behavior)
+
+- `autoCommitInterval` is deprecated and ignored — no exit commit, no periodic commit, no per-edit `git add`.
+- Read-only jobs no longer receive "PATCH REQUIRED" interventions; a `must_change` job that ends with a net-zero change is now `unresolved` (exit 1) instead of success.
+- Conversation branches (`/branch`, `/checkout`) change the message history, never files.
+- Old experiment evidence without identity binding is readable but not promotable; the lab stays default-off and core never imports `scripts/agp/**`.
+- `--json` stdout is a clean NDJSON event protocol (banner/diagnostics go to stderr); stdin EOF waits for queued jobs, then sets the aggregate exit code.
+
+### Support matrix (evidence as of 2026-10-21, Windows 11 / Node 24)
+
+| Area | Status |
+|---|---|
+| Core job runtime (`JobContract`/`JobOutcome`/ledger/verification/recovery) | implemented + fixture-tested |
+| Controlled verification + sandbox boundary | implemented; real sandbox lane **unverified on this host** |
+| Subprocess sub-agent backend + workspace leases | native-smoke-tested on Windows (real fork/IPC/timeout/lease/sandbox/provider binding); macOS **unverified** |
+| Native ESM package + tarball install smoke | native-smoke-tested (Windows, Node 24); Linux/macOS/Node 22 **unverified** |
+| `kc readiness` (static, offline) | implemented + fixture-tested; live provider connectivity intentionally not probed |
+| Real-agent evaluation / promotion | real comparison **not run** (requires operator budget authorization); lab remains default-off |
+
+Nothing in this table claims live-provider or cross-platform certification.
 
 ## Architecture
 
@@ -326,6 +492,8 @@ src/
 │   ├── event-bus.ts               # In-memory pub/sub with async iterators and Agent scoping
 │   ├── permission-cascader.ts      # Child permission derivation (child ≤ parent)
 │   ├── result-aggregator.ts        # Multi-agent result collection and summary generation
+│   ├── report-validator.ts         # Zero-trust sub-agent report validation (RI-SPEC R1–R5)
+│   ├── workspace-lease.ts          # Git-worktree leases for writing sub-agents (patch/merge/release)
 │   ├── team-create-tool.ts         # Team creation tool
 │   └── backends/
 │       ├── types.ts               # SubAgentBackend interface
@@ -357,14 +525,28 @@ src/
 │   ├── QueryEngineCompaction.ts    # Auto-compaction handler (tiered engine selection)
 │   ├── QueryEngineMemory.ts        # Memory integration (pre-query loading, post-turn extraction)
 │   ├── QueryEngineError.ts         # Error handling, circuit breaker, retry logic
+│   ├── QueryEngineDecision.ts      # Exit gates (zero-patch, type-check, tests)
+│   ├── QueryEngineExecution.ts     # Tool execution phase (journal, progress, runtime control)
+│   ├── QueryEngineStreaming.ts     # Provider stream consumption + message pairing repair
 │   ├── QueryEnginePlanning.ts      # Planning phase handler
-│   ├── QueryEngineImportance.ts    # Message importance tagging
-│   ├── QueryEngineRuntimeControl.ts # Runtime control (pause/steer/limits)
-│   ├── completion-report.ts        # Turn completion reporting
-│   └── protocol.ts                 # QueryEngine public types (QueryEngineLike interface)
+│   ├── QueryEngineTurnControl.ts   # Turn progress / anti-abandonment / budget extension
+│   ├── QueryEngineVerification.ts  # Host verification gates (legacy FAIL_TO_PASS path)
+│   ├── JobContract.ts              # Zod-validated job authorization envelope
+│   ├── JobOutcome.ts               # Pure terminal-status decision table
+│   ├── JobRuntime.ts               # Per-job facts + single finalizer
+│   ├── JobVerification.ts          # Required-check plan, runner classification, evidence
+│   ├── jobExit.ts                  # Multi-job exit-code aggregation
+│   ├── completion-report.ts        # Acceptance report (gates, backups, operations)
+│   └── protocol.ts                 # QueryEngine public types (JobContract/JobOutcome)
 │
 ├── services/                       # System services
 │   ├── budget.ts                   # Proactive token/cost budget enforcement
+│   ├── budget-leases.ts            # Integer-micro-USD reserve/settle cost leases
+│   ├── usage-accounting.ts         # Provider usage normalization + versioned price profiles
+│   ├── workspace-snapshot.ts       # Content-hash workspace snapshots and net change
+│   ├── execution-env.ts            # ExecutionEnv abstraction (FileSystem + Shell + traces)
+│   ├── execution-env-local.ts      # Node-backed ExecutionEnv
+│   ├── execution-env-mock.ts       # In-memory test ExecutionEnv
 │   ├── compaction/                 # Tiered compaction engines
 │   │   ├── cached-micro.ts         # Priority 0: hash-cached tool result stripping
 │   │   ├── snip.ts                 # Priority 10: remove middle messages
@@ -412,10 +594,14 @@ src/
 │   └── sandbox-profiles.ts         # Seccomp profiles and shell escaping
 │
 ├── state/                          # Observable state management
-│   ├── protocol.ts                 # AgentState, AgentStateName, AgentEvent, transitions
+│   ├── protocol.ts                 # AgentState, AgentStateName, AgentEvent, ledger records
 │   ├── store.ts                    # ObservableStateStore (immutable updates + listeners)
 │   ├── machine.ts                  # AgentStateMachine with transition validation
 │   ├── session-tree.ts             # Non-linear conversation tree (branch, checkout, merge)
+│   ├── file-operation-journal.ts   # Session-scoped undo journal (content hashes + ownership)
+│   ├── job-ledger.ts               # Durable append-only job ledger (seq + checksum)
+│   ├── job-recovery.ts             # Crash reconciliation from ledger + content hashes
+│   ├── job-retention.ts            # Bounded retention/GC for job ledgers
 │   ├── events.ts                   # AgentEvent, MultiAgentEvent, TokenUsage types
 │   └── types.ts                    # Re-export barrel
 │
@@ -566,7 +752,8 @@ Sub-agents run with isolated QueryEngine instances using Node.js `AsyncLocalStor
 - **Event bus**: In-memory pub/sub routes events between agents with namespace partitioning
 - **Lifecycle management**: Spawn, monitor, wait for completion, cancel, or shutdown sub-agents
 - **Result aggregation**: Collects and formats results from multiple sub-agents into a summary
-- **Budget enforcement**: Per-sub-agent token budgets with KCError on exceeded limits
+- **Budget enforcement**: Per-sub-agent token budgets; with a versioned price profile, children share the parent's cost-reservation ledger
+- **Workspace isolation (default-on for writers)**: production orchestrators give a writing sub-agent its own Git worktree lease automatically. Two agents editing the same relative path stay independent; merging checks the parent workspace digest first and never commits or stages; releasing one lease never touches another. In a non-Git workspace only **one** writing sub-agent may use the shared directory at a time (a concurrent writer is blocked, not silently raced); `workspace_isolation: false` opts out of the worktree but still serializes writers. If a requested worktree cannot be created, the spawn is blocked instead of sharing the parent directory
 
 ## Session Tree (Branching Conversations)
 
@@ -670,6 +857,9 @@ npm run test:coverage # Run tests with coverage report
 - [Optimization Tasks](docs/specs/optimization-tasks.md) — Task breakdown with dependency tracking
 - [Architecture Hardening](docs/specs/architecture-hardening-spec.md) — Architecture consistency and robustness hardening
 - [UI Structural Hardening](docs/specs/ui-structural-hardening-spec.md) — UI structural red lines and hardening tasks
+- [Trusted Job Runtime Spec](docs/specs/trusted-job-runtime-spec.md) — job contract, controlled execution, evidence, ledger, recovery, budgets (JTR-SPEC v1.0)
+- [Trusted Job Runtime Tasks](docs/specs/trusted-job-runtime-tasks.md) — task breakdown, dependencies and evidence log for JTR-SPEC
+- [Trusted Job Acceptance Report](docs/specs/trusted-job-acceptance-report.md) — per-AC evidence, verified/unverified lanes and the honest gap register
 
 ## Contributing
 
@@ -708,17 +898,41 @@ npm run typecheck && npm test
 - **No `any`** in new code; prefer precise types. Prefer editing existing files over creating new ones.
 - **Protocol-first**: every module exposes its public types in `protocol.ts`
   (types only — never implementation — to avoid circular imports).
+- **NodeNext ESM**: local relative imports/exports use explicit `.js` (or `index.js`)
+  specifiers — there is no bundler path alias at runtime.
 - **Comments sparingly**: only when the *why* is non-obvious. No multi-line docstrings.
 - **Error handling**: use `KCError` with a stable `ErrorCode` and the unified
   error-handling wrappers in `src/utils/errorHandling.ts`. Never swallow errors silently.
 - **Tools** use the `ExecutionEnv` abstraction (never direct FS/Shell access) and must
   go through `ToolExecutor` so sandbox and permission checks apply.
-- **Path alias**: import internal modules with `@/...` (e.g. `import { buildTool } from '@/Tool'`).
+- **Job semantics**: a new tool/operation that can change the workspace must respect
+  `context.jobContract` (upper bound) and report observed facts, not optimistic ones.
 
 ### Testing requirements
 
 - Co-locate unit tests as `*.test.ts` next to source; integration tests live in `test/`.
 - Use `MockLLMClient` for LLM-dependent tests and `MockExecutionEnv` for tool tests.
+- **Job-runtime suites** (contracts, outcome, verification, ledger, recovery, leases, budget, retention, performance contract):
+  ```bash
+  npm run test:trusted-job
+  ```
+- **Release smoke** (packs the tarball, installs it outside the repo, runs the CLI + a scripted provider roundtrip):
+  ```bash
+  npm run test:package
+  ```
+- **Artifact contents** (after `npm run build`: required runtime modules present, no source/tests/secrets packed):
+  ```bash
+  npm run test:artifact
+  ```
+- **Performance benchmarks** (5 warm-up + 30 measured runs; results in `scripts/perf-current.json`):
+  ```bash
+  npm run bench:startup    # cold start p50/p95
+  npm run bench:turn       # per-turn transcript overhead at 63/250/1000 messages
+  npm run bench:long       # 60-turn heap curve
+  npm run bench:long:gc    # same with forced GC (NODE_OPTIONS=--expose-gc)
+  npm run bench:ledger     # durable ledger append with fsync vs without
+  node scripts/perf-ratchet.mjs   # compare against scripts/perf-baseline.json
+  ```
 - **Coverage thresholds** (v8 provider, enforced in CI):
 
   | Scope | Statements | Branches | Functions | Lines |

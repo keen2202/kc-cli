@@ -268,7 +268,9 @@ async function runSmoke() {
     });
 
     const tarballPath = path.join(packDir, packed.filename);
-    const repoPackage = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    const repoPackage = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8').replace(/^\uFEFF/, ''),
+    );
     const tarballSha256 = sha256File(tarballPath);
     const tarballSha1 = sha1File(tarballPath);
     result.package = {
@@ -303,7 +305,7 @@ async function runSmoke() {
     const installedPackageDir = path.join(installDir, 'node_modules', 'kc-cli');
     const installedMain = path.join(installedPackageDir, 'dist', 'main.js');
     const installedPackage = JSON.parse(
-      fs.readFileSync(path.join(installedPackageDir, 'package.json'), 'utf8'),
+      fs.readFileSync(path.join(installedPackageDir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''),
     );
 
     await step('verify-install', () => {
@@ -397,6 +399,7 @@ async function runSmoke() {
     await step('tool-roundtrip', async () => {
       providerServer = await startProviderServer({ mode: 'ok' });
       const proofPath = path.join(workspace, 'proof.txt');
+      const deliveredPath = path.join(workspace, 'final.txt');
       const res = await runAsync(
         process.execPath,
         [
@@ -422,8 +425,16 @@ async function runSmoke() {
       if (fs.existsSync(proofPath)) {
         throw new Error('FileRestore undo did not remove proof.txt (write was not undone)');
       }
-      if (providerServer.requests.length < 5) {
-        throw new Error(`expected >=5 provider requests, got ${providerServer.requests.length}`);
+      // The undo is proven above; the job then delivers one durable file so a
+      // must_change job has a real net change and the outcome is succeeded.
+      if (!fs.existsSync(deliveredPath)) {
+        throw new Error('job did not deliver final.txt after the undo roundtrip');
+      }
+      if (fs.readFileSync(deliveredPath, 'utf-8') !== 'roundtrip complete\n') {
+        throw new Error('final.txt content does not match the scripted write');
+      }
+      if (providerServer.requests.length < 6) {
+        throw new Error(`expected >=6 provider requests, got ${providerServer.requests.length}`);
       }
       const sawWrittenContent = providerServer.requests.some((request) =>
         JSON.stringify(request.body?.messages ?? []).includes('hello from packaged cli'),
@@ -435,6 +446,7 @@ async function runSmoke() {
       result.checks.toolRoundtrip = true;
       result.checks.writeReadObserved = true;
       result.checks.undoRemovedFile = true;
+      result.checks.deliveredFile = true;
       await providerServer.close();
       providerServer = null;
     });

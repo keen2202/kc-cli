@@ -426,26 +426,26 @@ Evidence schema 升级，至少包含 artifactId、variantId、canonicalPayloadH
 | JT-02 意图与作用域接线 | W1 | P0 | JT-01 | review | 2 |
 | JT-03 统一受控操作执行 | W1 | P0 | JT-01 | review | 4 |
 | JT-04 Git 隐式副作用止损 | W1 | P0 | JT-03 | review | 2 |
-| JT-05 验证计划与版本化证据 | W1 | P0 | JT-01, JT-03 | pending | 3 |
-| JT-06 完成状态与各入口一致性 | W1 | P0 | JT-01, JT-02, JT-05 | pending | 3 |
+| JT-05 验证计划与版本化证据 | W1 | P0 | JT-01, JT-03 | review | 3 |
+| JT-06 完成状态与各入口一致性 | W1 | P0 | JT-01, JT-02, JT-05 | review | 3 |
 | JT-07 append/undo 与 journal 修复 | W1 | P0 | 无 | review | 2 |
-| JT-08 操作账本与快照 | W2 | P1 | JT-01, JT-03, JT-07 | pending | 4 |
-| JT-09 恢复对账与未知副作用 | W2 | P1 | JT-06, JT-08, JT-12, JT-13 | pending | 3 |
-| JT-10 子代理 workspace lease | W2 | P1 | JT-03, JT-04, JT-08 | pending | 4 |
+| JT-08 操作账本与快照 | W2 | P1 | JT-01, JT-03, JT-07 | review | 4 |
+| JT-09 恢复对账与未知副作用 | W2 | P1 | JT-06, JT-08, JT-12, JT-13 | review | 3 |
+| JT-10 子代理 workspace lease | W2 | P1 | JT-03, JT-04, JT-08 | review | 4 |
 | JT-11 API 实际用量接线 | W2 | P0 | JT-01 | review | 2 |
-| JT-12 价格与共享预算租约 | W2 | P0 | JT-08, JT-11 | pending | 3 |
-| JT-13 唯一终结与 outcome 持久化 | W2 | P1 | JT-06, JT-08, JT-11, JT-12 | pending | 2 |
-| JT-14 修正任务 oracle 与 mock 语义 | W3 | P1 | JT-01 | pending | 2 |
-| JT-15 实验证据身份与重复运行 | W3 | P1 | JT-01, JT-14 | pending | 3 |
-| JT-16 原子、证据绑定的推广 | W3 | P1 | JT-15 | pending | 2 |
+| JT-12 价格与共享预算租约 | W2 | P0 | JT-08, JT-11 | review | 3 |
+| JT-13 唯一终结与 outcome 持久化 | W2 | P1 | JT-06, JT-08, JT-11, JT-12 | review | 2 |
+| JT-14 修正任务 oracle 与 mock 语义 | W3 | P1 | JT-01 | review | 2 |
+| JT-15 实验证据身份与重复运行 | W3 | P1 | JT-01, JT-14 | review | 3 |
+| JT-16 原子、证据绑定的推广 | W3 | P1 | JT-15 | review | 2 |
 | JT-17 有限真实 agent 对照评估 | W3 | P1 | JT-05, JT-06, JT-12, JT-13, JT-14, JT-15, JT-16, JT-19, JT-20 | pending | 4 |
 | JT-18 原生 Node ESM 构建 | W4 | P0 | 无 | review | 3 |
 | JT-19 tarball 仓库外安装 smoke | W4 | P0 | JT-18 | review | 2 |
-| JT-20 provider/model 与 job 就绪 | W4 | P1 | JT-01, JT-03, JT-11 | pending | 2 |
-| JT-21 CI 与支持矩阵 | W4 | P1 | JT-03, JT-19, JT-20 | pending | 2 |
-| JT-22 完整作业验收套件 | W5 | P0 | JT-02, JT-04, JT-05, JT-06, JT-07, JT-09, JT-10, JT-12, JT-13, JT-19, JT-21 | pending | 4 |
-| JT-23 性能与资源保留基准 | W5 | P2 | JT-08, JT-10, JT-12, JT-13, JT-22 | pending | 3 |
-| JT-24 迁移、文档与发布对账 | W5 | P1 | JT-21, JT-22, JT-23 | pending | 2 |
+| JT-20 provider/model 与 job 就绪 | W4 | P1 | JT-01, JT-03, JT-11 | review | 2 |
+| JT-21 CI 与支持矩阵 | W4 | P1 | JT-03, JT-19, JT-20 | review | 2 |
+| JT-22 完整作业验收套件 | W5 | P0 | JT-02, JT-04, JT-05, JT-06, JT-07, JT-09, JT-10, JT-12, JT-13, JT-19, JT-21 | review | 4 |
+| JT-23 性能与资源保留基准 | W5 | P2 | JT-08, JT-10, JT-12, JT-13, JT-22 | review | 3 |
+| JT-24 迁移、文档与发布对账 | W5 | P1 | JT-21, JT-22, JT-23 | review | 2 |
 
 总基础估算 **65 人日**，建议预算按约 30% 集成/平台不确定性预留至 **85 人日**；不是交付日期承诺，外部模型费用/等待时间另计。可先并行 JT-01、JT-07、JT-18；之后按依赖推进。相同 QueryEngine/executor 文件不能由不同实现者重叠编辑。
 
@@ -551,3 +551,31 @@ JT-24 汇总两个门禁的独立状态；核心可用与实验有效不得混�
 实施中附带修复：JSON 模式的 banner 已改走 stderr（JR-09 前置）；planning 阶段现在识别真实工具名 `FileWrite/FileEdit/Git`，且工具闸门只在 `planning` 状态生效，避免默认开启 planning 时主阶段永久无法落 patch（JR-01 前置，`QueryEnginePlanning.test.ts` 11 passed）。完整 JobContract 意图/作用域接线仍属 JT-02。
 
 状态规则：上述八项均为 `review` 而非 `verified`，因为验证路径/跨平台/原生依赖/真实 provider 用量/真实恢复/live-provider 证据不完整；定向测试通过不能替代 JT-21/JT-22 的门禁。任何后续实现必须保留未验证标识，不能用“测试文件存在”或“构建成功”冒充发布验收。
+
+## 12. 实施进展（2026-10-20 实施轮）
+
+> 环境：Windows 11；Node v24.18.0；Vitest 4.1.11；工作区含未提交改动；未执行 commit/push/publish，未调用 live provider。逐任务细节与更完整命令见任务清单 §9。
+
+本轮把“验证/结果/持久化”链路接通，并推进实验证据与打包就绪：
+
+| 任务 | 状态 | 实现摘要 | 已运行证据 | 未验证 |
+|---|---|---|---|---|
+| JT-03 | review | `executors/controlledCommand.ts`：批准命令注册表 + deny-first 权限 + sandbox 要求 + 超时/取消 + 结构化进程结果 + `killTree` 进程树终止；验证命令改走该内核；settings `job.commands`/`job.checks` 接入 Bootstrap/QueryEngine | `controlled-command` 14、`job-required-checks` 3、`job-commands-config` 3、`job-verification` 10 passed | plugin 冲突、真实 sandbox、Linux/macOS |
+| JT-05 | review | `services/workspace-snapshot.ts`（内容 hash、受限 reconciliation、显式 incomplete、环境 digest）+ `query/JobVerification.ts`（required plan、runner 分类、版本化证据，含 sandboxed/sandboxBackend 执行事实）；退出前执行并有界重试；`job.commands`/`job.checks` 配置面 + 真实 shell 端到端（pass/fail/未批准拒绝） | `workspace-snapshot` 11、`job-verification` 10、`query-engine-job-outcome` 8、`job-required-checks` 3 passed | 真实 runner 计数、跨平台、sandbox lane |
+| JT-06 | review | `query/JobRuntime.ts` 唯一 finalizer；`query/jobExit.ts` 退出码聚合；`agent:job_outcome` 事件与 `agent:complete.outcome`；print/JSON 一致；Ink 终态通知（每 job 一次）；JSON stdin EOF 等队列排空后聚合退出码；真实 CLI 双 job stdin 端到端；in-process 与 subprocess 子代理 `meta.jobOutcome` 决定 success 并进入 aggregator/AgentTool（含 `child_usage`）；正常完成路径记录 best-effort 遥测且 sink 失败不影响 outcome | `job-exit` 5、`job-finalization` 4、`query-engine-job-outcome` 8、`cli-json-stdin` 2、`result-aggregator` 19、`in-process-backend` 39、`backends-subprocess` 12、验收 6、`ui/behavior/job-outcome` 5 passed | 无（除外部 lane） |
+| JT-08 | review | `state/job-ledger.ts`：追加式 seq+checksum、schema 拒绝、尾部截断修复、路径逃逸拒绝、故障注入 I/O；checkpoint 与幂等 outcome | `job-ledger` 13、`job-ledger-faults` 6、`job-finalization` 4 passed | 恢复对账（JT-09）、保留/GC（JT-23） |
+| JT-12 | review | `services/budget-leases.ts`：整数 micro-USD、幂等 reserve/settle/release、未知费用不返还、可超预占、序列化恢复、strict-dollar 条件；QueryEngine 请求前预占、失败不发请求、按真实 usage settle、未知保留、`/clear` 不清花费；父/子共享 ledger 与价格档案；`services/budget-ledger-file.ts` 跨进程锁 + 原子写 + 死锁回收，`KC_BUDGET_LEDGER_FILE`/`budgetLedgerPath` 共享；settings `pricing.profiles`/`maxOutputTokensPerRequest`；同一上限作为 `maxTokens` 透传 | `job-budget-leases` 12、`job-budget-reservation` 10、`pricing-config` 5、`budget-ledger-file` 9、`budget-cross-process` 3（竞争/结算/未知保留）、`usage-accounting` 通过 | live 账单/provider 计费回执 |
+| JT-13 | review | finalizer 幂等 + ledger 幂等终结；关键写失败 demote；子阶段强制终止也终结 | `job-finalization` 4、`job-ledger` 13 passed | SIGKILL 恢复、JSON EOF drain、实验遥测隔离 |
+| JT-14/15/16 | review | intent-aware oracle 与完整源清单；evidence v2 身份与重算 hash；promotion 事务与 runtime manifest 校验 | `test/agp-lab test/eval test/experiments` 198 passed（其中目标 8 文件 104 passed） | 真实模型对照（JT-17 未授权）、真实 subprocess verifier |
+| JT-20/21 | review | 静态 job readiness + capability 来源 + `kc readiness`；CI 矩阵与 sandbox executed 门禁脚本；默认启动零探测 | `job-readiness` 40、`sandbox-report-gate` 14 passed；Windows 上 gate 对全 skip 报告 exit 1 | CI 实际运行、bwrap lane、live provider |
+| JT-09 | review | `state/job-recovery.ts`：pre/post hash 对账（applied/not_executed/conflict）、无回执操作 unknown 且不重放、工作区身份校验、未结算 reservation 保留、legacy/corrupt 处理；`bootstrap/job-recovery-report.ts` 启动报告与 resume 明示；Ink 系统通知；真实崩溃 fixture + 真实 SIGKILL；checkpoint 记录未结算 reservation id；受控命令 `killTree`；`inspectBudgetLedgerFile` + `budgetLedgerPath` 只读披露共享预算占位；`process-registry.ts` 残留进程只读扫描（pid+启动时间，不自动杀） | `job-recovery` 15、`job-crash-recovery` 4、`job-sigkill-recovery` 1、`job-recovery-report` 6、`job-residual-process-report` 2、`process-registry` 4、`controlled-command` 14、`execution-env` 33、`ui/behavior/job-outcome` 5 passed | 自动 reaper（有意不做） |
+| JT-10 | review | `orchestrator/workspace-lease.ts`：durable 注册表、真实 `git worktree`、同路径写入隔离、patch、父 digest 合并检查、`mergeToParent`（不 commit/不暂存，父区变化即 `workspace_conflict`）、显式 dirty 复制、owner-only release、reconcile；生产 orchestrator 默认 enforcement（Git 自动 worktree；非 Git 仅单一共享写者），显式 opt-out 仍串行；`InProcessBackend` 失败释放 lease/写者槽；`AgentTool` 返回 worktree/lease 与审阅提示；`mergeWorkspaceLease`；可选 subprocess backend（ESM-safe worker、lease 支持、Windows 套件无 skip）；隔离 spawn 的 provider/model/maxBudgetUsd 与 cwd/KC_CWD/permission/budget env/sandboxFailIfNoSandbox 均与父配置绑定；worker config builder 可单测；worker 聚合 provider usage 到 result | `workspace-lease` 19、`in-process-backend` 39、`backend-selection` 3、`backends-subprocess` 15、`subprocess-worker-config` 2、`backends-subprocess-worker` 15、`agent-tool-impl` 1 passed；全量通过 | macOS subprocess/lease 端到端、审阅面板 |
+| JT-23 | review | `state/job-retention.ts`（30 天/1GiB、仅删终态、活跃/未决/protected/corrupt 保留、超预算报告）与 `services/job-performance-contract.test.ts`（5 预热+50 样本；p95 contract 0.042ms / outcome 0.028ms）；bench 5+30 实跑（startup p50 2666/p95 3502.6ms；turn p95 0.029/0.039/0.964ms；long(-GC) 0%；ledger fsync p95 8.3ms vs no-fsync 5.208ms）；ratchet 支持按平台基线（回退顶层，无基线平台只记录）；CI `perf` job 跑 bench + ratchet 并上传 artifact | `job-retention` 5、`job-performance-contract` 4、`perf-ratchet` 11 passed；bench + ratchet exit 0 | 真实 Linux/macOS 基线采集、文件字节/活跃 job 披露 |
+| JT-22 | review | `test/integration/trusted-job-acceptance.test.ts`：AC-01/02/05/07/10/11，独立文件系统观测；其余 AC 映射到专用套件；`docs/specs/trusted-job-acceptance-report.md` 汇总逐 AC 证据/未验证 lane/gap register | 6 passed + 报告中的全量/包冒烟/bench 证据 | AC-03 真实 sandbox lane、AC-14 跨平台原生矩阵、AC-17 跨平台 bench、live-task |
+| JT-24 | review | 本 Spec 与任务清单状态/证据对账；README 无人值守主路径、Trusted Job Runtime 章节、迁移说明与支持矩阵；AGENTS job runtime 边界；repowiki Testing/State-Management/Configuration；四份旧 spec 实施复核注记；验收报告；`test:trusted-job`；`test:artifact`（1152 files / 4.23 MiB）；`check:encoding`（BOM 门禁，CI 接入） | `test:trusted-job` 37 files / 370 passed；`test:artifact` OK；`check:encoding` OK；`test:package` exit 0；`npm test` 全量通过 | Linux/macOS 原生安装验收、live-task 证据 |
+
+**全量回归：** `npm run typecheck` exit 0；`npm run lint` exit 0（0 errors）；`npm test`（完整套件、允许真实子进程/真实 CLI）→ 375 files（375 passed / 0 skipped），5744 tests（**5732 passed / 12 skipped**），exit 0，时长 135s；`npm run test:package` → exit 0（仓库外安装、scripted provider 6 请求完成写/读/undo/交付、只读拒绝 exit 1、native SQLite）。受限沙箱下早期观察到的 `spawn EPERM` 用例已由该次全量运行覆盖并通过。
+
+**行为变更：** `must_change` 作业若净变化为 0（例如把同一作业内的改动全部 undo），现为 `unresolved`/退出 1，而不再仅凭“工具往返成功”判成功。迁移说明由 JT-24 承担。
+
+**门禁状态：** G-core 与 G-lab 均**未达成**。JT-17（真实对照评估）仍 pending；JT-09（父进程 SIGKILL 后 OS 级 reaper）、JT-10（审阅 UI/subprocess backend/完整绑定）、JT-12（live 账单）、JT-23（真实 Linux/macOS 基线）、JT-24（Linux/macOS 原生安装验收/live-task 证据）为部分实现；真实 sandbox/native/live-provider/跨平台 lane 未执行。上述任务只能保持 review，不得改标 verified，也不得据此宣称生产实验收益。

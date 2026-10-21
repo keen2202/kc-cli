@@ -257,7 +257,25 @@ export type AgentEvent =
   | { type: 'agent:compact_full'; originalTokens: number; compactedTokens: number; timestamp: number }
   | { type: 'agent:error'; error: Error; recoverable: boolean; timestamp: number }
   | { type: 'agent:steered'; message: ChatMessage; timestamp: number }
-  | { type: 'agent:complete'; timestamp: number; report?: AcceptanceReport }
+  | {
+      type: 'agent:complete';
+      timestamp: number;
+      report?: AcceptanceReport;
+      /**
+       * JT-06: the external, versioned terminal result. Consumers that show
+       * success must render this instead of inferring it from "the loop ended".
+       */
+      outcome?: JobOutcome;
+    }
+  | {
+      /**
+       * JT-06: emitted exactly once per finalized job, including error/cancel
+       * paths where `agent:complete` is never produced.
+       */
+      type: 'agent:job_outcome';
+      outcome: JobOutcome;
+      timestamp: number;
+    }
   | { type: 'agent:tool_hint'; toolName: string; hint: string; timestamp: number }
   | { type: 'agent:thinking_delta'; thinking: string; timestamp: number }
   | { type: 'agent:cache_status'; hit: boolean; timestamp: number }

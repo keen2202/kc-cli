@@ -14,6 +14,8 @@ interface RenderOptions {
   themeName?: string;
   /** Session restored by kc --continue/--resume before the UI started. */
   resumedSession?: ResumedSession;
+  /** JT-09: interrupted-job notices reported at startup. */
+  recoveryNotes?: string[];
 }
 
 export function renderInkUI(options: RenderOptions): void {
@@ -25,6 +27,7 @@ export function renderInkUI(options: RenderOptions): void {
       maxTurns={options.maxTurns}
       themeName={options.themeName}
       resumedSession={options.resumedSession}
+      recoveryNotes={options.recoveryNotes}
     />,
     {
       stdout: process.stdout,

@@ -219,12 +219,16 @@ export class ResultAggregator {
 
     for (const result of results) {
       const unresolved = result.meta?.unresolved === true;
-      const statusIcon = unresolved ? '!' : result.success ? '✓' : '✗';
+      const childOutcome = result.meta?.jobOutcome;
+      const childNotSucceeded = childOutcome !== undefined && childOutcome.status !== 'succeeded';
+      const statusIcon = unresolved || childNotSucceeded ? '!' : result.success ? '✓' : '✗';
       const statusText = unresolved
         ? `UNRESOLVED report-integrity findings: ${result.meta?.reportFindings?.filter((f: ReportFinding) => f.severity === 'blocker').map((f: ReportFinding) => f.code).join(', ') || 'blocker'}`
-        : result.success
-          ? 'completed'
-          : `failed: ${result.error || 'unknown'}`;
+        : childOutcome
+          ? `job ${childOutcome.status}${childOutcome.stopReason ? `: ${childOutcome.stopReason}` : ''}`
+          : result.success
+            ? 'completed'
+            : `failed: ${result.error || 'unknown'}`;
       const stats = `${result.toolUseCount} tools, ${result.totalTokensUsed} tokens, ${(result.duration / 1000).toFixed(1)}s`;
 
       lines.push(`[${result.name}] ${statusIcon} (${statusText}, ${stats})`);
@@ -233,14 +237,22 @@ export class ResultAggregator {
     }
 
     // Add aggregate statistics
-    const successCount = results.filter((r) => r.success && !r.meta?.unresolved).length;
+    const successCount = results.filter(
+      (r) => r.success && !r.meta?.unresolved && r.meta?.jobOutcome?.status !== 'unresolved',
+    ).length;
     const unresolvedCount = results.filter((r) => r.meta?.unresolved).length;
+    const childNotSucceeded = results.filter(
+      (r) => r.meta?.jobOutcome !== undefined && r.meta.jobOutcome.status !== 'succeeded',
+    ).length;
     lines.push(`=== Summary ===`);
     lines.push(
       `${successCount}/${results.length} sub-agents completed successfully.`
     );
     if (unresolvedCount > 0) {
       lines.push(`${unresolvedCount}/${results.length} sub-agent report(s) unresolved (report integrity).`);
+    }
+    if (childNotSucceeded > 0) {
+      lines.push(`${childNotSucceeded}/${results.length} sub-agent job(s) not succeeded.`);
     }
 
     const totalDuration = Math.max(...results.map((r) => r.duration));

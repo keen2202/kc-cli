@@ -6,6 +6,28 @@ on:
   pull_request:
     branches: [main]
 
+# ── JT-21 / JR-13: tiered support matrix (recorded in this workflow, no secrets) ─
+# Evidence levels (weakest → strongest):
+#   implemented          code/config path builds and starts on the OS/Node leg
+#   fixture-tested       deterministic fixture tests pass on that OS/Node leg
+#   native-smoke-tested  a REAL backend executed the canary AND every designated
+#                        security case actually ran (no skips) on that backend
+#   live-task-verified   an explicitly authorized live provider/model task ran
+#                        (never part of PR CI: secrets + cost; currently unverified)
+#
+# A result for one provider/model never certifies the whole provider family.
+# Recorded matrix (2026-10-20 — update only with real evidence):
+# | OS            | Node    | Real sandbox backend              | Highest evidence level                       | Date       |
+# | Windows 11    | 22 / 24 | none in this workflow (blocked)   | fixture-tested                               | 2026-10-20 |
+# | Ubuntu latest | 22 / 24 | bubblewrap (sandbox-e2e lane)     | native-smoke-tested (only when the gate runs)| 2026-10-20 |
+# | macOS latest  | 22 / 24 | none in this workflow (blocked)   | fixture-tested                               | 2026-10-20 |
+#
+# Strict shell jobs on a platform without a real backend remain blocked/
+# unverified; this workflow never fakes a pass for them. Docker/Windows Sandbox
+# backends stay unverified until a lane actually executes the canary.
+# The live-provider lane is intentionally absent from PR CI; enabling it later
+# requires explicit secret management and a documented run authorization.
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -24,6 +46,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # JT-24: a UTF-8 BOM broke packaged JSON parsing once; keep sources,
+      # configs and scripts BOM-free.
+      - name: Encoding gate
+        run: npm run check:encoding
 
       # Audit round3 (T23/L4): fail CI on known high-severity advisories.
       # Baseline 2026-08-23: 0 high/critical (npm audit fix cleared the former
@@ -61,11 +88,94 @@ jobs:
         if: matrix.node-version == '22.x' && github.ref == 'refs/heads/main'
         continue-on-error: false
 
-  # Audit round3 (T03): guarantee the OS-level sandbox e2e suite actually
-  # EXECUTES on at least one CI leg. Without this job the canary probe finds
-  # no backend and every e2e case reports as skipped (visible in the reporter,
-  # but never verified).
+  # JT-23: performance measurements + per-platform ratchet. Only a platform with
+  # a committed baseline (top-level or `platforms.<id>`) is gated; other
+  # platforms record `scripts/perf-current.json` as an artifact instead of
+  # pretending a Windows baseline gates Linux.
+  perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Benchmarks (startup / turn / long session)
+        run: |
+          npm run bench:startup
+          npm run bench:turn
+          npm run bench:long
+
+      - name: Performance ratchet
+        run: node scripts/perf-ratchet.mjs
+
+      - name: Upload performance measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-current
+          path: scripts/perf-current.json
+          if-no-files-found: warn
+
+  # JT-21 / JR-12: native package smoke across Windows/Linux/macOS × Node 22/24.
+  # `npm run test:package` packs a tarball, installs it outside the checkout
+  # with production deps only, runs the bin, a scripted-provider tool
+  # roundtrip, the read-only contract, and the native better-sqlite3 load.
+  # The fixture step records the readiness/report-gate evidence tier for each
+  # OS/Node leg without consuming provider keys.
+  native-package-smoke:
+    name: native-package-smoke (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [22.x, 24.x]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Offline readiness fixtures
+        run: npx vitest run test/bootstrap/job-readiness.test.ts test/release/sandbox-report-gate.test.ts
+
+      # JT-24: fail on missing runtime modules or leaked source/tests/secrets.
+      - name: Build + artifact contents
+        run: |
+          npm run build
+          npm run test:artifact
+
+      - name: Native package smoke
+        run: npm run test:package -- --result "${{ runner.temp }}/package-smoke-result.json"
+
+      - name: Upload package smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-smoke-${{ matrix.os }}-node-${{ matrix.node-version }}
+          path: ${{ runner.temp }}/package-smoke-result.json
+          if-no-files-found: warn
+
+  # Audit round3 (T03) + JT-21: guarantee the OS-level sandbox e2e suite actually
+  # EXECUTES on a lane with a real backend. The canary runs first; then the JSON
+  # reporter output is checked so all-skipped/zero-test reports fail the build.
+  # A platform without a real backend is blocked/unverified, never faked.
   sandbox-e2e:
+    name: sandbox-e2e (ubuntu, bubblewrap, executed-case gate)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,5 +192,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run sandbox e2e (backend present — skipped cases would mean a regression)
-        run: npx vitest run test/integration/sandbox-e2e.test.ts --reporter=verbose
+      - name: Sandbox canary (real isolation must execute first)
+        run: node scripts/ci/assert-sandbox-executed.mjs --canary --out sandbox-canary.json
+
+      - name: Run sandbox e2e with Vitest JSON report
+        run: npx vitest run test/integration/sandbox-e2e.test.ts --reporter=json --outputFile=sandbox-report.json
+
+      - name: Assert designated security cases actually executed
+        run: node scripts/ci/assert-sandbox-executed.mjs sandbox-report.json --canary-file sandbox-canary.json
+
+      - name: Upload sandbox evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-e2e-evidence
+          path: |
+            sandbox-report.json
+            sandbox-canary.json
+          if-no-files-found: warn

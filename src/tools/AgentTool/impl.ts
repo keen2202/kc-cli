@@ -53,18 +53,30 @@ export async function executeAgent(
       };
     }
 
+    if (input.workspace_isolation) {
+      // JT-10: opt-in isolation for write-capable sub-agents. Spawn fails
+      // (rather than sharing the parent directory) when no lease is possible.
+      config = { ...config, workspaceIsolation: true };
+    }
+
     const agentId = await orchestrator.spawn(config, context);
+    const lease = orchestrator.getWorkspaceLease(agentId);
+    const workspaceMeta = lease
+      ? { workspace_lease: lease.leaseId, workspace_worktree: lease.worktreePath }
+      : {};
 
     // If background mode, return immediately with the agent ID
     if (input.background) {
       return toolResult(
-        `Sub-agent spawned in background.\nAgent ID: ${agentId}\nTask: ${input.description || input.prompt.slice(0, 100)}`,
+        `Sub-agent spawned in background.\nAgent ID: ${agentId}\nTask: ${input.description || input.prompt.slice(0, 100)}` +
+          (lease?.worktreePath ? `\nIsolated worktree: ${lease.worktreePath}` : ''),
         {
           metadata: {
             agent_id: agentId,
             agent_type: input.agent_type || 'general',
             background: true,
             status: 'running',
+            ...workspaceMeta,
           },
         }
       );
@@ -76,16 +88,38 @@ export async function executeAgent(
       secondsToMs(input.timeout, 300_000)
     );
 
-    return toolResult(result.output, {
-      metadata: {
-        agent_id: agentId,
-        agent_type: input.agent_type || 'general',
-        success: result.success,
-        duration_ms: result.duration,
-        tool_use_count: result.toolUseCount,
-        total_tokens_used: result.totalTokensUsed,
-      },
-    });
+    const childOutcome = result.meta?.jobOutcome;
+    const usage = result.meta?.usage;
+    const outcomeNote = childOutcome
+      ? `\n\nChild job outcome: ${childOutcome.status}` +
+        (childOutcome.stopReason ? ` (${childOutcome.stopReason})` : '') +
+        (childOutcome.status === 'succeeded' ? '' : ' — not a successful job outcome.')
+      : '';
+    const usageNote = usage
+      ? `\n\nChild usage: ${usage.totalTokens} tokens (in ${usage.inputTokens} / out ${usage.outputTokens})`
+      : '';
+    return toolResult(
+      result.output +
+        outcomeNote +
+        usageNote +
+        (lease?.worktreePath
+          ? `\n\nWorkspace: isolated worktree ${lease.worktreePath} (lease ${lease.leaseId}). ` +
+            'The parent workspace is unchanged; review its diff explicitly and merge only when authorized.'
+          : ''),
+      {
+        metadata: {
+          agent_id: agentId,
+          agent_type: input.agent_type || 'general',
+          success: result.success,
+          duration_ms: result.duration,
+          tool_use_count: result.toolUseCount,
+          total_tokens_used: result.totalTokensUsed,
+          ...(childOutcome ? { child_job_outcome: childOutcome.status } : {}),
+          ...(usage ? { child_usage: usage } : {}),
+          ...workspaceMeta,
+        },
+      }
+    );
   } catch (error) {
     return toolError(`Agent spawn failed: ${error instanceof Error ? error.message : String(error)}`);
   }

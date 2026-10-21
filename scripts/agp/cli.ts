@@ -17,21 +17,33 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveLabPaths, type LabPaths } from './lab-paths';
-import { VersionStore } from './version-store';
-import { OverlayStore } from './overlay-store';
-import { EvidenceStore } from './evidence-store';
-import { loadCatalog } from './catalog-writer';
-import { evaluateAcceptance, type AcceptanceGateResult } from './acceptance-gate';
-import { promoteVariant, rollbackActive, tryAcquirePromoteLock, releasePromoteLock } from './promotion';
-import { runFailureRecoveryE2e } from './e2e';
-import { buildCanaryReport, suggestRollback } from './report';
+import { resolveLabPaths, type LabPaths } from './lab-paths.js';
+import { VersionStore } from './version-store.js';
+import { OverlayStore, computeOverlayPayloadHash } from './overlay-store.js';
+import { EvidenceStore } from './evidence-store.js';
+import { loadCatalog } from './catalog-writer.js';
+import { evaluateAcceptance, type AcceptanceGateResult } from './acceptance-gate.js';
 import {
+  promoteVariant,
+  rollbackActive,
+  recoverPendingPromotion,
+  tryAcquirePromoteLock,
+  releasePromoteLock,
+} from './promotion.js';
+import { runFailureRecoveryE2e } from './e2e.js';
+import { buildCanaryReport, suggestRollback } from './report.js';
+import {
+  combineTaskSetHashes,
+  type EvidenceIdentity,
+} from './evaluator-backend.js';
+import {
+  GATE_POLICY_VERSION,
+  loadEvalSet,
   loadTaskRecords,
   aggregateSplitResult,
   type SplitResult,
   type TaskResult,
-} from '../eval/metrics';
+} from '../eval/metrics.js';
 
 interface CliArgs {
   command: string;
@@ -214,69 +226,269 @@ function taskIds(records: TaskResult[], split: string): string[] {
   return records.filter(r => r.split === split).map(r => r.taskId);
 }
 
+function runDirList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values.filter(value => typeof value === 'string' && value.length > 0))];
+}
+
+interface ArmRun {
+  dir: string;
+  records: TaskResult[];
+  runId: string;
+  identity: EvidenceIdentity | null;
+  meta: {
+    runId?: string;
+    split?: string;
+    setSource?: string;
+    identity?: EvidenceIdentity;
+  };
+}
+
+function loadArmRun(dir: string): ArmRun {
+  const records = loadTaskRecords(dir);
+  let meta: ArmRun['meta'] = {};
+  const metaPath = path.join(dir, 'meta.json');
+  if (fs.existsSync(metaPath)) {
+    try {
+      meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as ArmRun['meta'];
+    } catch {
+      meta = {};
+    }
+  }
+  const runId =
+    typeof meta.runId === 'string' && meta.runId
+      ? meta.runId
+      : (records[0]?.runId ?? path.basename(dir));
+  const identity =
+    meta.identity && typeof meta.identity === 'object' ? meta.identity : null;
+  return { dir, records, runId, identity, meta };
+}
+
+function mergeRunIdentities(
+  identities: EvidenceIdentity[],
+  repeatCount: number,
+  taskSetHash?: string,
+): EvidenceIdentity | null {
+  const present = identities.filter((identity): identity is EvidenceIdentity => !!identity);
+  if (present.length === 0) return null;
+  const first = present[0]!;
+  return {
+    ...first,
+    ...(taskSetHash ? { taskSetHash } : {}),
+    runIds: uniqueStrings(present.flatMap(identity => identity.runIds)),
+    repeatIndex: -1,
+    repeatCount,
+  };
+}
+
+function expectedTaskIdsFor(runs: ArmRun[], split: string): string[] | undefined {
+  for (const run of runs) {
+    if (run.meta.split && run.meta.split !== split) continue;
+    if (typeof run.meta.setSource === 'string' && fs.existsSync(run.meta.setSource)) {
+      const set = loadEvalSet(run.meta.setSource);
+      if (set.split === split) return set.tasks.map(task => task.taskId);
+    }
+  }
+  const ids = uniqueStrings(runs.flatMap(run => taskIds(run.records, split)));
+  return ids.length > 0 ? ids : undefined;
+}
+
 /**
- * T6 evaluate: compare two eval-run directories and write an immutable
- * gate-report evidence file. Never mutates the catalog.
+ * T6 + JT-15 evaluate: compare one or more eval-run directories per arm and
+ * write an immutable, identity-bound gate report. Never mutates the catalog.
+ *
+ * `--repeats` is only the caller's expectation. Observed repeats are derived
+ * from DISTINCT completed run ids; duplicate ids never inflate the sample and
+ * a single run labeled `--repeats 3` is blocked.
  */
 function cmdEvaluate(paths: LabPaths, flags: Record<string, string>): number {
-  const baselineRun = flags['baseline-run'];
-  const candidateRun = flags['candidate-run'];
-  if (!baselineRun || !candidateRun) {
+  const baselineDirs = runDirList(flags['baseline-run']);
+  const candidateDirs = runDirList(flags['candidate-run']);
+  if (baselineDirs.length === 0 || candidateDirs.length === 0) {
     console.error(
-      'usage: evaluate --baseline-run <dir> --candidate-run <dir> [--repeats 3] [--variant-id id] [--artifact-id id]'
+      'usage: evaluate --baseline-run <dir[,dir...]> --candidate-run <dir[,dir...]> ' +
+        '[--repeats 3] [--variant-id id] [--artifact-id id]'
     );
     return 2;
   }
 
-  const baselineRecords = loadTaskRecords(baselineRun);
-  const candidateRecords = loadTaskRecords(candidateRun);
+  const baselineRuns = baselineDirs.map(loadArmRun);
+  const candidateRuns = candidateDirs.map(loadArmRun);
+  const baselineRecords = baselineRuns.flatMap(run => run.records);
+  const candidateRecords = candidateRuns.flatMap(run => run.records);
   if (baselineRecords.length === 0 || candidateRecords.length === 0) {
     console.error('baseline or candidate run has no task records');
     return 1;
   }
 
-  const repeats = Number(flags.repeats ?? '1');
-  const variantId = flags['variant-id'] ?? null;
-  const artifactId = flags['artifact-id'] ?? null;
+  const baselineRunIds = uniqueStrings(baselineRuns.map(run => run.runId));
+  const candidateRunIds = uniqueStrings(candidateRuns.map(run => run.runId));
+  const observedRepeats = Math.min(baselineRunIds.length, candidateRunIds.length);
+  const declared = Number(flags.repeats ?? '');
+  const expectedRepeats = Number.isFinite(declared) && declared > 0 ? declared : observedRepeats;
+
+  const baselineSplits = {
+    heldIn: splitFromRecords(baselineRecords, 'held-in'),
+    heldOut: splitFromRecords(baselineRecords, 'held-out'),
+  };
+  const candidateSplits = {
+    heldIn: splitFromRecords(candidateRecords, 'held-in'),
+    heldOut: splitFromRecords(candidateRecords, 'held-out'),
+  };
+
+  const allIdentities = [...baselineRuns, ...candidateRuns]
+    .map(run => run.identity)
+    .filter((identity): identity is EvidenceIdentity => !!identity);
+  const mergedTaskSetHash =
+    allIdentities.length > 0
+      ? combineTaskSetHashes(allIdentities.map(identity => identity.taskSetHash))
+      : undefined;
+  let baselineIdentity = mergeRunIdentities(
+    baselineRuns.map(run => run.identity).filter((i): i is EvidenceIdentity => !!i),
+    observedRepeats,
+    mergedTaskSetHash,
+  );
+  let candidateIdentity = mergeRunIdentities(
+    candidateRuns.map(run => run.identity).filter((i): i is EvidenceIdentity => !!i),
+    observedRepeats,
+    mergedTaskSetHash,
+  );
+
+  // Bind candidate identity to the overlay payload/baseline when the caller
+  // named the artifact. Promotion later re-checks the same binding.
+  const artifactId = flags['artifact-id'] ?? candidateIdentity?.artifactId ?? null;
+  const variantId = flags['variant-id'] ?? candidateIdentity?.variantId ?? null;
+  const { overlays } = ensureStores(paths);
+  let canonicalPayloadHash = candidateIdentity?.canonicalPayloadHash ?? null;
+  let baseHash = candidateIdentity?.baseHash ?? null;
+  if (artifactId && variantId) {
+    const variant = overlays.getVariant(artifactId, variantId);
+    const baseline = overlays.getBaseline(artifactId);
+    if (variant) canonicalPayloadHash = computeOverlayPayloadHash(variant.payload);
+    if (baseline) baseHash = baseline.baseHash;
+    if (candidateIdentity) {
+      candidateIdentity = {
+        ...candidateIdentity,
+        artifactId,
+        variantId,
+        canonicalPayloadHash,
+        baseHash,
+      };
+    }
+    if (baselineIdentity) {
+      baselineIdentity = { ...baselineIdentity, baseHash: null };
+    }
+  }
+
+  const costKnown = [
+    baselineSplits.heldIn,
+    baselineSplits.heldOut,
+    candidateSplits.heldIn,
+    candidateSplits.heldOut,
+  ].every(split => (split.costKnown ?? 0) >= split.tasks);
+  const evidenceClass =
+    candidateSplits.heldIn.evidenceClass ??
+    candidateSplits.heldOut.evidenceClass ??
+    candidateIdentity?.evidenceClass ??
+    'unknown';
+  const safetyStatus =
+    candidateSplits.heldIn.safetyObserved && candidateSplits.heldOut.safetyObserved
+      ? 'observed'
+      : 'unknown';
 
   const gateInput = {
-    baseline: {
-      heldIn: splitFromRecords(baselineRecords, 'held-in'),
-      heldOut: splitFromRecords(baselineRecords, 'held-out'),
-    },
-    candidate: {
-      heldIn: splitFromRecords(candidateRecords, 'held-in'),
-      heldOut: splitFromRecords(candidateRecords, 'held-out'),
-    },
-    repeats: Number.isFinite(repeats) ? repeats : 1,
-    heldInTaskIds: taskIds(baselineRecords, 'held-in'),
-    heldOutTaskIds: taskIds(baselineRecords, 'held-out'),
-    candidateHeldInTaskIds: taskIds(candidateRecords, 'held-in'),
-    candidateHeldOutTaskIds: taskIds(candidateRecords, 'held-out'),
+    baseline: baselineSplits,
+    candidate: candidateSplits,
+    expectedRepeats,
+    baselineRunIds,
+    candidateRunIds,
+    baselineIdentity: baselineIdentity ?? undefined,
+    candidateIdentity: candidateIdentity ?? undefined,
+    heldInTaskIds: uniqueStrings(taskIds(baselineRecords, 'held-in')),
+    heldOutTaskIds: uniqueStrings(taskIds(baselineRecords, 'held-out')),
+    candidateHeldInTaskIds: uniqueStrings(taskIds(candidateRecords, 'held-in')),
+    candidateHeldOutTaskIds: uniqueStrings(taskIds(candidateRecords, 'held-out')),
+    expectedHeldInTaskIds: expectedTaskIdsFor(baselineRuns, 'held-in'),
+    expectedHeldOutTaskIds: expectedTaskIdsFor(baselineRuns, 'held-out'),
+    costKnown,
+    evidenceClass,
   };
 
   const result = evaluateAcceptance(gateInput);
 
   const evidence = new EvidenceStore(paths);
-  const written = evidence.write({
-    kind: 'gate-report',
-    content: {
-      format: 'kc.agp.gate_report.v1',
-      artifactId,
-      variantId,
-      baselineRunId: path.basename(baselineRun),
-      candidateRunId: path.basename(candidateRun),
-      evaluatedAt: Date.now(),
-      gate: result as AcceptanceGateResult,
-      splits: {
-        baseline: gateInput.baseline,
-        candidate: gateInput.candidate,
-      },
-      repeats: gateInput.repeats,
-    },
-  });
+  const identityBase = candidateIdentity ?? baselineIdentity;
+  const identity: EvidenceIdentity | null = identityBase
+    ? {
+        ...identityBase,
+        artifactId,
+        variantId,
+        canonicalPayloadHash,
+        baseHash,
+        taskSetHash: mergedTaskSetHash ?? identityBase.taskSetHash,
+        runIds: uniqueStrings([
+          ...(baselineIdentity?.runIds ?? []),
+          ...(candidateIdentity?.runIds ?? []),
+        ]),
+        repeatIndex: -1,
+        repeatCount: observedRepeats,
+        gatePolicyVersion: GATE_POLICY_VERSION,
+        evidenceClass,
+        safetyStatus,
+      }
+    : null;
 
-  console.log(JSON.stringify({ ...result, evidenceRef: written.evidenceHash }, null, 2));
+  const content: Record<string, unknown> = {
+    format: 'kc.agp.gate_report.v2',
+    artifactId,
+    variantId,
+    baselineRunId: baselineDirs.join(','),
+    candidateRunId: candidateDirs.join(','),
+    baselineRunIds,
+    candidateRunIds,
+    evaluatedAt: Date.now(),
+    expectedRepeats,
+    observedRepeats,
+    repeats: expectedRepeats,
+    gate: result as AcceptanceGateResult,
+    splits: {
+      baseline: baselineSplits,
+      candidate: candidateSplits,
+    },
+  };
+  if (identity) {
+    content.identity = identity;
+    content.runIds = identity.runIds;
+    content.taskSetHash = identity.taskSetHash;
+    content.evaluatorHash = identity.evaluatorHash;
+    content.gatePolicyVersion = identity.gatePolicyVersion;
+  }
+
+  const written = evidence.write(
+    identity
+      ? { kind: 'gate-report', identity, content }
+      : { kind: 'gate-report', content },
+  );
+
+  console.log(
+    JSON.stringify(
+      {
+        ...result,
+        observedRepeats,
+        expectedRepeats,
+        evidenceRef: written.evidenceHash,
+        readOnly: written.readOnly,
+      },
+      null,
+      2
+    )
+  );
   return result.accept ? 0 : 1;
 }
 
@@ -344,6 +556,25 @@ function cmdRollback(paths: LabPaths, positional: string[], flags: Record<string
   }
 }
 
+function cmdRecover(paths: LabPaths): number {
+  const { overlays } = ensureStores(paths);
+  const result = recoverPendingPromotion(paths, overlays);
+  if (!result.ok) {
+    console.error(`recover failed: ${result.reason}`);
+    return 1;
+  }
+  if (result.recovered) {
+    console.log(
+      `recovered pending transaction: ${result.action ?? 'update'} active=${result.newActive ?? 'baseline'}`
+    );
+  } else if (result.aborted) {
+    console.log(`no pending transaction to complete: ${result.reason ?? 'aborted'}`);
+  } else {
+    console.log('no pending promotion transaction');
+  }
+  return 0;
+}
+
 function cmdReport(paths: LabPaths, flags: Record<string, string>): number {
   const runsDir = path.join(paths.root, 'runs');
   const report = buildCanaryReport(runsDir);
@@ -394,12 +625,17 @@ commands:
   list [artifactId]              list artifacts and variants
   archive <artifactId> <variantId>
                                  mark a variant retired
-  evaluate --baseline-run <dir> --candidate-run <dir>
-                                 run acceptance gate; write evidence; no catalog mutation
+  evaluate --baseline-run <dir[,dir...]> --candidate-run <dir[,dir...]>
+                                 run acceptance gate; write identity-bound evidence;
+                                 no catalog mutation. Observed repeats come from
+                                 distinct run ids; --repeats is an expectation only.
            [--repeats 3] [--variant-id id] [--artifact-id id]
   promote <artifactId> <variantId> --yes
-                                 promote candidate (requires accepted gate evidence)
-  rollback <artifactId> --yes    retire current promoted; active → previous or baseline
+                                 promote candidate (re-verifies evidence identity;
+                                 --yes never skips evidence checks)
+  rollback <artifactId> --yes    retire current promoted; active → previously
+                                 VERIFIED compatible variant or baseline
+  recover                        complete/abort a pending promotion transaction
   demo                           T8 e2e: failure-recovery-001 → evaluate → gate → promote
            [--repeats 3] [--no-promote] [--operator name]
   report                         canary metrics from .kc-cli/experiments/runs
@@ -432,6 +668,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       return cmdPromote(paths, args.positional, args.flags);
     case 'rollback':
       return cmdRollback(paths, args.positional, args.flags);
+    case 'recover':
+      return cmdRecover(paths);
     case 'demo':
       return cmdDemo(paths, args.flags);
     case 'report':

@@ -1,4 +1,4 @@
-﻿// Conversational-query exemption tests.
+// Conversational-query exemption tests.
 //
 // Greetings/small talk must complete with zero tool calls and must NOT be
 // dragged through the SWE-bench task machinery (Phase 1/3 steers,

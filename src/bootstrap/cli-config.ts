@@ -33,8 +33,8 @@ export function createProgram(delegates: CLIDelegates): Command {
     .argument('[prompt]', 'What would you like me to do?')
     .option('-c, --cwd <directory>', 'Working directory', process.cwd())
     .option('-m, --mode <mode>', 'Permission mode', 'default')
-    .option('--model <model>', 'LLM model to use')
-    .option('--provider <provider>', 'LLM provider (anthropic/openai/ollama)')
+    .option('--model <model>', 'LLM model to use (required when the provider has no known default model)')
+    .option('--provider <provider>', 'LLM provider (anthropic/openai/deepseek/qwen/glm/mimo/kimi/step/gemini/openai-compatible/ollama)')
     .option('--max-turns <number>', 'Maximum number of agent turns')
     .option('--max-budget <amount>', 'Maximum budget in USD')
     .option('--job-mode <mode>', 'Job intent: inspect|modify|validate (may only tighten inference)')
@@ -79,6 +79,42 @@ export function createProgram(delegates: CLIDelegates): Command {
     .description('List available tools')
     .action(async () => {
       await delegates.onListTools();
+    });
+
+  // JT-20 / JR-13: static, offline readiness check. Never probes the network,
+  // never pulls a model, and never sends a provider request. The root command's
+  // global --cwd/--json flags apply here too.
+  program
+    .command('readiness')
+    .description('Check job readiness from config + local environment (offline; no network/model pull)')
+    .option('--no-strict', 'Report warnings instead of blocking a strict job')
+    .option('--strict-dollar', 'Require a versioned price profile for measured USD cost')
+    .action(async (opts: Record<string, any>, command: Command) => {
+      const { formatJobReadinessReport, loadJobReadinessForCwd } = await import('./job-readiness.js');
+      const rootOptions: Record<string, any> = command.parent?.opts?.() ?? {};
+      const wantsJson = rootOptions.json === true;
+      const cwd = rootOptions.cwd || process.cwd();
+      try {
+        const report = await loadJobReadinessForCwd(cwd, {
+          ...(opts.strict === false ? { strict: false } : {}),
+          ...(opts.strictDollar ? { strictDollar: true } : {}),
+        });
+        if (wantsJson) {
+          console.log(JSON.stringify(report, null, 2));
+        } else {
+          console.log(formatJobReadinessReport(report));
+        }
+        // Fail closed so CI/scripts can gate on the check.
+        process.exitCode = report.ready ? 0 : 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (wantsJson) {
+          console.log(JSON.stringify({ ready: false, error: message }, null, 2));
+        } else {
+          console.error(`Job readiness: BLOCKED (configuration error)\n  ${message}`);
+        }
+        process.exitCode = 1;
+      }
     });
 
   return program;

@@ -1,4 +1,4 @@
-﻿// Memory extraction guard (T1) — deterministic output validation + secret redaction
+// Memory extraction guard (T1) — deterministic output validation + secret redaction
 //
 // This module is the safety layer that sits BETWEEN a (non-deterministic) LLM
 // extraction call and persistence. It is intentionally:

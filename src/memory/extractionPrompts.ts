@@ -1,4 +1,4 @@
-﻿// Memory extraction prompts - system prompts for extraction agent
+// Memory extraction prompts - system prompts for extraction agent
 
 /**
  * Build the system prompt for memory extraction

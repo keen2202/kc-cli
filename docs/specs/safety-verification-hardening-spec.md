@@ -1,5 +1,12 @@
 # kc-cli 结果验证与高风险操作安全机制加固 Spec
 
+> **2026-10 实施复核（JTR-SPEC v1.0）：** 本文是 2026-07 的只读核查与提案，保留为历史证据。
+> 其回滚/验证方向已由 `trusted-job-runtime-spec.md` 取代或收窄：`autoStageFile`/`autoCommitAll`
+> 已删除（引擎不再自动暂存/提交），文件回滚改用 session journal + 内容备份；required checks 经
+> 统一受控执行边界（permission + sandbox + timeout）并绑定 workspace/environment digest；非 Git
+> 工作区不再依赖 Git 安全网。本文中“Problem”段落描述的是当时状态，不代表当前实现；当前状态以
+> JTR-SPEC §7 与任务清单 §9 为准。
+
 > 基于 2026-07-24 对 `src/executors/toolExecutor.ts`、`src/orchestrator/agent-orchestrator.ts`、`src/permissions/engine.ts`、`docs/repowiki/Permission-System.md` 及关联子系统（`src/query/QueryEngine.ts`、`src/utils/git.ts`、`src/agp/**`、`src/tools/File*Tool/**`、`src/services/sessionManager.ts`）的只读核查编制
 > Generated: 2026-07-24 | Version: 1.0 | Scope: `src/executors/**`、`src/query/**`、`src/tools/File*Tool/**`、`src/permissions/**`、`src/utils/git.ts`、`src/services/**`
 > 原则基线：**默认安全 · 可回滚 · 可验证 · 可追溯** —— 只关闭"事后可核验与可恢复"侧的实质缺口，不引入新业务特性

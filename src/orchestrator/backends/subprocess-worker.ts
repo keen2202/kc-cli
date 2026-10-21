@@ -3,7 +3,7 @@
 // Communicates with the parent via IPC (process.send / process.on('message')).
 
 import type { AgentEvent } from '../../state/types.js';
-import type { StreamEvent } from '../../query/protocol.js';
+import type { StreamEvent, JobOutcome } from '../../query/protocol.js';
 import type { SubAgentResult, SubAgentSpawnConfig } from '../protocol.js';
 
 interface ParentMessage {
@@ -18,13 +18,7 @@ interface ParentMessage {
 let aborted = false;
 let queryEngine: { submitMessage(m: string): AsyncGenerator<StreamEvent | AgentEvent>; abort(r?: string): void } | null = null;
 
-// Signal readiness immediately at module load — parent will send 'init' upon
-// receiving this. Previously this was inside runAgentLoop() which is only called
-// after receiving 'init', causing a deadlock where both sides waited for each other.
-// FUN-01 fix.
-process.send!({ type: 'ready' });
-
-process.on('message', async (msg: ParentMessage) => {
+async function handleParentMessage(msg: ParentMessage): Promise<void> {
   if (!msg || typeof msg.type !== 'string') return;
 
   switch (msg.type) {
@@ -77,7 +71,35 @@ process.on('message', async (msg: ParentMessage) => {
       break;
     }
   }
-});
+}
+
+if (typeof process.send === 'function') {
+  // Signal readiness immediately at module load — the parent sends 'init' upon
+  // receiving it. Only a forked worker has an IPC channel; importing this module
+  // for unit tests must not announce anything.
+  process.send({ type: 'ready' });
+  // Keep the async return value: the in-process protocol tests await the
+  // listener directly to observe init processing.
+  process.on('message', handleParentMessage);
+}
+
+/** Build the child engine config from the parent's init payload (unit-tested). */
+export function buildChildEngineConfig(config: SubAgentSpawnConfig) {
+  return {
+    model: config.model || 'claude-sonnet-4-20250514',
+    provider: config.provider || 'anthropic',
+    apiKey: process.env.KC_API_KEY,
+    apiBaseUrl: process.env.KC_API_BASE_URL,
+    maxTurns: config.maxTurns || 15,
+    maxBudgetUsd: config.maxBudgetUsd ?? null,
+    systemPrompt: config.systemPrompt,
+    // JT-10: inherit the parent's sandbox enforcement instead of falling back
+    // to an engine default the child cannot evaluate.
+    ...(config.sandboxFailIfNoSandbox !== undefined
+      ? { sandboxFailIfNoSandbox: config.sandboxFailIfNoSandbox }
+      : {}),
+  };
+}
 
 async function runAgentLoop(config: SubAgentSpawnConfig, cwd: string): Promise<void> {
 
@@ -85,13 +107,7 @@ async function runAgentLoop(config: SubAgentSpawnConfig, cwd: string): Promise<v
   const { QueryEngine } = await import('../../query/QueryEngine.js');
 
   const qe = new QueryEngine(
-    {
-      model: config.model || 'claude-sonnet-4-20250514',
-      provider: 'anthropic',
-      maxTurns: config.maxTurns || 15,
-      maxBudgetUsd: null,
-      systemPrompt: config.systemPrompt,
-    },
+    buildChildEngineConfig(config),
     [] // Tools are managed by the parent; child runs prompts only
   );
 
@@ -101,6 +117,10 @@ async function runAgentLoop(config: SubAgentSpawnConfig, cwd: string): Promise<v
   let toolUseCount = 0;
   let totalTokensUsed = 0;
   let lastOutput = '';
+  /** JT-06: the child job outcome is the authority over "loop ended". */
+  let childJobOutcome: JobOutcome | undefined;
+  /** JT-10: provider-reported usage, summed across turns. */
+  const providerUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
   try {
     const generator = qe.submitMessage(config.prompt);
@@ -118,17 +138,34 @@ async function runAgentLoop(config: SubAgentSpawnConfig, cwd: string): Promise<v
         if (event.message?.content) {
           lastOutput = event.message.content;
         }
+        const usage = (event as { usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }).usage;
+        if (usage) {
+          providerUsage.inputTokens += Number(usage.inputTokens) || 0;
+          providerUsage.outputTokens += Number(usage.outputTokens) || 0;
+          providerUsage.totalTokens +=
+            Number(usage.totalTokens) ||
+            (Number(usage.inputTokens) || 0) + (Number(usage.outputTokens) || 0);
+        }
+      } else if (event.type === 'agent:job_outcome') {
+        childJobOutcome = (event as { outcome?: JobOutcome }).outcome;
       }
     }
+
+    const meta: NonNullable<SubAgentResult['meta']> = {};
+    if (childJobOutcome) meta.jobOutcome = childJobOutcome;
+    if (providerUsage.totalTokens > 0) meta.usage = { ...providerUsage };
 
     const result: SubAgentResult = {
       agentId: process.env.KC_AGENT_ID || 'unknown',
       name: config.name,
-      success: !aborted,
+      success: childJobOutcome ? childJobOutcome.status === 'succeeded' : !aborted,
       output: lastOutput || 'No output generated',
       toolUseCount,
-      totalTokensUsed,
+      // Provider usage is authoritative when present; tool-metadata tokens are
+      // the fallback for providers that do not report usage.
+      totalTokensUsed: providerUsage.totalTokens > 0 ? providerUsage.totalTokens : totalTokensUsed,
       duration: Date.now() - startedAt,
+      ...(Object.keys(meta).length > 0 ? { meta } : {}),
     };
 
     process.send!({ type: 'result', result });
