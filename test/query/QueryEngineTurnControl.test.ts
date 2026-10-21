@@ -19,7 +19,7 @@ import { FileContentCache } from '../../src/services/cache/FileContentCache';
 import { ImportanceTagger } from '../../src/query/QueryEngineImportance';
 import { initializeState } from '../../src/bootstrap/state';
 import type { AgentEvent } from '../../src/state/types';
-import type { AssistantMessage, ChatMessage } from '../../src/query/protocol';
+import type { AssistantMessage, ChatMessage, PatchExpectation } from '../../src/query/protocol';
 
 const gitMock = vi.hoisted(() => ({
   autoCommitAll: vi.fn(),
@@ -92,6 +92,7 @@ interface DepsSpec {
   maxTurns?: number;
   maxTurnsCeiling?: number;
   autoExtend?: boolean;
+  patchExpectation?: PatchExpectation;
 }
 
 function makeFixture(spec: DepsSpec = {}) {
@@ -121,6 +122,7 @@ function makeFixture(spec: DepsSpec = {}) {
     importanceTagging: spec.importanceTagging ?? false,
     autoCommitInterval: spec.autoCommitInterval ?? 0,
     minTurns: spec.minTurns ?? 0,
+    ...(spec.patchExpectation ? { patchExpectation: spec.patchExpectation } : {}),
     cwd: '/mock-project',
     steer: (m) => { steers.push(m); },
   };
@@ -381,6 +383,16 @@ describe('afterStreamingTurn — anti-abandonment steer (P1)', () => {
     expect(fx.steers).toHaveLength(1);
     expect(fx.steers[0]).toContain('[Anti-Abandonment]');
     expect(fx.steers[0]).toContain('at least 3 more turns');
+  });
+
+  it('does not nudge an inspect job just because minTurns is configured', async () => {
+    const fx = makeFixture({
+      minTurns: 5,
+      patchExpectation: 'must_not_change',
+      messages: [userMsg('inspect only'), assistantMsg('I am finished')],
+    });
+    await fx.run(2);
+    expect(fx.steers).toHaveLength(0);
   });
 
   it('does not nudge when the agent is still issuing tool calls', async () => {

@@ -5,7 +5,7 @@
 
 import { logger } from '../services/logger.js';
 import type { AgentEvent } from '../state/types.js';
-import type { AssistantMessage } from './protocol.js';
+import type { AssistantMessage, PatchExpectation } from './protocol.js';
 import type { ConversationState } from './QueryEngineState.js';
 import type { FileContentCache } from '../services/cache/FileContentCache.js';
 import type { ImportanceTagger } from './QueryEngineImportance.js';
@@ -38,6 +38,8 @@ export interface TurnControlDeps {
   progress: ProgressTracker;
   /** Conversational-query exemption (greetings/small talk skip the steers). */
   conversational: boolean;
+  /** JT-02: anti-abandonment only applies to must_change jobs. */
+  patchExpectation?: PatchExpectation;
   importanceTagging: boolean;
   /**
    * @deprecated JT-04: implicit auto-commit was removed. The field is accepted
@@ -143,8 +145,10 @@ export async function* afterStreamingTurn(
   // JT-04: periodic auto-commit was removed. `autoCommitInterval` is accepted
   // as a deprecated field but never mutates the user's index/HEAD.
 
-  // P1: Anti-abandonment — inject encouragement when agent tries to exit too early
-  if (deps.minTurns > 0 && turnCount < deps.minTurns && !deps.conversational) {
+  // P1: Anti-abandonment — only a must_change contract treats an early exit
+  // as abandonment. A read-only/validate job may conclude without edits.
+  const requiresChange = (deps.patchExpectation ?? 'must_change') === 'must_change';
+  if (deps.minTurns > 0 && turnCount < deps.minTurns && !deps.conversational && requiresChange) {
     // Check if agent is about to exit (no tool calls in last message)
     const lastMsg = deps.conversation.getLastMessage();
     if (lastMsg && lastMsg.role === 'assistant' && (!(lastMsg as AssistantMessage).toolCalls || (lastMsg as AssistantMessage).toolCalls!.length === 0)) {

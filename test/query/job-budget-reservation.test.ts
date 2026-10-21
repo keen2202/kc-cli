@@ -220,6 +220,21 @@ describe('budget reservations in the request path (JT-12)', () => {
     expect(leases.snapshot().unresolvedReservations).toBe(1);
   });
 
+  it('keeps an unresolved reservation when a provider stream ends without usage', async () => {
+    mockStreamChatRef.factory = async function* () {
+      yield { type: 'text_delta', text: 'partial' };
+      throw new Error('provider stream crashed before usage');
+    };
+    const target = engine();
+    const events = await collect(target, 'Review the repository. Do not modify any files.');
+
+    const outcome = outcomeOf(events);
+    expect(outcome.actualCostUsd).toBeNull();
+    expect(outcome.reservedCostUsd).toBeGreaterThan(0);
+    const leases = target.getBudgetLeases()!;
+    expect(leases.snapshot().unresolvedReservations).toBeGreaterThanOrEqual(1);
+  });
+
   it('does not reserve anything without a versioned price profile', async () => {
     const target = engine({ usagePriceProfiles: [] });
     const events = await collect(target, 'Review the repository. Do not modify any files.');

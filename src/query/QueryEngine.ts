@@ -37,12 +37,14 @@ import { estimateTaskComplexity, inferJobIntent, isConversationalMessage, planni
 import {
   applyJobContractSuggestion,
   createJobContract,
+  reviseJobContract,
   type JobScopeDraft,
 } from './JobContract.js';
 import { JobRuntime } from './JobRuntime.js';
 import {
   createCommandRegistry,
   executeControlledCommand,
+  type ControlledCommandOutcome,
 } from '../executors/controlledCommand.js';
 import { captureWorkspaceSnapshot } from '../services/workspace-snapshot.js';
 import { JobLedger } from '../state/job-ledger.js';
@@ -60,6 +62,7 @@ import {
 import { BudgetLeaseLedger } from '../services/budget-leases.js';
 import { FileBudgetLeaseLedger } from '../services/budget-ledger-file.js';
 import { queryOperationAudit } from '../services/operation-audit-log.js';
+import { getHeadCommit, getModifiedFiles, getStagedFiles, isInsideGitRepo } from '../utils/git.js';
 import {
   buildAcceptanceReport,
   writeAcceptanceReport,
@@ -227,6 +230,15 @@ export class QueryEngine {
   // The contract carries intent/patchExpectation/scope; it never grants
   // permissions by itself.
   private activeJob: JobContract | null = null;
+
+  /** Previous submit's job id; subsequent submits retain it as parentJobId. */
+  private lastJobId: string | null = null;
+  /** JT-04: VCS baseline captured before the first modifying operation. */
+  private jobGitBaseline: {
+    head: string | null;
+    stagedFiles: string[];
+    dirtyFiles: string[];
+  } | null = null;
 
   /**
    * JT-05/JT-06: observed facts for the active job (baseline snapshot, required
@@ -574,6 +586,7 @@ export class QueryEngine {
     // JT-02: a new submit starts a new job; the previous contract must not
     // leak intent/scope into it.
     this.activeJob = null;
+    this.jobGitBaseline = null;
     // JT-06: per-job observation state is per-submit, never inherited.
     this.jobRuntime = null;
     this.jobLedger = null;
@@ -741,6 +754,9 @@ export class QueryEngine {
     const rawSessionId = getState().sessionId || 'session';
     const sessionId = this.safeJobId(rawSessionId);
     const jobId = `job-${uuidv4()}`;
+    const parentJobId = this.lastJobId !== null && this.lastJobId !== jobId
+      ? this.lastJobId
+      : undefined;
     const source = scope.intent === 'modify' ? 'explicit' : 'inferred_restricted';
 
     const contract = createJobContract(
@@ -753,7 +769,7 @@ export class QueryEngine {
         requiredChecks: scope.requiredChecks,
       },
       {
-        identity: { jobId, sessionId },
+        identity: { jobId, sessionId, ...(parentJobId ? { parentJobId } : {}) },
         source,
         // Acceptance commands require a separate operator approval; only the
         // registry supplied by the operator (JT-05) can satisfy a commandId.
@@ -764,6 +780,8 @@ export class QueryEngine {
     );
 
     this.activeJob = contract;
+    this.lastJobId = contract.jobId;
+    this.runtimeControl.setContractContext(contract.intent, contract.patchExpectation);
     logger.query.info(
       `[QueryEngine] Job contract ${contract.jobId} rev ${contract.revision}: ` +
         `intent=${contract.intent} patchExpectation=${contract.patchExpectation} source=${contract.source}`,
@@ -801,10 +819,52 @@ export class QueryEngine {
     const sandbox = this.toolExecutor.getSandboxManager();
     const sandboxBackend = sandbox?.isAvailable() ? sandbox.getBackendName() : undefined;
     const env = this.jobExecutionEnvOverride ?? this.toolExecutor.getExecutionEnv();
+    await this.captureJobGitBaseline(contract);
     const requireSandbox =
       this.config.requireSandboxForVerification ??
       this.config.sandboxFailIfNoSandbox ??
       false;
+
+    // JT-08: verification commands are side-effecting operations too. Their
+    // intent is persisted before the process starts, and the observed process
+    // outcome is appended after it ends. Raw stdout/stderr are never stored.
+    let operationSequence = 0;
+    let operationPersistenceFailed = false;
+    const recordOperation = async (record: {
+      operationId: string;
+      state: 'running' | 'failed' | 'unknown';
+      commandId: string;
+      startedAt: number;
+      finishedAt?: number;
+      processOutcome?: 'completed' | 'timed_out' | 'cancelled' | 'spawn_error';
+      observedExitCode?: number | null;
+    }): Promise<void> => {
+      if (!ledger) return;
+      try {
+        const open = await ensureLedgerOpen();
+        const currentContract = this.activeJob ?? contract;
+        await open.recordOperation(contract.jobId, {
+          schemaVersion: 1,
+          jobId: contract.jobId,
+          operationId: record.operationId,
+          seq: ++operationSequence,
+          state: record.state,
+          kind: 'verification',
+          toolName: 'Bash',
+          commandId: record.commandId,
+          contractRevision: currentContract.revision,
+          startedAt: record.startedAt,
+          ...(record.finishedAt !== undefined ? { finishedAt: record.finishedAt } : {}),
+          ...(record.processOutcome ? { processOutcome: record.processOutcome } : {}),
+          ...(record.observedExitCode !== undefined
+            ? { observedExitCode: record.observedExitCode }
+            : {}),
+        });
+      } catch (error) {
+        operationPersistenceFailed = true;
+        throw error;
+      }
+    };
 
     // JT-08: the durable ledger is opened lazily at the first side effect.
     // Opening it here would put disk I/O on the critical path of every submit
@@ -855,12 +915,15 @@ export class QueryEngine {
           }): Promise<void> => {
             const open = await ensureLedgerOpen();
             const loaded = await open.read(facts.jobId);
+            // Use the current contract, not the revision captured when the
+            // runtime was constructed: a steer may have advanced it.
+            const currentContract = this.activeJob ?? contract;
             await open.recordCheckpoint(facts.jobId, {
               schemaVersion: 1,
               jobId: facts.jobId,
               seq: loaded.lastSeq + 1,
               createdAt: Date.now(),
-              contract,
+              contract: currentContract,
               workspaceDigest: facts.workspaceDigest ?? 'unknown',
               pendingOperationIds: [],
               // JT-09: carry still-outstanding dollar reservations so recovery
@@ -868,6 +931,7 @@ export class QueryEngine {
               budgetReservationIds: (this.budgetLeases?.serialize().reservations ?? [])
                 .filter((reservation) => !reservation.settled)
                 .map((reservation) => reservation.requestId),
+              ...(this.jobGitBaseline ? { gitBaseline: { ...this.jobGitBaseline } } : {}),
             });
           },
           persistOutcome: async (outcome: JobOutcome): Promise<void> => {
@@ -881,9 +945,41 @@ export class QueryEngine {
       contract,
       registry,
       sandboxBackend,
-      executeCommand: (request) =>
-        executeControlledCommand({
-          request,
+      executeCommand: async (request): Promise<ControlledCommandOutcome> => {
+        const operationId = request.operationId ?? `op-${uuidv4()}`;
+        const effectiveRequest = { ...request, operationId };
+        const startedAt = Date.now();
+        try {
+          await recordOperation({
+            operationId,
+            state: 'running',
+            commandId: request.commandId,
+            startedAt,
+          });
+        } catch (error) {
+          const now = Date.now();
+          return {
+            operationId,
+            commandId: request.commandId,
+            origin: request.origin,
+            command: registry.get(request.commandId)?.command ?? '',
+            cwd: registry.resolveCwd(registry.get(request.commandId) ?? {
+              commandId: request.commandId,
+              command: '',
+            }),
+            status: 'spawn_error',
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            startedAt,
+            finishedAt: now,
+            sandboxed: false,
+            error: `ledger_io_error:${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+
+        const outcome = await executeControlledCommand({
+          request: effectiveRequest,
           registry,
           shell: env.shell,
           sandbox,
@@ -901,16 +997,78 @@ export class QueryEngine {
               }
             : {}),
           allowAsk: (authorization) => authorization.decisionReasonType === undefined,
-        }),
+        });
+
+        const processOutcome =
+          outcome.status === 'completed' ||
+          outcome.status === 'timed_out' ||
+          outcome.status === 'cancelled' ||
+          outcome.status === 'spawn_error'
+            ? outcome.status
+            : undefined;
+        const finalState =
+          outcome.status === 'denied' || outcome.status === 'sandbox_unavailable' || outcome.status === 'spawn_error'
+            ? 'failed'
+            : 'unknown';
+        try {
+          await recordOperation({
+            operationId,
+            state: finalState,
+            commandId: request.commandId,
+            startedAt,
+            finishedAt: outcome.finishedAt,
+            ...(processOutcome ? { processOutcome } : {}),
+            observedExitCode: outcome.exitCode,
+          });
+        } catch (error) {
+          logger.query.warn(
+            `[QueryEngine] Verification operation record failed after execution: ` +
+              `${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        return outcome;
+      },
       captureSnapshot: (options) =>
         captureWorkspaceSnapshot(contract.workspaceRoot, options),
       getObservedWritePaths: () => this.observedWritePaths(),
       maxVerificationRetries: this.config.patchGuarantee?.maxVerificationRetries ?? 2,
+      evidenceWriteFailure: () => operationPersistenceFailed,
       ...ledgerHooks,
     });
 
     await runtime.initialize();
     this.jobRuntime = runtime;
+  }
+
+  /**
+   * Snapshot the user's index state before the job can write. A non-empty
+   * pre-existing staged set means explicit agent commits must be refused: the
+   * runtime cannot prove which staged bytes belong to this job. Non-Git
+   * workspaces leave this null and Git commit will lack provenance.
+   */
+  private async captureJobGitBaseline(contract: JobContract): Promise<void> {
+    this.jobGitBaseline = null;
+    if (contract.patchExpectation === 'must_not_change') return;
+    try {
+      if (!(await isInsideGitRepo(contract.workspaceRoot))) return;
+      const [head, stagedFiles, dirtyFiles] = await Promise.all([
+        getHeadCommit(contract.workspaceRoot),
+        getStagedFiles(contract.workspaceRoot),
+        getModifiedFiles(contract.workspaceRoot),
+      ]);
+      this.jobGitBaseline = { head, stagedFiles, dirtyFiles };
+      if (stagedFiles.length > 0) {
+        logger.query.warn(
+          `[QueryEngine] Job ${contract.jobId} starts with ${stagedFiles.length} user-staged path(s); ` +
+            'agent commits are blocked to avoid mixing ownership',
+        );
+      }
+    } catch (error) {
+      logger.query.warn(
+        `[QueryEngine] Git baseline capture failed for ${contract.jobId}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
@@ -1031,6 +1189,20 @@ export class QueryEngine {
   private async finalizeJob(stopReason: JobStopReason): Promise<JobOutcome | null> {
     const runtime = this.jobRuntime;
     if (!runtime) return null;
+
+    // JT-13 finalization order: first close any still-open provider request
+    // observation. `settle(null)` keeps the reservation outstanding (a failed
+    // or cancelled request may already be billed) but clears the active handle
+    // so it cannot be accidentally settled after the outcome is computed.
+    if (this.activeLeaseRequestId !== null) {
+      const requestId = this.activeLeaseRequestId;
+      this.settleActiveLease(null, requestId);
+      logger.query.warn(
+        `[QueryEngine] Provider request ${requestId} ended without usage observation; ` +
+          'reservation remains outstanding',
+      );
+    }
+
     const totals = this.usageAccounting.getTotals();
     try {
       const outcome = await runtime.finalize(stopReason, {
@@ -1264,10 +1436,11 @@ export class QueryEngine {
                 modifiedFiles: this.modifiedFiles,
                 progress: this.progress,
                 conversational: this.activeQueryConversational,
+                patchExpectation: this.activeJob?.patchExpectation,
                 importanceTagging: this.config.contextEfficiency?.importanceTagging ?? true,
                 minTurns: this.config.minTurns || 0,
                 cwd: getState().cwd,
-                steer: (m) => this.steer(m),
+                steer: (m) => this.enqueueSteer(m),
               },
               turnCount,
               budget,
@@ -1472,7 +1645,12 @@ export class QueryEngine {
     const steered = this.drainSteerQueue();
     for (const msg of steered) {
       this.conversation.addMessage(msg);
-      yield { type: 'agent:steered', message: msg, timestamp: Date.now() };
+      yield {
+        type: 'agent:steered',
+        message: msg,
+        ...(this.activeJob ? { jobContractRevision: this.activeJob.revision } : {}),
+        timestamp: Date.now(),
+      };
     }
   }
 
@@ -1766,7 +1944,7 @@ export class QueryEngine {
       patchGuarantee: this.config.patchGuarantee,
       getLastMessage: () => this.conversation.getLastMessage(),
       getMessages: () => this.conversation.getMessages(),
-      steer: (m) => this.steer(m),
+      steer: (m) => this.enqueueSteer(m),
       addMessage: (m) => this.conversation.addMessage(m),
     });
   }
@@ -1822,6 +2000,13 @@ export class QueryEngine {
       env: this.toolExecutor.getExecutionEnv(),
       journal: this.fileJournal,
       ...(this.activeJob ? { jobContract: this.activeJob } : {}),
+      jobModifiedFiles: [...this.modifiedFiles],
+      ...(this.jobGitBaseline
+        ? {
+            jobPreexistingStagedFiles: [...this.jobGitBaseline.stagedFiles],
+            jobBaselineCommit: this.jobGitBaseline.head,
+          }
+        : {}),
       ...(this.budgetLeases ? { budgetLeaseLedger: this.budgetLeases } : {}),
       ...(this.leasePriceProfile ? { budgetPriceProfile: this.leasePriceProfile } : {}),
     };
@@ -1919,6 +2104,10 @@ export class QueryEngine {
     this.decision.reset();
     this.planningHandler.reset();
     this.activeJob = null;
+    // A cleared/restored session starts a new lineage; do not attach a parent
+    // job from the previous conversation.
+    this.lastJobId = null;
+    this.jobGitBaseline = null;
     // JT-05/JT-06: a cleared or restored session must not reuse another job's
     // baseline, evidence or terminal outcome.
     this.jobRuntime = null;
@@ -1973,16 +2162,81 @@ export class QueryEngine {
   // ── Dual-Queue Steering System ──
 
   /**
-   * Enqueue a steer message. Steer messages are injected into the conversation
-   * between tool execution phases, redirecting the agent mid-turn.
+   * Enqueue a user steer message. Steer messages are injected into the
+   * conversation between tool execution phases, redirecting the agent mid-turn.
+   * A user steer that changes intent/patch expectation advances the active
+   * JobContract revision and invalidates prior verification evidence.
    * Thread-safe: messages are queued and drained at controlled points in the loop.
    */
   steer(message: string): void {
+    this.reviseActiveJobForUserSteer(message);
+    this.enqueueSteer(message);
+  }
+
+  /** Queue an internal gate/policy instruction without changing the contract. */
+  private enqueueSteer(message: string): void {
     this.steerQueue.push({
       role: 'user',
       content: message,
       timestamp: Date.now(),
     } as ChatMessage);
+  }
+
+  /**
+   * Infer whether a user steer changes the job's authorization envelope. The
+   * host owns the revision: model/tool text cannot call this path. An explicit
+   * read-only steer always narrows; a widening steer can promote an inferred
+   * contract to `confirmed`, but cannot override an operator pin to read-only.
+   */
+  private reviseActiveJobForUserSteer(message: string): void {
+    const current = this.activeJob;
+    if (!current) return;
+
+    const inference = inferJobIntent(message);
+    if (inference.ambiguous) return;
+
+    const operatorPinnedReadOnly =
+      this.config.jobMode === 'inspect' ||
+      this.config.jobMode === 'validate' ||
+      this.config.jobContractSuggestion?.intent === 'inspect' ||
+      this.config.jobContractSuggestion?.intent === 'validate' ||
+      this.config.jobContractSuggestion?.patchExpectation === 'must_not_change';
+
+    let changes: import('./JobContract.js').JobContractRevision | null = null;
+    if (inference.explicitReadOnly) {
+      changes = { intent: 'inspect', patchExpectation: 'must_not_change', writablePaths: [] };
+    } else if (inference.intent === 'modify' && !operatorPinnedReadOnly) {
+      changes = {
+        intent: 'modify',
+        patchExpectation: inference.patchExpectation,
+      };
+    } else if (inference.intent === 'validate' && !operatorPinnedReadOnly) {
+      changes = { intent: 'validate', patchExpectation: 'must_not_change', writablePaths: [] };
+    }
+    if (!changes) return;
+
+    try {
+      const next = reviseJobContract(current, changes, {
+        approvedCommandIds: new Set(
+          (this.config.jobCommands ?? []).map((spec) => spec.commandId),
+        ),
+        allowSourcePromotion: true,
+      });
+      if (next === current) return;
+      this.activeJob = next;
+      this.runtimeControl.setContractContext(next.intent, next.patchExpectation);
+      this.jobRuntime?.reviseContract(next);
+      logger.query.info(
+        `[QueryEngine] User steer advanced job ${next.jobId} to contract revision ${next.revision}: ` +
+          `intent=${next.intent} patchExpectation=${next.patchExpectation} source=${next.source}`,
+      );
+    } catch (error) {
+      // Never widen on malformed/inconsistent steering; keep the old contract.
+      logger.query.warn(
+        `[QueryEngine] Steer contract revision rejected; keeping revision ${current.revision}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**

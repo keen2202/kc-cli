@@ -90,6 +90,8 @@ export interface JobRuntimeDeps {
   }) => Promise<void>;
   /** Maximum verification passes before the engine stops retrying (default 2). */
   maxVerificationRetries?: number;
+  /** Additional critical-write failure observed by the engine (ledger writes). */
+  evidenceWriteFailure?: () => boolean;
   now?: () => number;
 }
 
@@ -102,7 +104,7 @@ export const UNOBSERVED_WORKSPACE_DIGEST = 'unobserved';
 
 /** One finalization may run only once; repeated calls return the same outcome. */
 export class JobRuntime {
-  readonly contract: JobContract;
+  private _contract: JobContract;
   private readonly deps: JobRuntimeDeps;
   private readonly reasons = new Set<JobStopReason>();
   private readonly evidence: VerificationEvidence[] = [];
@@ -120,14 +122,23 @@ export class JobRuntime {
 
   constructor(deps: JobRuntimeDeps) {
     this.deps = deps;
-    this.contract = deps.contract;
-    this.environmentDigest = digestEnvironment({
+    this._contract = deps.contract;
+    this.environmentDigest = this.computeEnvironmentDigest();
+  }
+
+  /** The current host-owned contract (revision may advance via user steer). */
+  get contract(): JobContract {
+    return this._contract;
+  }
+
+  private computeEnvironmentDigest(): string {
+    return digestEnvironment({
       platform: process.platform,
       arch: process.arch,
       nodeVersion: process.version,
-      ...(deps.sandboxBackend ? { sandboxBackend: deps.sandboxBackend } : {}),
-      commandIds: deps.registry.list().map((spec) => spec.commandId),
-      approvedCommands: deps.registry.list().map((spec) => ({
+      ...(this.deps.sandboxBackend ? { sandboxBackend: this.deps.sandboxBackend } : {}),
+      commandIds: this.deps.registry.list().map((spec) => spec.commandId),
+      approvedCommands: this.deps.registry.list().map((spec) => ({
         commandId: spec.commandId,
         command: spec.command,
         ...(spec.cwd !== undefined ? { cwd: spec.cwd } : {}),
@@ -135,6 +146,27 @@ export class JobRuntime {
         ...(spec.env !== undefined ? { env: spec.env } : {}),
       })),
     });
+  }
+
+  /**
+   * Apply a host-confirmed steer revision. Identity cannot change and a stale
+   * or same revision is a no-op. Every prior verification record is cleared:
+   * old evidence can never certify the new scope/acceptance revision.
+   */
+  reviseContract(next: JobContract): void {
+    if (next.jobId !== this._contract.jobId || next.sessionId !== this._contract.sessionId) {
+      throw new Error('JobRuntime contract revision must preserve job/session identity');
+    }
+    if (next.revision <= this._contract.revision) return;
+    this._contract = next;
+    this.plan = null;
+    this.lastVerification = null;
+    this.evidence.length = 0;
+    this.verificationAttempts = 0;
+    this.environmentDigest = this.computeEnvironmentDigest();
+    logger.query.info(
+      `[job] contract ${next.jobId} advanced to revision ${next.revision}; prior verification evidence invalidated`,
+    );
   }
 
   /**
@@ -366,6 +398,7 @@ export class JobRuntime {
         finalSnapshot.truncated ||
         delta?.incomplete === true);
 
+    if (this.deps.evidenceWriteFailure?.()) this.checkpointFailed = true;
     const evidenceComplete =
       options.evidenceComplete ?? !(incompleteSnapshot || this.checkpointFailed);
     if (!evidenceComplete) this.addReason('evidence_io_error');

@@ -52,6 +52,19 @@ export interface ToolUseContext {
    */
   jobContract?: JobScopeBoundary;
   /**
+   * JT-04: workspace-relative paths observed as written by this job. Git
+   * commits may only include staged paths attributable to this job.
+   */
+  jobModifiedFiles?: readonly string[];
+  /**
+   * JT-04: already-staged paths observed before the job started. Any non-empty
+   * baseline blocks an agent commit so user index state cannot be mixed in.
+   * `undefined` means ownership provenance is unavailable.
+   */
+  jobPreexistingStagedFiles?: readonly string[];
+  /** JT-04: HEAD at job start (null for unborn/non-Git). */
+  jobBaselineCommit?: string | null;
+  /**
    * JT-12: parent budget reservation ledger. Sub-agents spawned from this
    * context share the parent's spend instead of each getting a full budget.
    */

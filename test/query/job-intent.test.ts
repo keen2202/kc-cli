@@ -199,6 +199,12 @@ describe('evaluateJobToolScope (JT-02)', () => {
     expect(evaluateJobToolScope(contract, 'FileRestore', { file: 'src/a.ts' }).allowed).toBe(true);
     // undo-last has no file input; the tool checks the journal-derived target.
     expect(evaluateJobToolScope(contract, 'FileRestore', { action: 'undo-last' }).allowed).toBe(true);
+
+    // Shell Git mutations would bypass the GitTool ownership preflight.
+    expect(
+      evaluateJobToolScope(contract, 'Bash', { command: 'git commit -m "shift right"' }),
+    ).toMatchObject({ allowed: false });
+    expect(evaluateJobToolScope(contract, 'Bash', { command: 'git status' }).allowed).toBe(true);
   });
 });
 

@@ -420,6 +420,7 @@ describe('SubprocessBackend (real child_process)', () => {
         sandboxFailIfNoSandbox: true,
       });
       const tapFile = path.join(FIXTURE_DIR, 'tap-sandbox.jsonl');
+      try { fs.rmSync(tapFile, { force: true }); } catch { /* best-effort */ }
       const restore = withWorkerTarget(TAP_WORKER, {
         KC_REAL_WORKER: REAL_TS_WORKER,
         KC_TAP_FILE: tapFile,
@@ -440,9 +441,13 @@ describe('SubprocessBackend (real child_process)', () => {
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         expect(inits.length).toBeGreaterThanOrEqual(2);
-        expect(inits[0]!.msg.config?.sandboxFailIfNoSandbox).toBe(true);
+        // Child init ordering is not guaranteed under IPC scheduling; identify
+        // each init by its host-assigned agent name instead of array position.
+        const inherits = inits.find((line) => line.msg.config?.name === 'inherits');
+        const tightens = inits.find((line) => line.msg.config?.name === 'tightens');
+        expect(inherits?.msg.config?.sandboxFailIfNoSandbox).toBe(true);
         // An explicit spawn value wins over the inherited default.
-        expect(inits[1]!.msg.config?.sandboxFailIfNoSandbox).toBe(false);
+        expect(tightens?.msg.config?.sandboxFailIfNoSandbox).toBe(false);
       } finally {
         restore();
       }

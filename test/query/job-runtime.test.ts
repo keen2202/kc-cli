@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { JobRuntime } from '../../src/query/JobRuntime';
-import { createJobContract } from '../../src/query/JobContract';
+import { createJobContract, reviseJobContract } from '../../src/query/JobContract';
 import { createCommandRegistry } from '../../src/executors/controlledCommand';
 import type {
   ApprovedCommandSpec,
@@ -204,6 +204,27 @@ describe('JobRuntime finalize', () => {
     await runtime.runRequiredChecks();
     write('src/a.ts', 'modified after verification\n');
 
+    const outcome = await runtime.finalize('task_satisfied');
+    expect(outcome.status).toBe('unverified');
+    expect(outcome.reasons).toContain('verification_missing');
+  });
+
+  it('invalidates prior verification evidence when a steer advances the contract', async () => {
+    write('src/a.ts', 'unchanged\n');
+    const { runtime } = harness(contract());
+    await runtime.ensureBaseline();
+    await runtime.runRequiredChecks();
+    expect(runtime.evidenceRecords).toHaveLength(1);
+
+    const revised = reviseJobContract(
+      runtime.contract,
+      { patchExpectation: 'may_change' },
+      { approvedCommandIds: new Set(['test']) },
+    );
+    runtime.reviseContract(revised);
+
+    expect(runtime.contract.revision).toBe(2);
+    expect(runtime.evidenceRecords).toHaveLength(0);
     const outcome = await runtime.finalize('task_satisfied');
     expect(outcome.status).toBe('unverified');
     expect(outcome.reasons).toContain('verification_missing');

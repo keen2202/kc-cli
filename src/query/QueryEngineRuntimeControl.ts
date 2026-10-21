@@ -12,7 +12,12 @@
 // of the switch (lightweight, spec-mandated).
 
 import { createHash } from 'node:crypto';
-import type { RuntimeControlPolicy, RuntimeControlIntervention } from './protocol.js';
+import type {
+  RuntimeControlPolicy,
+  RuntimeControlIntervention,
+  JobIntent,
+  PatchExpectation,
+} from './protocol.js';
 import { logger } from '../services/logger.js';
 
 /** Tools considered read-only for the exploration-loop breaker. */
@@ -38,6 +43,18 @@ const EXPLORATION_BREAK_INSTRUCTION = [
   '## Exploration Loop Breaker',
   'You have spent several consecutive turns only reading/searching without producing changes or running verification.',
   'Stop exploring. Commit to the best hypothesis you have, implement the change, and verify it. If information is genuinely missing, state exactly what is missing and why.',
+].join('\n');
+
+const READ_ONLY_EXPLORATION_BREAK_INSTRUCTION = [
+  '## Exploration Loop Breaker',
+  'You have spent several consecutive turns only reading/searching.',
+  'Do not modify files. Converge on the evidence you have, answer the requested inspection, and state any remaining uncertainty explicitly.',
+].join('\n');
+
+const VALIDATE_EXPLORATION_BREAK_INSTRUCTION = [
+  '## Exploration Loop Breaker',
+  'You have spent several consecutive turns only reading/searching without executing the agreed validation.',
+  'Do not edit source files. Run the approved acceptance checks, capture their real exit status, and report the resulting evidence.',
 ].join('\n');
 
 const DEFAULT_REDIRECT_INSTRUCTION = [
@@ -72,6 +89,9 @@ export class RuntimeControlHandler {
   private consecutiveFailures = new Map<string, number>();
   /** Consecutive read-only-only turns. */
   private readOnlyStreak = 0;
+  /** Current host-owned job contract mode (never grants permission itself). */
+  private contractIntent: JobIntent | undefined;
+  private contractPatchExpectation: PatchExpectation | undefined;
   /** Total tool messages produced this session. */
   private totalToolMessages = 0;
   /** Instructions queued for injection at the next streaming turn. */
@@ -188,6 +208,27 @@ export class RuntimeControlHandler {
   }
 
   /**
+   * Bind the runtime-control intervention wording to the current JobContract.
+   * A read-only/validate job must never be told to start editing source files.
+   * Changing the contract revision resets the read-only streak so old policy
+   * state cannot leak across a steering-driven scope change.
+   */
+  setContractContext(intent: JobIntent, patchExpectation: PatchExpectation): void {
+    if (this.contractIntent === intent && this.contractPatchExpectation === patchExpectation) return;
+    this.contractIntent = intent;
+    this.contractPatchExpectation = patchExpectation;
+    this.readOnlyStreak = 0;
+    this.explorationBreakFired = false;
+  }
+
+  private explorationBreakInstruction(): string {
+    if (this.contractIntent === 'inspect') return READ_ONLY_EXPLORATION_BREAK_INSTRUCTION;
+    if (this.contractIntent === 'validate') return VALIDATE_EXPLORATION_BREAK_INSTRUCTION;
+    if (this.contractPatchExpectation === 'must_not_change') return READ_ONLY_EXPLORATION_BREAK_INSTRUCTION;
+    return EXPLORATION_BREAK_INSTRUCTION;
+  }
+
+  /**
    * Record the composition of a completed turn for the exploration-loop
    * breaker. `toolNames` is the set of tools called during the turn.
    */
@@ -209,11 +250,11 @@ export class RuntimeControlHandler {
         && this.readOnlyStreak >= this.policy.maxReadOnlyStreak
         && !this.explorationBreakFired) {
       this.explorationBreakFired = true;
-      this.queueInjection(EXPLORATION_BREAK_INSTRUCTION);
+      this.queueInjection(this.explorationBreakInstruction());
       this.recordIntervention({
         kind: 'exploration_break',
         mode: 'soft',
-        detail: `${this.readOnlyStreak} consecutive read-only turns; injecting exploration-break instruction`,
+        detail: `${this.readOnlyStreak} consecutive read-only turns; injecting contract-scoped exploration-break instruction`,
         timestamp: Date.now(),
       });
     }

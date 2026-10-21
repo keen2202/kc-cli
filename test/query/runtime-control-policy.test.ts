@@ -109,6 +109,37 @@ describe('RuntimeControlHandler (T2)', () => {
       expect(handler.getInterventions().some(i => i.kind === 'exploration_break')).toBe(true);
     });
 
+    it('uses contract-scoped read-only wording for inspect jobs', () => {
+      const handler = new RuntimeControlHandler({ enabled: true, maxReadOnlyStreak: 1 });
+      handler.setContractContext('inspect', 'must_not_change');
+      handler.recordTurn(['FileRead']);
+
+      const injection = handler.drainPendingInjections();
+      expect(injection).toContain('Do not modify files');
+      expect(injection).not.toContain('implement the change');
+    });
+
+    it('uses validation wording instead of edit instructions for validate jobs', () => {
+      const handler = new RuntimeControlHandler({ enabled: true, maxReadOnlyStreak: 1 });
+      handler.setContractContext('validate', 'must_not_change');
+      handler.recordTurn(['Grep']);
+
+      const injection = handler.drainPendingInjections();
+      expect(injection).toContain('Run the approved acceptance checks');
+      expect(injection).not.toContain('implement the change');
+    });
+
+    it('a contract change resets the prior streak and fired flag', () => {
+      const handler = new RuntimeControlHandler({ enabled: true, maxReadOnlyStreak: 1 });
+      handler.setContractContext('modify', 'must_change');
+      handler.recordTurn(['FileRead']);
+      expect(handler.drainPendingInjections()).toContain('implement the change');
+
+      handler.setContractContext('inspect', 'must_not_change');
+      handler.recordTurn(['FileRead']);
+      expect(handler.drainPendingInjections()).toContain('Do not modify files');
+    });
+
     it('a write tool resets the streak', () => {
       const handler = new RuntimeControlHandler({ enabled: true, maxReadOnlyStreak: 2 });
       handler.recordTurn(['FileRead']);

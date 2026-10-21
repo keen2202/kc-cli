@@ -28,6 +28,7 @@ import { initializeState, resetState } from '../../src/bootstrap/state';
 import type { LLMProvider } from '../../src/api';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import type { JobOutcome } from '../../src/query/protocol';
+import { JobLedger } from '../../src/state/job-ledger';
 
 let workspace: string;
 let ledgerRoot: string;
@@ -122,6 +123,19 @@ describe('required checks through the controlled boundary (JT-03/JT-05)', () => 
       exitCode: 0,
     });
     expect(outcome.workspaceDigest).toMatch(/^sha256:/);
+
+    // JT-08: the verification command's intent/observation are durable ledger
+    // operations, including the same operationId bound into evidence.
+    const ledger = new JobLedger({ workspaceRoot: workspace, rootDir: ledgerRoot });
+    const read = await ledger.read(outcome.jobId);
+    const operations = read.operations.filter((operation) => operation.kind === 'verification');
+    expect(operations.length).toBeGreaterThanOrEqual(2);
+    expect(operations.some((operation) => operation.state === 'running')).toBe(true);
+    expect(operations.some((operation) => operation.state === 'unknown')).toBe(true);
+    expect(
+      operations.some((operation) => operation.operationId === outcome.verification[0]!.operationId),
+    ).toBe(true);
+    expect(JSON.stringify(operations)).not.toContain('process.exit(0)');
   });
 
   it('refuses to pass a check whose command exits non-zero', async () => {

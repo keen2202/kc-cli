@@ -88,6 +88,12 @@ export interface CreateJobContractOptions {
 
 export interface ReviseJobContractOptions {
   approvedCommandIds: ReadonlySet<string>;
+  /**
+   * Host-owned user steering may explicitly confirm a wider job intent. This
+   * can promote an inferred read-only contract to `confirmed`, but never
+   * changes explicit/confirmed identity or bypasses command approval.
+   */
+  allowSourcePromotion?: boolean;
 }
 
 const RequiredCheckSchema = z
@@ -386,7 +392,22 @@ export function reviseJobContract(
 
   if (unchanged) return contract;
 
-  validateSemantics(nextDraft.intent, nextDraft.patchExpectation, nextWritablePaths, contract.source);
+  let nextSource = contract.source;
+  if (
+    nextSource === 'inferred_restricted' &&
+    (nextDraft.patchExpectation !== 'must_not_change' || nextWritablePaths.length > 0)
+  ) {
+    if (!options.allowSourcePromotion) {
+      throw new JobContractValidationError([
+        'source "inferred_restricted" cannot widen to a modifying contract without explicit host confirmation',
+      ]);
+    }
+    // Only the trusted host calls reviseJobContract with this option after a
+    // user steer; model output and persisted contracts cannot set it.
+    nextSource = 'confirmed';
+  }
+
+  validateSemantics(nextDraft.intent, nextDraft.patchExpectation, nextWritablePaths, nextSource);
   validateCommandReferences(nextChecks, options.approvedCommandIds);
 
   return freezeContract({
@@ -396,6 +417,7 @@ export function reviseJobContract(
     patchExpectation: nextDraft.patchExpectation,
     writablePaths: nextWritablePaths,
     requiredChecks: nextChecks.map((check) => ({ ...check })),
+    source: nextSource,
   });
 }
 

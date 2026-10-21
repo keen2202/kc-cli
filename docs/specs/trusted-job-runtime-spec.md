@@ -590,3 +590,12 @@ JT-24 汇总两个门禁的独立状态；核心可用与实验有效不得混�
 - **JT-08/JT-12/JT-13：** ledger outcome read+append 串行化；预算同 requestId 不同预占上限拒绝、持久化状态 fail-closed 校验；JobRuntime 关键写失败在任意原状态下均显式降级证据完整性。
 
 详细逐任务命令、pass 数、未验证项与状态保持理由见任务清单 §10。最终回归：`npm run typecheck` exit 0；`npm run lint` exit 0（0 errors）；`npm run test:trusted-job` → 42 files / 427 passed；`npm test` → 381 files passed、5770 passed / 9 skipped、exit 0。真实 `bwrap` 环境下 sandbox/sandbox-isolation/job-required-checks/controlled-command 定向套件均通过。六项状态仍为 `review`；真实 sandbox/native 跨平台、真实项目 runner、live provider/账单未执行，G-core/G-lab 结论不变。
+
+## 14. 2026-10-21 第二轮补验进展
+
+- JT-02：anti-abandonment/read-only exploration intervention 改为 contract-scoped；用户 steer 可修订 active job contract revision，旧 verification evidence 被清空；后续 submit 继承 parentJobId；operator 的 read-only 配置阻止 steer 扩权。`job-steer-revision` 4、`job-intent` 11、`job-contract` 24 通过。
+- JT-04：GitTool 的显式 commit 增加 job-owned staged preflight，拒绝用户既有 staged、不可归属路径、`commit -a`/`--amend`/`--no-verify`；Bash/Run 直接 Git mutation 由 job scope 阻断。QueryEngine 在 modify job 开始记录 HEAD/staged/dirty baseline 并写入 checkpoint。真实临时仓库测试 4 passed。
+- JT-08/JT-13：verification command 的 running/observed operation 写入 durable ledger；operation 写失败时 outcome 不能声称完整；finalize 首先以 unknown 保留未完成 provider reservation。
+- JT-23：Linux startup/turn/long-GC/ledger 基准已写入 per-platform ratchet baseline，复跑 `perf-ratchet --platform linux` OK。
+- 外部阻塞不变：live provider/账单、JT-17 live 对照、JT-21 实际 CI、macOS/Windows lane；JT-24 的 Linux package smoke 首次因 npm cache 只读（EROFS）失败，改用可写 cache 后重试超过环境 300s 执行窗口仍未产生结果，未取得通过证据。
+- 最终回归：`npm run typecheck` exit 0；`npm run lint` exit 0（0 errors）；`npm run test:trusted-job` 45 files / 449 passed；`npm test` 383 files passed、5786 passed / 9 skipped、exit 0。Linux perf baseline 已写入并复跑 ratchet OK。

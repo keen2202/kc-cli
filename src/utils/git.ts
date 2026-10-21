@@ -222,6 +222,29 @@ export async function autoCommitAll(cwd: string, message?: string): Promise<bool
   }
 }
 
+/** Staged paths (relative to cwd) that a commit would currently include. */
+export async function getStagedFiles(cwd: string): Promise<string[]> {
+  try {
+    const { stdout } = await spawnGit('diff --cached --name-only -z', cwd, 5000);
+    return stdout
+      .split('\0')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Current HEAD commit, or null when the workspace is not a Git repo / unborn. */
+export async function getHeadCommit(cwd: string): Promise<string | null> {
+  try {
+    const { stdout } = await spawnGit('rev-parse --verify HEAD', cwd, 5000);
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Get set of files modified in the working tree (both staged and unstaged).
  * Returns absolute paths relative to cwd.

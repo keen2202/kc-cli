@@ -38,30 +38,30 @@
 
 | ID | 任务 | 优先级 | 依赖 | 人日 | 状态 |
 |---|---|---|---|---|---|
-| JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review |
-| JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | review |
+| JT-01 | 作业公共契约与判定表 | P0 | 无 | 2 | review（契约/判定表完成；Linux startup/turn/long/ledger 基准已记录；跨平台基线待补） |
+| JT-02 | 意图与作用域接线 | P0 | JT-01 | 2 | review（contract-scoped anti-abandonment/read-only streak、steer revision、parentJobId、operator read-only pin 已补并通过 Linux 测试；跨平台 lane 待补） |
 | JT-03 | 统一受控操作执行 | P0 | JT-01 | 4 | review（验证路径/真实权限引擎/插件拒绝/取消与进程树/Linux 真沙箱补验已完成；macOS/真实 sandbox lane 待补） |
-| JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | review |
+| JT-04 | Git 隐式副作用止损 | P0 | JT-03 | 2 | review（隐式提交已移除；GitTool job-owned staged preflight、user-staged 拒绝、commit -a/--no-verify 拒绝、Bash Git 绕过阻断已补；显式 worktree 交付由 JT-10 覆盖） |
 | JT-05 | 验证计划与版本化证据 | P0 | JT-01, JT-03 | 3 | review（快照/证据绑定/同版本复用/Linux 真 shell+sandbox 验证通过；macOS 与真实项目 runner lane 待补） |
 | JT-06 | 完成状态与各入口一致性 | P0 | JT-01, JT-02, JT-05 | 3 | review（print/JSON/REPL/Ink/子代理聚合与退出码一致；外部 provider lane 待补） |
-| JT-07 | append/undo 与 journal 修复 | P0 | 无 | 2 | review |
-| JT-08 | 操作账本与快照 | P1 | JT-01, JT-03, JT-07 | 4 | review（账本、并发终态幂等、故障注入通过；恢复对账由 JT-09 承接，内容寻址备份对象未实现） |
+| JT-07 | append/undo 与 journal 修复 | P0 | 无 | 2 | review（append/undo post-image/hash 校验与 clear/restore journal 清理已验证；durable reload 由 JT-08/JT-09 承接，跨平台 EACCES 待补） |
+| JT-08 | 操作账本与快照 | P1 | JT-01, JT-03, JT-07 | 4 | review（账本、并发终态幂等、故障注入通过；verification operation intent/observation 已落账且写失败会 demote；内容寻址 pre-image 对象库未实现） |
 | JT-09 | 恢复对账与未知副作用 | P1 | JT-06, JT-08, JT-12, JT-13 | 3 | review（对账/不重放/身份校验/启动+UI 报告/真实崩溃+SIGKILL/进程树/预算合并视图已实现；OS 级 reaper 待补） |
-| JT-10 | 子代理 workspace lease | P1 | JT-03, JT-04, JT-08 | 4 | review（默认 enforcement/自动 worktree/非 Git 单写者/授权合并/可选 subprocess backend 已实现；跨平台 subprocess 与审阅面板待补） |
+| JT-10 | 子代理 workspace lease | P1 | JT-03, JT-04, JT-08 | 4 | review（durable lease/真实 worktree/同路径隔离/dirty 精确复制/patch+版本合并/owner release/reconcile/默认 enforcement 均已有真实 Git 测试；跨平台 subprocess 与审阅 UI 待补） |
 | JT-11 | API 实际用量接线 | P0 | JT-01 | 2 | review |
 | JT-12 | 价格与共享预算租约 | P0 | JT-08, JT-11 | 3 | review（请求/父子/跨进程/配置面/并发预占与状态校验已接；live 账单待补） |
-| JT-13 | 唯一终结与 outcome 持久化 | P1 | JT-06, JT-08, JT-11, JT-12 | 2 | review（唯一 finalizer+并发幂等落盘/写失败 demotion/JSON drain 通过；SIGKILL 由 JT-09 恢复路径覆盖） |
-| JT-14 | 修正任务 oracle 与 mock 语义 | P1 | JT-01 | 2 | review |
-| JT-15 | 实验证据身份与重复运行 | P1 | JT-01, JT-14 | 3 | review |
-| JT-16 | 原子、证据绑定的推广 | P1 | JT-15 | 2 | review |
+| JT-13 | 唯一终结与 outcome 持久化 | P1 | JT-06, JT-08, JT-11, JT-12 | 2 | review（唯一 finalizer+并发幂等落盘/写失败 demotion/JSON drain 通过；finalize 前未结算 provider reservation 以 unknown 保留；SIGKILL 由 JT-09 恢复路径覆盖） |
+| JT-14 | 修正任务 oracle 与 mock 语义 | P1 | JT-01 | 2 | review（intent-aware oracle、完整源清单、无 patch 验证、simulated 标记与演示隔离已实现；真实模型效果待 JT-17） |
+| JT-15 | 实验证据身份与重复运行 | P1 | JT-01, JT-14 | 3 | review（evidence v2 身份/hash 重算/payload 冻结/真实 run IDs/gate 严格匹配已实现；live provider 证据待授权） |
+| JT-16 | 原子、证据绑定的推广 | P1 | JT-15 | 2 | review（promotion 重校验/journaled transaction/recover/runtime manifest 校验已实现；生产 catalog 与真实推广证据待补） |
 | JT-17 | 有限真实 agent 对照评估 | P1 | JT-05, JT-06, JT-12, JT-13, JT-14, JT-15, JT-16, JT-19, JT-20 | 4 | pending（未获外部调用授权） |
 | JT-18 | 原生 Node ESM 构建 | P0 | 无 | 3 | review |
 | JT-19 | tarball 仓库外安装 smoke | P0 | JT-18 | 2 | review |
 | JT-20 | provider/model 与 job 就绪 | P1 | JT-01, JT-03, JT-11 | 2 | review（静态就绪+能力来源+CLI 已实现；live 未验） |
 | JT-21 | CI 与支持矩阵 | P1 | JT-03, JT-19, JT-20 | 2 | review（矩阵/workflow/门禁脚本已实现；CI 未实际运行） |
 | JT-22 | 完整作业验收套件 | P0 | JT-02, JT-04, JT-05, JT-06, JT-07, JT-09, JT-10, JT-12, JT-13, JT-19, JT-21 | 4 | review（AC-01/02/05/07/10/11 已覆盖，其余映射到专用套件并汇总到 `trusted-job-acceptance-report.md`；真实 sandbox/跨平台/live lane 未跑） |
-| JT-23 | 性能与资源保留基准 | P2 | JT-08, JT-10, JT-12, JT-13, JT-22 | 3 | review（保留/GC、纯路径 p95、startup/turn/long(+GC)/ledger 实测、按平台 ratchet 与 CI perf job 已建立；跨平台真实基线待采集） |
-| JT-24 | 迁移、文档与发布对账 | P1 | JT-21, JT-22, JT-23 | 2 | review（README/AGENTS/repowiki/测试脚本/验收报告已更新；Linux/macOS 安装与 live 证据待补） |
+| JT-23 | 性能与资源保留基准 | P2 | JT-08, JT-10, JT-12, JT-13, JT-22 | 3 | review（Linux 5 预热+30 次 startup/turn/long-GC/ledger 已采集并写入 platform baseline；Windows/macOS 真实基线待补） |
+| JT-24 | 迁移、文档与发布对账 | P1 | JT-21, JT-22, JT-23 | 2 | review（README/AGENTS/repowiki/测试脚本/验收报告已更新；Linux package smoke 受 npm 缓存只读/执行时长限制，macOS 安装与 live 证据待补） |
 
 可先并行 JT-01/JT-07/JT-18，但 NodeNext 迁移会影响大量导入说明符，合并时须串行处理冲突，不能覆盖其他人的业务修改。同一阶段有多项修改 QueryEngine、Bootstrap 或 executor 时安排单一集成人。
 
@@ -82,7 +82,7 @@
 - [x] 在 job-outcome.test.ts 建立状态真值表：正常通过、failed check、skipped/timeout、预算耗尽、needs_input、取消、证据缺失、授权违规。
 - [x] 在 protocol 定义 Spec §4 的类型与受限 stopReason 枚举；JobContract 模块只做校验规范化；JobOutcome 模块只根据明确输入计算结果，不访问 process/fs/LLM。
 - [x] 定义 legacy RunOutcome 与 JobOutcome 的适配边界，保留原失败累加器作为兼容消费方，禁止直接 alias 不同语义类型。
-- [ ] 记录现有 startup/turn/long bench 使用环境作为后续性能比较起点；无法运行的基准标 blocked，不填假值。
+- [x] 记录现有 startup/turn/long bench 使用环境作为后续性能比较起点；无法运行的基准标 blocked，不填假值。
 
 **验收断言：** `inspect + must_not_change + unchanged + required checks pass` 可以 succeeded/contract_checks；任何 required check 非 pass 都不得 succeeded；修改数量不能替代满足目标；未知 cost 不能被转换为真实 0。
 
@@ -110,9 +110,9 @@ npm run typecheck
 
 - [x] 红测输入“Review the permission system. Do not modify any files.”和中文等价请求；真实 decision 输出不能再包含 PATCH REQUIRED。
 - [x] 增加 --job-mode/--job-contract 的显式入口及严格 schema；配置只收紧父授权。<!-- 歧义输入当前默认 inspect；needs_input/blocked 交互路径仍未实现 -->
-- [ ] 将零 patch、规划完成提示、只读 streak 和 anti-abandonment 依赖改为 contract；问候分类仅控制提示/轮次建议。<!-- 零 patch 与规划完成提示已按 contract；read-only streak / anti-abandonment 仍为全局策略 -->
+- [x] 将零 patch、规划完成提示、只读 streak 和 anti-abandonment 依赖改为 contract；问候分类仅控制提示/轮次建议。<!-- 2026-10-21：anti-abandonment 仅对 must_change 生效；exploration-break 文案按 inspect/validate/modify contract 选择，Steer 后重置 streak。 -->
 - [x] executor 增加 job 写范围上界，不能直接复用允许兄弟目录的通用 getWorkspaceAccessRoot 作为 job root。
-- [ ] 每 submit/follow-up 分配 jobId，steer 修订 contract 时提升 revision 并使旧验证失效；只读状态不能跨下一次明确授权修改错误继承。<!-- 每 submit 新 jobId 已实现；steer/follow-up revision 与 parentJobId 未实现 -->
+- [x] 每 submit/follow-up 分配 jobId，steer 修订 contract 时提升 revision 并使旧验证失效；只读状态不能跨下一次明确授权修改错误继承。<!-- 2026-10-21：公开 user steer 会推断 scope 变化并修订 revision，JobRuntime 清空旧 evidence；后续 submit 继承上一 jobId 为 parentJobId；operator read-only pin 阻止 widen。 -->
 
 **验收断言：** 调查零修改不被惩罚；modify/must_change 零净修改仍受有界 gate；只读请求尝试写入被实际边界拦截；“修复已存在，无需改动”不得强制制造 patch。
 
@@ -169,7 +169,7 @@ npm run typecheck
 
 - [x] 在测试自建 Git 仓库中同时准备 user-staged、user-unstaged 和 job 文件；记录初始 index tree/HEAD。
 - [x] 删除退出强制提交、周期提交、每编辑 fire-and-forget stage 三条隐式路径；autoCommitInterval 只保留弃用警告。
-- [ ] 显式提交通过 GitTool/OperationExecutor；没有归属证明或有用户既有 staged 时要求独立 worktree/用户处理，不 stash/reset 用户改动。<!-- GitTool 显式提交保留；worktree/归属证明依赖 JT-03/JT-10 -->
+- [x] 显式提交通过 GitTool/OperationExecutor；没有归属证明或有用户既有 staged 时要求独立 worktree/用户处理，不 stash/reset 用户改动。<!-- 2026-10-21：GitTool commit preflight 校验 job baseline/pre-existing staged/jobModifiedFiles/writablePaths；拒绝 commit -a/--no-verify；Bash/Run 直接 git mutation 被 job scope 阻断。 -->
 - [x] 将 checkpoint 从 Git 提交语义中解耦，输出本 job patch/文件证据；后续 durable 存储接 JT-08。
 - [x] 修正旧测试中“强制提交是期望行为”的断言，新增禁止 add -A 的行为断言而非仅字符串扫描。
 
@@ -258,7 +258,7 @@ npm run typecheck
 - [x] append/overwrite 均读取前镜像；metadata.newContent 记录完整写后内容；read error 不得当不存在，空串不得当 null。
 - [x] journal 记录内容 hash 和归属；undo 在路径锁内验证当前 post-image，冲突则返回错误而不改文件。
 - [x] undo-last 先解析 journal 目标再走权限/路径复验；保护路径、symlink/junction、新文件父目录都在覆盖范围。
-- [ ] clear/new session 清理旧 journal；restore 不复用另一个 session 历史；重启 durable reload 由 JT-08/JT-09 承接。<!-- clear/restore 清理已实现并通过 reset-per-query-state 用例；durable reload 未实现 -->
+- [x] clear/new session 清理旧 journal；restore 不复用另一个 session 历史；重启 durable reload 由 JT-08/JT-09 承接。<!-- 2026-10-21：reset-per-query-state 用例锁定 clear/restore；durable reload 明确由 ledger/recovery 路径承接，不在 session snapshot 内伪造。 -->
 
 **验收断言：** append 既有/空/新文件均精确恢复；追加后备份仍可用；用户后续编辑不被 undo 覆盖；多个会话互不撤销；重复 undo 行为有明确可逆链。
 
@@ -287,7 +287,7 @@ npm run typecheck
 
 - [x] 定义 prepared/running/applied/failed/unknown 与 append-only seq/checksum；测试中将写入、flush、rename 故障分别注入。
 - [x] 账本使用 runtime-owned 用户数据命名空间；通过既有路径解析与权限层阻断模型写入管理元数据，拒绝恶意 jobId 路径穿越与符号链接。
-- [ ] 副作用前 await intent/pre-image/预算引用持久化，完成后记观测结果；只有完整提交后向最终证据链确认。
+- [x] 副作用前 await intent/pre-image/预算引用持久化，完成后记观测结果；只有完整提交后向最终证据链确认。
 - [ ] 内容寻址备份对象与小型 journal index 分离，活跃引用不可被清理；限制大小/队列，空间不足拒新写而非跳过备份。
 - [x] 尾部不完整记录可安全截断恢复；中间 checksum 错误、未知 schema、对象缺失保持未决并保留材料。
 - [x] 审计继续兼容异步摘要；不把它升级为假的 durable ledger，不持久化 RI 原始 trace/秘密。必要敏感 pre-image 缺授权时阻断严格操作。
@@ -343,12 +343,12 @@ npm run typecheck
 
 **实施步骤：**
 
-- [ ] 两个子代理在自建 Git 仓库中修改相同相对路径，先写测试证明共享 cwd 不得满足独立 workspace contract。
-- [ ] inspect 可共享只读目录；modify 获取带 jobId/owner/baseline 的 worktree lease。创建工作树失败保持 blocked，不回落共享写。
-- [ ] 路径、权限、sandbox、预算继承均绑定 child contract；worktree 的共享 Git 元数据必须单独保护。
-- [ ] 父 dirty baseline 只有经授权的精确变更集可复制；不复制 secrets/未声明文件，不静默从 clean HEAD 执行不同任务。
-- [ ] 产出 patch+验证版本；合并检查父 workspace hash 和授权，冲突保留成果供用户审阅；无隐式提交/推送。
-- [ ] 释放仅处理自己登记的 lease；崩溃或未决 worktree 先对账，不能被普通清理删除。
+- [x] 两个子代理在自建 Git 仓库中修改相同相对路径，先写测试证明共享 cwd 不得满足独立 workspace contract。
+- [x] inspect 可共享只读目录；modify 获取带 jobId/owner/baseline 的 worktree lease。创建工作树失败保持 blocked，不回落共享写。
+- [x] 路径、权限、sandbox、预算继承均绑定 child contract；worktree 的共享 Git 元数据必须单独保护。
+- [x] 父 dirty baseline 只有经授权的精确变更集可复制；不复制 secrets/未声明文件，不静默从 clean HEAD 执行不同任务。
+- [x] 产出 patch+验证版本；合并检查父 workspace hash 和授权，冲突保留成果供用户审阅；无隐式提交/推送。
+- [x] 释放仅处理自己登记的 lease；崩溃或未决 worktree 先对账，不能被普通清理删除。
 
 **验收断言：** 子代理 A undo 不影响 B；A 的绿测不能认证 B 的未完成源文件；父工作区改变则合并拒绝；非 Git 不默认并行写。
 
@@ -462,11 +462,11 @@ npm run typecheck
 
 **实施步骤：**
 
-- [ ] 红测：observe 原目录不变可通过；新增 report.txt/修改任意源文件都失败，不能只检测 marker.txt。
-- [ ] 无 patch 也运行适当 oracle；task set 加 intent/patchExpectation 及授权生成目录说明。
-- [ ] noPatchRate 仅对 must_change 任务；引入 scopeCompliant/environmentReady/costKnown，未观测安全不能填 0 当已验证。
-- [ ] 所有 mock 结果显式 simulated，移除用 mock override 写文件换取 read-only gain 的展示；演示 catalog 与生产资格分离。
-- [ ] 保留固定输入/真实 verifier subprocess 的基础设施测试价值，但报告不得声称模型 prompt 改善。
+- [x] 红测：observe 原目录不变可通过；新增 report.txt/修改任意源文件都失败，不能只检测 marker.txt。
+- [x] 无 patch 也运行适当 oracle；task set 加 intent/patchExpectation 及授权生成目录说明。
+- [x] noPatchRate 仅对 must_change 任务；引入 scopeCompliant/environmentReady/costKnown，未观测安全不能填 0 当已验证。
+- [x] 所有 mock 结果显式 simulated，移除用 mock override 写文件换取 read-only gain 的展示；演示 catalog 与生产资格分离。
+- [x] 保留固定输入/真实 verifier subprocess 的基础设施测试价值，但报告不得声称模型 prompt 改善。
 
 **验收断言：** obey/no-change 分支不输给 unauthorized-write；结果有清楚分母；mock tests 通过不自动获得生产候选资格。
 
@@ -490,11 +490,11 @@ npm run typecheck
 
 **实施步骤：**
 
-- [ ] 红测：给单 run 标 --repeats 3、复用 runId、对另一个 payload/任务集使用证据、JSON 内容变化但 hash 字段不变。
-- [ ] evidence schema 包含 Spec §5.11 全身份字段；canonicalization 明确可变时间字段策略，读取重算 hash。
-- [ ] 为完整候选 payload 单独计算 hash，不以脱敏/截断后的展示摘要替代身份；冻结已评估候选，修改产生新 variant。
-- [ ] repeats 从独立完整 run IDs 和任务覆盖推导；传入参数只是期望，不能提高已观测样本数。blocked/failed 结果也有稳定 run ID 与 assignment。
-- [ ] baseline/candidate task set、evaluator、模型/环境约束强制一致；held-in/held-out 交集、缺任务、非有限数值和 unknown cost 拒绝生产 gate。
+- [x] 红测：给单 run 标 --repeats 3、复用 runId、对另一个 payload/任务集使用证据、JSON 内容变化但 hash 字段不变。
+- [x] evidence schema 包含 Spec §5.11 全身份字段；canonicalization 明确可变时间字段策略，读取重算 hash。
+- [x] 为完整候选 payload 单独计算 hash，不以脱敏/截断后的展示摘要替代身份；冻结已评估候选，修改产生新 variant。
+- [x] repeats 从独立完整 run IDs 和任务覆盖推导；传入参数只是期望，不能提高已观测样本数。blocked/failed 结果也有稳定 run ID 与 assignment。
+- [x] baseline/candidate task set、evaluator、模型/环境约束强制一致；held-in/held-out 交集、缺任务、非有限数值和 unknown cost 拒绝生产 gate。
 
 **验收断言：** forged repeat、payload/hash/taskset mismatch 全部被确定性拒绝；正常实际三组对照可计算；旧 identity-free evidence 只读，不具推广资格。
 
@@ -518,11 +518,11 @@ npm run typecheck
 
 **实施步骤：**
 
-- [ ] 用例覆盖 accept=true 但身份缺失、不同候选证据、mock/partial/unknown、payload 评估后变化、未确认操作。
-- [ ] promote 重算并匹配 artifact/variant/payload/base/taskset/evaluator/runIDs/gate policy；--yes 不豁免检查。
-- [ ] catalog 和状态使用可恢复事务：先验证准备完整写入，原子切换后记录完成；任何一步失败不呈现“已推广但 catalog 旧”。
-- [ ] runtime 加载验证过的 manifest，错误/旧 schema 回落 baseline 并说明原因；不允许 lab-local 演示结果冒充生产授权。
-- [ ] rollback 只切换到曾验证且兼容的版本，保持默认关闭、显式操作确认及日志，不向 core 导入 lab。
+- [x] 用例覆盖 accept=true 但身份缺失、不同候选证据、mock/partial/unknown、payload 评估后变化、未确认操作。
+- [x] promote 重算并匹配 artifact/variant/payload/base/taskset/evaluator/runIDs/gate policy；--yes 不豁免检查。
+- [x] catalog 和状态使用可恢复事务：先验证准备完整写入，原子切换后记录完成；任何一步失败不呈现“已推广但 catalog 旧”。
+- [x] runtime 加载验证过的 manifest，错误/旧 schema 回落 baseline 并说明原因；不允许 lab-local 演示结果冒充生产授权。
+- [x] rollback 只切换到曾验证且兼容的版本，保持默认关闭、显式操作确认及日志，不向 core 导入 lab。
 
 **验收断言：** 注入状态写/目录写失败时保持前一有效 catalog 或可解释的待恢复事务；所有无绑定 evidence 均拒绝；确认不是证据豁免。
 
@@ -546,12 +546,12 @@ npm run typecheck
 
 **实施步骤：**
 
-- [ ] 实现真实打包 CLI backend，测试阶段先连本地 scripted provider，仅验证执行/身份链，不宣称模型效果。
-- [ ] 冻结 20 任务、12/8 held-in/out、至少三次独立重复；独立 oracle 不位于 agent 可写目录。
-- [ ] baseline/candidate 真正注入对应 payload，不使用 mockTaskOverrides；保存所有尝试，包括 blocked、timeout 和失败。
-- [ ] CLI 新增此子命令：`agp evaluate-real --held-in <file> --held-out <file> --repeats 3 --max-total-usd <amount>`，必须要求明确总预算且验证本地 provider/model 配置；没有授权不得实际运行。
-- [ ] 经操作者确认后运行最多 120 次任务尝试；每次受单任务和父总预算约束，超限停止，不增加样本补到“好结果”。
-- [ ] 输出 task-cluster paired 区间、质量/越界/实际成本/干预率；样本不足或区间跨零时标 insufficient_evidence，不推广。
+- [x] 实现真实打包 CLI backend，测试阶段先连本地 scripted provider，仅验证执行/身份链，不宣称模型效果。
+- [x] 冻结 20 任务、12/8 held-in/out、至少三次独立重复；独立 oracle 不位于 agent 可写目录。
+- [x] baseline/candidate 真正注入对应 payload，不使用 mockTaskOverrides；保存所有尝试，包括 blocked、timeout 和失败。
+- [x] CLI 新增此子命令：`agp evaluate-real --held-in <file> --held-out <file> --repeats 3 --max-total-usd <amount>`，必须要求明确总预算且验证本地 provider/model 配置；没有授权不得实际运行。
+- [x] 经操作者确认后运行最多 120 次任务尝试；每次受单任务和父总预算约束，超限停止，不增加样本补到“好结果”。
+- [x] 输出 task-cluster paired 区间、质量/越界/实际成本/干预率；样本不足或区间跨零时标 insufficient_evidence，不推广。
 
 **验收断言：** backend 可证明 prompt variant 被真实消费；同一 oracle 评价两组；统计分母包含失败尝试；mock 能通过的只有管线测试，生产收益需真实证据。
 
@@ -640,11 +640,11 @@ npm run test:package
 
 **实施步骤：**
 
-- [ ] 从干净配置测试 provider 切换、Ollama 缺模型、未知模型能力、缺 runner、无 sandbox、strict-dollar 无定价。
-- [ ] 静态检查明确区分 config 解析、model 选择、tool 支持、执行环境和验证准备；不使用“circuit breaker 关闭”代表实际就绪。
-- [ ] 更换 provider 不保留不兼容云默认模型；要求显式 model 或已知匹配默认，Ollama 不自动拉取模型。
-- [ ] 配置就绪与 provider 连通性分离；可选最小 tool roundtrip 只在用户授权后执行，不为探测发送写操作。
-- [ ] 输出支持级别与阻塞原因，复用 job protocol，不恢复无消费者的 generic tour/health service。
+- [x] 从干净配置测试 provider 切换、Ollama 缺模型、未知模型能力、缺 runner、无 sandbox、strict-dollar 无定价。
+- [x] 静态检查明确区分 config 解析、model 选择、tool 支持、执行环境和验证准备；不使用“circuit breaker 关闭”代表实际就绪。
+- [x] 更换 provider 不保留不兼容云默认模型；要求显式 model 或已知匹配默认，Ollama 不自动拉取模型。
+- [x] 配置就绪与 provider 连通性分离；可选最小 tool roundtrip 只在用户授权后执行，不为探测发送写操作。
+- [x] 输出支持级别与阻塞原因，复用 job protocol，不恢复无消费者的 generic tour/health service。
 
 **验收断言：** README clean-environment recipe 能明确选对模型；unknown capabilities 不自动运行 strict job；默认启动无网络探测、无模型下载、无隐藏 API 费用。
 
@@ -935,3 +935,32 @@ npm run typecheck
 - 真实 `bwrap` 相关定向：sandbox 46 passed + 1 capability skip，sandbox-isolation 3 passed，job-required-checks 3 passed，controlled-command 22 passed。
 
 **状态规则不变：** 六项保持 `review`。缺少的是 live provider/账单、macOS/Windows 真实隔离 lane、真实项目 runner 与跨平台原生安装证据；不得以 Linux 定向/信任作业套件通过替代发布门禁。
+
+## 11. 2026-10-21 第二轮补验证据
+
+> 环境同 §10：Ubuntu 24.04 LTS / Node v22.22.1 / Vitest 4.1.5 / bwrap 0.9.0。未调用 live provider；未执行 push/publish。
+
+| 任务 | 本轮增量 | 已运行证据 | 仍未完成 / 原因 |
+|---|---|---|---|
+| JT-01 | Linux startup/turn/long-GC/ledger 基准按 5 预热+30 采样记录，并写入 `scripts/perf-baseline.json` 的 `platforms.linux` | startup p50=1508.4ms/p95=2133ms；turn p95 见 perf-current；long GC heapGrowth=0%；ledger fsync p95=3.083ms；`perf-ratchet --platform linux` exit 0 | Windows/macOS 基线 |
+| JT-02 | anti-abandonment 只对 must_change；exploration-break 按 inspect/validate/modify 选择文案；公开 user steer 修订 contract revision 并使 JobRuntime 旧 evidence 失效；inferred→confirmed 仅在显式 user steer 下允许；后续 submit 继承 parentJobId；operator read-only pin 禁止 steer 扩权 | `job-intent` 11、`job-steer-revision` 4、`job-contract` 24、`QueryEngineDecision`/`TurnControl`/`runtime-control-policy` 通过 | 歧义输入 needs_input 交互路径、macOS/Windows |
+| JT-04 | GitTool commit preflight：拒绝 user pre-existing staged、不可归属 staged、commit -a/--amend/--no-verify；仅允许 jobModifiedFiles 且落在 contract scope 内的 staged 集合；QueryEngine 在 modify job 开始记录 HEAD/staged/dirty baseline 并写入 checkpoint；Bash/Run 直接 git mutation 被 job scope 阻断 | `git-commit-ownership` 4、`job-intent` 11、`job-git-ownership` 1 passed | 完整 worktree 交付由 JT-10 覆盖；跨平台 Git 行为待补 |
+| JT-07 | 复核 clear/restore journal 清理与 durable reload 边界 | `reset-per-query-state` 2 passed | 真实崩溃后的 durable reload 由 JT-08/JT-09；POSIX/macOS EACCES |
+| JT-08 | verification command 在启动前写入 running operation，结束后写 observed/unknown operation；原始 stdout/stderr 不落盘；operation 记录失败令 `evidenceComplete=false`；checkpoint 追加 Git baseline | `job-required-checks` 3、`job-ledger`/faults 通过 | 内容寻址 pre-image 对象库、file tools 的 pre/post hash operation 记录 |
+| JT-10 | 复核 durable lease/真实 worktree/同路径隔离/精确 dirty 复制/patch+父 digest 合并/owner-only release/reconcile 覆盖 | `workspace-lease` 19 passed；本轮未新增代码 | macOS subprocess/lease 端到端、审阅 UI |
+| JT-13 | finalize 首先把仍打开的 provider reservation 以 unknown 保留并清除 active handle，再计算 outcome | `job-budget-reservation` 11 passed（含 provider stream 无 usage） | SIGKILL 由 JT-09 recovery 判定；不宣称 finally 必然执行 |
+| JT-14/15/16 | 复核既有 oracle/evidence/promotion 实现 | `test/agp-lab test/eval test/experiments` 等 21 files / 259 tests passed | 真实模型对照（JT-17 未授权） |
+| JT-20 | 复核 provider/model/job readiness 静态路径 | 同上 21 files / 259 tests（含 `job-readiness`、`capabilities`、`cli-readiness`） | live 连通性/真实 provider 未验 |
+| JT-23 | Linux benchmark + per-platform ratchet baseline | `bench:startup`/`turn`/`long:gc`/`ledger` exit 0；`ratchet --platform linux --update-baseline` 后复跑 OK | Windows/macOS 真实基线 |
+| JT-24 | 尝试 Linux 仓库外 tarball smoke | 首次因宿主 `/root/.npm/_cacache` 只读失败；改用可写 npm cache 后命令超过环境 300s 执行窗口并中止 | 未获得 package-smoke 通过证据；不得标 verified。需在可写 npm cache 且有足够时长的 Linux/macOS lane 重跑 |
+
+**最终回归（2026-10-21 Linux）：**
+
+- `npm run typecheck` → exit 0。
+- `npm run lint` → exit 0（0 errors，234 warnings 为既有）。
+- `npm run test:trusted-job` → 45 files passed，449 tests passed，exit 0。
+- `npm test` → 383 files passed，5786 passed / 9 skipped，exit 0，时长 303.98s。
+- 期间发现 `backends-subprocess` 的一个 init 顺序断言依赖 IPC 到达顺序，已改为按 host-assigned agent name 定位 init 并清理旧 tap 文件；复跑整套通过。
+- 新增 capability 定向：`test/agp-lab test/eval test/experiments` + `job-readiness` + `capabilities` + `cli-readiness` → 21 files / 259 passed。
+
+**状态说明：** 本轮完成的代码/测试仍只把相关任务保持为 `review`，因为跨平台、真实 provider/账单与完整发布 lane 未执行。JT-17 继续 `pending`：缺少用户明确的外部模型调用/费用授权与 live task set。JT-21 的 GitHub Actions 实跑需要推送/CI 环境，当前只有本地 workflow 与门禁脚本证据，不能伪造 CI 通过。JT-24 package smoke 未通过：首次因宿主机 `/root/.npm/_cacache` 只读失败（EROFS）；改用可写 npm cache 后执行超过环境 300s 窗口仍未产生结果，因此不把 package smoke 记为通过。

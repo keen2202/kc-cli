@@ -214,6 +214,22 @@ describe('DecisionGates — job intent / patch expectation (JT-02)', () => {
     expect(gitMock.autoCommitAll).not.toHaveBeenCalled();
   });
 
+  it('does not apply anti-abandonment minTurns to an inspect job', async () => {
+    const gates = new DecisionGates();
+    const { ctx, steers } = makeCtx({
+      turnCount: 1,
+      minTurns: 5,
+      intent: 'inspect',
+      patchExpectation: 'must_not_change',
+      modifiedFilesCount: 0,
+      messages: [assistantMsg('The requested inspection is complete.')],
+      patchGuarantee: pgConfig({ enabled: false }),
+    });
+
+    await expect(gates.decide(ctx)).resolves.toBe(false);
+    expect(steers).toHaveLength(0);
+  });
+
   it('does not inject PATCH REQUIRED for a may_change job with zero edits', async () => {
     const gates = new DecisionGates();
     const { ctx, steers } = makeCtx({

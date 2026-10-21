@@ -289,6 +289,31 @@ describe('JobContract parsing and revision', () => {
     expect(Object.isFrozen(revised)).toBe(true);
   });
 
+  it('promotes an inferred contract only with explicit host confirmation', () => {
+    const inferred = createJobContract(
+      draft({ intent: 'inspect', patchExpectation: 'must_not_change', writablePaths: [] }),
+      options({ source: 'inferred_restricted' }),
+    );
+
+    expect(() =>
+      reviseJobContract(
+        inferred,
+        { intent: 'modify', patchExpectation: 'must_change' },
+        { approvedCommandIds: APPROVED },
+      ),
+    ).toThrow(/cannot widen/);
+
+    const confirmed = reviseJobContract(
+      inferred,
+      { intent: 'modify', patchExpectation: 'must_change' },
+      { approvedCommandIds: APPROVED, allowSourcePromotion: true },
+    );
+    expect(confirmed.revision).toBe(2);
+    expect(confirmed.source).toBe('confirmed');
+    expect(confirmed.intent).toBe('modify');
+    expect(confirmed.patchExpectation).toBe('must_change');
+  });
+
   it('returns the same contract for a no-op revision', () => {
     const current = createJobContract(draft(), options());
     const same = reviseJobContract(current, { intent: 'inspect' }, { approvedCommandIds: APPROVED });

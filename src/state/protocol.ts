@@ -237,6 +237,12 @@ export interface CheckpointRecord {
   workspaceDigest: string;
   pendingOperationIds: string[];
   budgetReservationIds: string[];
+  /** JT-04/JT-09: observed VCS baseline used for delivery attribution. */
+  gitBaseline?: {
+    head: string | null;
+    stagedFiles: string[];
+    dirtyFiles: string[];
+  };
 }
 
 /**
@@ -256,7 +262,13 @@ export type AgentEvent =
   | { type: 'agent:compact_micro'; tokensSaved: number; timestamp: number }
   | { type: 'agent:compact_full'; originalTokens: number; compactedTokens: number; timestamp: number }
   | { type: 'agent:error'; error: Error; recoverable: boolean; timestamp: number }
-  | { type: 'agent:steered'; message: ChatMessage; timestamp: number }
+  | {
+      type: 'agent:steered';
+      message: ChatMessage;
+      /** Active JobContract revision after the user steer was applied. */
+      jobContractRevision?: number;
+      timestamp: number;
+    }
   | {
       type: 'agent:complete';
       timestamp: number;

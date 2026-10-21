@@ -71,10 +71,15 @@ export class DecisionGates {
   }
 
   async decide(ctx: DecisionContext): Promise<boolean> {
+    // JT-02: only a must_change contract treats an early no-tool exit as an
+    // abandonment. Read-only/validate jobs are allowed to finish once they
+    // have an answer; minTurns remains a prompt/budget hint, not an edit gate.
+    const patchExpectation = ctx.patchExpectation ?? 'must_change';
+
     const lastMsg = ctx.getLastMessage();
     if (!lastMsg || lastMsg.role !== 'assistant') {
-      // P1: If below minTurns, force continuation (task queries only)
-      if (ctx.turnCount < ctx.minTurns && !ctx.conversational) {
+      // P1: If below minTurns, force continuation (must_change task queries only)
+      if (ctx.turnCount < ctx.minTurns && !ctx.conversational && patchExpectation === 'must_change') {
         return true; // Force agent to continue
       }
       return false;
@@ -89,15 +94,12 @@ export class DecisionGates {
       return false;
     }
 
-    // P1: Anti-abandonment — if below minTurns and agent has no tool calls, force continuation
-    if (!hasToolCalls && ctx.turnCount < ctx.minTurns) {
+    // P1: Anti-abandonment — force continuation only when the contract requires
+    // a change but the agent has not yet produced one.
+    if (!hasToolCalls && ctx.turnCount < ctx.minTurns && patchExpectation === 'must_change') {
       logger.query.info(`[QueryEngine] Anti-abandonment: turn ${ctx.turnCount} < minTurns ${ctx.minTurns}, forcing continuation`);
       return true; // Force agent to continue
     }
-
-    // JT-02: only an explicit must_change contract requires a net patch.
-    // A read-only job ending with zero edits is success, not abandonment.
-    const patchExpectation = ctx.patchExpectation ?? 'must_change';
 
     // JT-04: implicit git commit on exit was removed. The user's index/HEAD are
     // never mutated by the engine; explicit delivery goes through the Git tool.

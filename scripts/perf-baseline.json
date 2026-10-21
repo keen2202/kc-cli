@@ -141,5 +141,152 @@
       "p95": 5.208
     },
     "timestamp": "2026-10-20T15:37:23.618Z"
+  },
+  "platforms": {
+    "linux": {
+      "startup": {
+        "metric": "startup_ms",
+        "runs": 30,
+        "warmup": 5,
+        "p50": 1508.4,
+        "p95": 2133,
+        "samples": [
+          1529.9,
+          1468,
+          1486.3,
+          1499.2,
+          1496.9,
+          1470.5,
+          1489.4,
+          1516.5,
+          1508.4,
+          1450,
+          1493.5,
+          1433.4,
+          1439.2,
+          1527.4,
+          1477.3,
+          1513.7,
+          1510.4,
+          1729.1,
+          1548.3,
+          2106,
+          2196.8,
+          2133,
+          2132.4,
+          1905.6,
+          1490.2,
+          2047.4,
+          1531.2,
+          1481.2,
+          1456.6,
+          1483.2
+        ],
+        "timestamp": "2026-10-21T13:32:55.661Z"
+      },
+      "turn": {
+        "metric": "turn_overhead",
+        "warmup": 5,
+        "runs": 30,
+        "results": [
+          {
+            "messages": 63,
+            "buildApiMessages_p50": 0.013,
+            "buildApiMessages_p95": 0.024,
+            "estimateTokens_p50": 0.061,
+            "estimateTokens_p95": 0.185
+          },
+          {
+            "messages": 250,
+            "buildApiMessages_p50": 0.043,
+            "buildApiMessages_p95": 0.082,
+            "estimateTokens_p50": 0.194,
+            "estimateTokens_p95": 2.278
+          },
+          {
+            "messages": 1000,
+            "buildApiMessages_p50": 0.093,
+            "buildApiMessages_p95": 0.167,
+            "estimateTokens_p50": 0.479,
+            "estimateTokens_p95": 0.648
+          }
+        ],
+        "timestamp": "2026-10-21T13:33:01.895Z"
+      },
+      "longSession": {
+        "metric": "long_session",
+        "turns": 60,
+        "sampleEvery": 5,
+        "gcAvailable": true,
+        "curve": [
+          {
+            "turn": 5,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 10,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 15,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 20,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 25,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 30,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 35,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 40,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 45,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 50,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 55,
+            "heapUsedMb": 23
+          },
+          {
+            "turn": 60,
+            "heapUsedMb": 23
+          }
+        ],
+        "middleWindowMedianMb": 23,
+        "lastWindowMedianMb": 23,
+        "heapGrowthPct": 0,
+        "timestamp": "2026-10-21T13:33:08.112Z"
+      },
+      "ledgerFlush": {
+        "metric": "ledger_flush",
+        "warmup": 5,
+        "runs": 30,
+        "fsync": {
+          "p50": 2.21,
+          "p95": 3.083
+        },
+        "noFsync": {
+          "p50": 2.295,
+          "p95": 4.023
+        },
+        "timestamp": "2026-10-21T13:33:13.825Z"
+      }
+    }
   }
 }

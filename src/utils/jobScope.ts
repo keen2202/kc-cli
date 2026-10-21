@@ -112,6 +112,29 @@ export function evaluateJobToolScope(
     }
   }
 
+  // JT-04: direct shell Git mutations bypass the job-owned commit preflight in
+  // GitTool. Require explicit delivery to go through GitTool (which checks
+  // staged-path ownership) rather than allowing a job to mutate index/HEAD via
+  // Bash/Run.
+  if (
+    (toolName === 'Bash' || toolName === 'Run') &&
+    contract.patchExpectation !== 'must_not_change'
+  ) {
+    const command = typeof input.command === 'string' ? input.command : '';
+    if (
+      /\bgit\s+(?:add|stage|commit|reset|checkout|switch|restore|clean|stash|merge|rebase|push|pull|rm|mv|apply|tag)\b/i.test(
+        command,
+      )
+    ) {
+      return {
+        allowed: false,
+        reason:
+          'Direct Git mutations through shell commands are blocked; use the Git tool ' +
+          'so job-owned staging/commit attribution is enforced.',
+      };
+    }
+  }
+
   const key = PATH_INPUT_KEY[toolName];
   if (key) {
     const candidate = input[key];
