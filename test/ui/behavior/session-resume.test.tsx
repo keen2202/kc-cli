@@ -6,17 +6,42 @@
  * externally seeded state (this also protects /session load).
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderApp, FakeQueryEngine, KEYS, type Harness } from './harness';
+import { FileMemoryService } from '../../../src/memory/FileMemoryService.js';
 
 let h: Harness | null = null;
 
 afterEach(() => {
   h?.unmount();
   h = null;
+  vi.restoreAllMocks();
 });
 
 describe('session resume seeding (behavior)', () => {
+  it('saves the resumed conversation with counters from the just-finished turn', async () => {
+    const engine = new FakeQueryEngine();
+    const history = [{ id: 'u1', role: 'user' as const, content: 'old question', timestamp: 1 }];
+    vi.spyOn(engine, 'getMessages').mockReturnValue(history);
+    vi.spyOn(FileMemoryService.prototype, 'initialize').mockResolvedValue();
+    const save = vi.spyOn(FileMemoryService.prototype, 'saveSession').mockResolvedValue();
+    h = await renderApp({ engine, resumedSession: {
+      sessionId: 'continued', messages: history, turnCount: 3, totalTokensUsed: 10,
+      toolsUsed: ['Read'], createdAt: 42,
+    } });
+    engine.scriptEvents([
+      { type: 'agent:tool_started', toolCall: { id: 'new', toolName: 'Glob', input: {}, status: 'running' }, timestamp: 2 },
+      { type: 'agent:turn_complete', usage: { totalTokens: 5 }, timestamp: 3 },
+    ]);
+    await h.waitForText('old question');
+    await h.type('follow up');
+    await h.press(KEYS.enter);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({
+      sessionId: 'continued', messages: history, state: { turnCount: 4, totalTokensUsed: 15 },
+      metadata: { toolsUsed: ['Read', 'Glob'], createdAt: 42 },
+    });
+  });
   it('seeds a restored session into the transcript and keeps it across streaming flushes', async () => {
     const engine = new FakeQueryEngine();
     h = await renderApp({

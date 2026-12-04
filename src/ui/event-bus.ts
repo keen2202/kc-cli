@@ -6,7 +6,7 @@
  */
 
 import type { AgentEvent } from '../state/types.js';
-import type { StreamEvent } from '../query/protocol.js';
+import type { StreamEvent } from '../core/events.js';
 
 export type UIEvent = AgentEvent | StreamEvent;
 

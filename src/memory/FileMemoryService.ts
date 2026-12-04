@@ -1,6 +1,7 @@
 // Filesystem-based memory service implementation
 
 import * as fs from 'fs/promises';
+import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import type {
   MemoryEntry,
@@ -31,6 +32,7 @@ import { parseFrontmatter, composeMemoryFile, validateMemoryType } from './front
 import { invalidateScoreCache } from './relevanceSearch.js';
 
 export class FileMemoryService implements MemoryService {
+  private static readonly sessionWrites = new Map<string, Promise<void>>();
   /**
    * Initialize the memory service - ensure directories exist
    */
@@ -227,15 +229,29 @@ export class FileMemoryService implements MemoryService {
    * Save a session snapshot
    */
   async saveSession(session: SessionSnapshot): Promise<void> {
-    await ensureSessionDirs();
-
     const filePath = getSessionPath(session.sessionId);
     const content = JSON.stringify(session, null, 2);
-
-    // Atomic write
-    const tempPath = `${filePath}.tmp`;
-    await fs.writeFile(tempPath, content, 'utf-8');
-    await fs.rename(tempPath, filePath);
+    const previous = FileMemoryService.sessionWrites.get(filePath);
+    const write = (async () => {
+      if (previous) await previous.catch(() => {});
+      await ensureSessionDirs();
+      const tempPath = `${filePath}.${randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(tempPath, content, 'utf-8');
+        await fs.rename(tempPath, filePath);
+      } catch (error) {
+        await fs.unlink(tempPath).catch(() => {});
+        throw error;
+      }
+    })();
+    FileMemoryService.sessionWrites.set(filePath, write);
+    try {
+      await write;
+    } finally {
+      if (FileMemoryService.sessionWrites.get(filePath) === write) {
+        FileMemoryService.sessionWrites.delete(filePath);
+      }
+    }
   }
 
   /**
@@ -243,6 +259,10 @@ export class FileMemoryService implements MemoryService {
    */
   async loadSession(sessionId: string): Promise<SessionSnapshot | null> {
     const filePath = getSessionPath(sessionId);
+    // A resume immediately following an autosave must see the queued snapshot.
+    // If persistence failed, the last successfully renamed snapshot is still readable.
+    const pending = FileMemoryService.sessionWrites.get(filePath);
+    if (pending) await pending.catch(() => {});
 
     try {
       const content = await fs.readFile(filePath, 'utf-8');

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SessionTree } from '../../src/state/session-tree';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 
 function makeMsg(role: 'user' | 'assistant', content: string): ChatMessage {
   return {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ChatMessage } from '../query/protocol.js';
-import type { BaseApiClient } from '../api/index.js';
+import type { BaseApiClient } from '../api/BaseApiClient.js';
 
 // Mock fullCompact so that tests never make real LLM calls
 vi.mock('../services/compaction/functional', async (importOriginal) => {

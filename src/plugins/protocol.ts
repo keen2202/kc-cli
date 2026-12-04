@@ -1,5 +1,5 @@
 import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { IMAdapter } from '../im/protocol.js';
 
 export interface PluginHooks {

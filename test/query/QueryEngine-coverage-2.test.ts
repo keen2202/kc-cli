@@ -75,7 +75,7 @@ vi.mock('../../src/services/sandbox-probe', () => ({
   },
 }));
 
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 import { createAPIClient } from '../../src/api';
 import { QueryEngine } from '../../src/query/QueryEngine';
 

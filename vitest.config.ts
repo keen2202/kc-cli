@@ -30,6 +30,7 @@ export default defineConfig({
         'src/utils/**/*.ts',
         'src/state/**/*.ts',
         'src/executors/**/*.ts',
+        'src/execution/**/*.ts',
         'src/memory/**/*.ts',
         'src/lsp/**/*.ts',
         'src/mcp/**/*.ts',
@@ -45,7 +46,6 @@ export default defineConfig({
       exclude: [
         'src/**/*.test.ts',
         'src/main.ts',
-        'src/**/index.ts',
         'node_modules/**',
         'dist/**',
       ],

@@ -7,7 +7,7 @@ import {
   COMPACTABLE_TOOLS,
   MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES,
 } from '../../src/services/compaction/functional';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 
 function makeMsg(role: string, content?: string, opts?: Partial<ChatMessage>): ChatMessage {
   return {

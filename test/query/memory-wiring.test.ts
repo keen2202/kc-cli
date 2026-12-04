@@ -36,7 +36,7 @@ vi.mock('../../src/services/sandbox', () => {
   return { SandboxManager: MockSandboxManager };
 });
 
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 import { initializeState } from '../../src/bootstrap/state';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { resetExtractionState } from '../../src/memory/memoryExtraction';

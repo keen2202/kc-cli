@@ -6,7 +6,7 @@
 // both; the enhancement is available to either engine via the optional
 // `modifiedFiles` parameter.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 
 /** Format the conversation as text for the summarization prompt. */
 function formatConversation(messagesToSummarize: ChatMessage[]): string {

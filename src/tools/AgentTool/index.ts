@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { buildTool } from '../../Tool.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { askDecision } from '../../permissions/decisions.js';
 
 // Static metadata only. The runtime list remains available in impl.ts for
 // validation error messages; this entry must not import the orchestrator at
@@ -47,14 +48,9 @@ export const tool = buildTool<AgentInput, string>({
     return executeAgent(input, context, onProgress);
   },
 
-  checkPermissions: (input, context): PermissionResult => ({
-    behavior: 'ask',
-    message: `Spawn sub-agent: ${input.description || input.prompt.slice(0, 50)}...`,
-  }),
+  checkPermissions: (input, context): PermissionResult =>
+    askDecision(`Spawn sub-agent: ${input.description || input.prompt.slice(0, 50)}...`),
 
-  isReadOnly: () => false,
-  isConcurrencySafe: () => true,
-  isDestructive: () => false,
 
   prompt: () =>
     'Spawn sub-agents for parallel work. Use agent_type for pre-configured specialists.',

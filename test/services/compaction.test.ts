@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 import type { CompactionContext } from '../../src/services/compaction/types';
 import { CachedMicroCompactionEngine } from '../../src/services/compaction/cached-micro';
 import { SnipCompactionEngine } from '../../src/services/compaction/snip';

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { spawn } from 'child_process';
 import { isExecError, getErrorMessage } from '../../utils/errors.js';
 import { isDangerousBashCommand } from '../../permissions/readonlyCommands.js';
@@ -101,19 +102,12 @@ export const tool = buildTool<TaskCreateInput, string>({
     const command = input.command.trim();
 
     if (isDangerousBashCommand(command)) {
-      return {
-        behavior: 'deny',
-        message: `Dangerous command blocked: ${command.slice(0, 100)}`,
-      };
+      return denyDecision(`Dangerous command blocked: ${command.slice(0, 100)}`);
     }
 
-    return {
-      behavior: 'ask',
-      message: `Create task: ${command.slice(0, 100)}`,
-    };
+    return askDecision(`Create task: ${command.slice(0, 100)}`);
   },
 
-  isReadOnly: () => false,
   isConcurrencySafe: () => false,
   isDestructive: () => true,
 

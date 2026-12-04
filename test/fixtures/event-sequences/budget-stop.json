@@ -1,0 +1,13 @@
+{
+  "scenario": "budget-stop",
+  "events": [
+    {
+      "type": "agent:budget_exceeded"
+    },
+    {
+      "type": "agent:job_outcome",
+      "status": "unresolved",
+      "stopReason": "budget_exceeded"
+    }
+  ]
+}

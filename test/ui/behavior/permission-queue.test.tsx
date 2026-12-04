@@ -51,4 +51,19 @@ describe('permission confirmation queue (behavior)', () => {
     await expect(first).resolves.toBe('deny');
     await expect(second).resolves.toBe('deny');
   });
+
+  it('closes expanded details when allowing the head and keeps the next request pending', async () => {
+    h = await renderApp({ width: 100, height: 30 });
+    const first = h.engine.requestPermission({ toolName: 'FileEdit', inputSummary: 'first edit' });
+    const second = h.engine.requestPermission({ toolName: 'FileEdit', inputSummary: 'second edit' });
+    await h.waitForText('first edit');
+    await h.press(KEYS.ctrlO);
+    await h.waitForText('Permission Required');
+    await h.press('a');
+    await expect(first).resolves.toBe('allow_always');
+    await h.waitForText('second edit');
+    expect(h.plainFrame()).not.toContain('Permission Required');
+    await h.press(KEYS.escape);
+    await expect(second).resolves.toBe('deny');
+  });
 });

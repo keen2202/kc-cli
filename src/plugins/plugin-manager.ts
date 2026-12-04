@@ -1,6 +1,6 @@
 import type { Plugin, PluginHooks, PluginPermissionRule, PluginStatus } from './types.js';
 import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { IMAdapter } from '../im/protocol.js';
 import { logger } from '../services/logger.js';
 import { discoverPlugins, loadPlugin } from './plugin-loader.js';

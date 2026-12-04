@@ -67,8 +67,26 @@ function writeFixture(name: string, body: string): string {
   return p;
 }
 
-/** Ignores everything, never becomes ready — exercises the 5s ready fallback. */
-const SILENT_WORKER = writeFixture('silent-worker.mjs', 'setInterval(() => {}, 1 << 30);\n');
+// Reply ready only after init. A subsequent parent message is a barrier:
+// any duplicate init sent in response to ready must already have arrived.
+const LATE_READY_WORKER = writeFixture('late-ready-worker.mjs', `
+  const inits = [];
+  process.on('message', (msg) => {
+    if (msg.type === 'init') {
+      inits.push(msg);
+      if (inits.length === 1) {
+        process.send({ type: 'ready' });
+        process.send({ type: 'event', event: { type: 'agent:text_delta', text: 'ready', timestamp: 1 } });
+      }
+    } else if (msg.type === 'message') {
+      process.send({ type: 'result', result: { agentId: process.env.KC_AGENT_ID,
+        name: 'quiet', success: true, output: JSON.stringify(inits),
+        toolUseCount: 0, totalTokensUsed: 0, duration: 1 } });
+    }
+  });
+`);
+
+const EXIT_BEFORE_READY_WORKER = writeFixture('early-exit.mjs', 'process.exit(0);');
 
 /** Ready, then hangs forever — exercised for timeout abort / force kill. */
 const HANG_WORKER = writeFixture(
@@ -510,25 +528,29 @@ describe('SubprocessBackend (real child_process)', () => {
       expect(backend.getStatus(result.agentId)).toBe('cancelled');
     }, 20000);
 
-    it('falls back to sending init when no ready arrives within 5s (FUN-01 defense)', async () => {
+    it('sends the resolved init exactly once when ready arrives after the fallback', async () => {
       const warnSpy = vi.spyOn(logger.orchestrator, 'warn').mockImplementation(() => {});
-      const { backend } = makeBackend('default');
-      const restore = withWorkerTarget(SILENT_WORKER);
-      let result;
+      const { bus, collected } = makeBackend('default');
+      const backend = new SubprocessBackend(bus, [], 'default', FIXTURE_DIR, { sandboxFailIfNoSandbox: true });
+      const restore = withWorkerTarget(LATE_READY_WORKER);
       try {
-        result = await spawnWith(backend, { name: 'quiet', prompt: 'p' });
+        const { agentId } = await spawnWith(backend, { name: 'quiet', prompt: 'p' });
+        expect(await waitForEvent(collected, 'agent:text_delta', 9000)).not.toBeNull();
+        await backend.sendMessage(agentId, { type: 'user_message', from: 'parent', payload: { text: 'report' } });
+        const terminal = await waitForEvent(collected, 'agent:subagent_completed', 2500);
+        expect(terminal).not.toBeNull();
+        const result = terminal!.event.result as { output: string };
+        expect(JSON.parse(result.output)).toEqual([expect.objectContaining({
+          cwd: FIXTURE_DIR,
+          permissionMode: 'default',
+          config: expect.objectContaining({ sandboxFailIfNoSandbox: true }),
+        })]);
+        expect(warnSpy.mock.calls.some(([msg]) => String(msg).includes('did not send ready'))).toBe(true);
       } finally {
         restore();
+        warnSpy.mockRestore();
+        await backend.shutdownAll();
       }
-
-      // No ready ever arrives; after 5s the backend must send init anyway so
-      // both sides never wait on each other.
-      await new Promise((r) => setTimeout(r, 5800));
-      expect(backend.getStatus(result.agentId)).toBe('running');
-      expect(warnSpy.mock.calls.some(([msg]) => String(msg).includes('did not send ready'))).toBe(true);
-      warnSpy.mockRestore();
-
-      await backend.shutdownAll();
     }, 15000);
   });
 
@@ -609,7 +631,7 @@ describe('SubprocessBackend (real child_process)', () => {
     }, 15000);
 
     it('surfaces spawn errors (unusable cwd) as failures instead of hanging', async () => {
-      const { backend } = makeBackend('default');
+      const { backend, collected } = makeBackend('default');
       const restore = withWorkerTarget(HANG_WORKER);
       let result;
       try {
@@ -617,12 +639,27 @@ describe('SubprocessBackend (real child_process)', () => {
       } finally {
         restore();
       }
-      const deadline = Date.now() + 6000;
-      while (Date.now() < deadline && backend.getStatus(result.agentId) !== 'failed') {
-        await new Promise((r) => setTimeout(r, 100));
-      }
+      expect(await waitForEvent(collected, 'agent:subagent_failed', 3000)).not.toBeNull();
       expect(backend.getStatus(result.agentId)).toBe('failed');
     }, 15000);
+
+    it('settles a pre-ready exit as failed and releases the single spawn permit', async () => {
+      resetState();
+      initializeState({ cwd: FIXTURE_DIR, permissionMode: 'default' });
+      const orchestrator = new AgentOrchestrator([], 1, { backend: 'subprocess' });
+      const restore = withWorkerTarget(EXIT_BEFORE_READY_WORKER);
+      try {
+        const config = { name: 'early', prompt: 'p', systemPromptMode: 'default' as const };
+        const first = await orchestrator.spawn(config, {} as ToolUseContext);
+        await expect(orchestrator.waitForCompletion(first, 3000)).rejects.toThrow(/before initialization/);
+        const second = await orchestrator.spawn(config, {} as ToolUseContext);
+        await expect(orchestrator.waitForCompletion(second, 3000)).rejects.toThrow(/before initialization/);
+      } finally {
+        restore();
+        await orchestrator.shutdownAll();
+        resetState();
+      }
+    }, 10000);
   });
 
   describe('permission cascade propagation', () => {

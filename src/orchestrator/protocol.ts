@@ -3,8 +3,8 @@
 import type { ToolName } from '../tools/protocol.js';
 import type { PermissionMode } from '../permissions/protocol.js';
 import type { AgentEvent } from '../state/types.js';
-import type { StreamEvent } from '../query/protocol.js';
-import type { LLMProvider } from '../api/index.js';
+import type { StreamEvent } from '../core/events.js';
+import type { LLMProvider } from '../api/capabilities.js';
 
 /**
  * QueryEngine interface - avoids circular import while providing type safety

@@ -11,7 +11,7 @@ import { ReplSessionService } from '../services/replSession.js';
 import { reportJobRecovery } from './job-recovery-report.js';
 import { getErrorMessage } from '../utils/errors.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 
 // Re-export for backward compatibility (moved to Bootstrap.ts)
 export { buildSystemPrompt } from './Bootstrap.js';
@@ -55,6 +55,9 @@ export interface ResumedSession {
   sessionId: string;
   messages: ChatMessage[];
   turnCount: number;
+  totalTokensUsed?: number;
+  toolsUsed?: string[];
+  createdAt?: number;
 }
 
 export async function runAgent(options: RunAgentOptions): Promise<void> {
@@ -209,6 +212,9 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
         sessionId: resumeTarget.sessionId,
         messages: resumeTarget.messages,
         turnCount: restoredTurnCount,
+        totalTokensUsed: resumeTarget.state.totalTokensUsed,
+        toolsUsed: resumeTarget.metadata?.toolsUsed,
+        createdAt: resumeTarget.metadata?.createdAt,
       };
     }
     options.onInteractiveUI({

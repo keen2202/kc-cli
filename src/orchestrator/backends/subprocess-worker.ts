@@ -3,7 +3,8 @@
 // Communicates with the parent via IPC (process.send / process.on('message')).
 
 import type { AgentEvent } from '../../state/types.js';
-import type { StreamEvent, JobOutcome } from '../../query/protocol.js';
+import type { StreamEvent } from '../../core/events.js';
+import type { JobOutcome } from '../../core/job.js';
 import type { SubAgentResult, SubAgentSpawnConfig } from '../protocol.js';
 
 interface ParentMessage {

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { secondsToMs } from '../../utils/timeout.js';
 import { assertFetchableUrl } from '../../utils/ssrf.js';
 import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
@@ -158,20 +159,13 @@ export const tool = buildTool<WebFetchInput, string>({
     // of throwing out of the permission check.
     const gate = assertFetchableUrl(input.url);
     if (!gate.ok) {
-      return {
-        behavior: 'deny',
-        message: gate.message,
-      };
+      return denyDecision(gate.message);
     }
 
-    return {
-      behavior: 'ask',
-      message: `Fetch URL: ${input.url}`,
-    };
+    return askDecision(`Fetch URL: ${input.url}`);
   },
 
   isReadOnly: (input) => input.method === 'GET' || input.method === 'HEAD',
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Fetch HTTP content. Supports all HTTP methods.',
 

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToolExecutor, SANDBOX_WRAPPED_MARKER } from '../../src/executors/toolExecutor';
 import { initializeState } from '../../src/bootstrap/state';
-import type { ToolDefinition, ToolUseContext } from '../../src/types/tools';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
+import type { ToolCall } from '../../src/core/conversation';
 import { z } from 'zod';
 
 function makeToolDef(name: string, callFn: (...args: any[]) => Promise<any>, timeoutSec?: number): ToolDefinition {

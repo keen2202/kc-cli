@@ -1,6 +1,6 @@
 // Memory system type definitions
 
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 
 /**
  * Memory types - constrained to 4 discrete types

@@ -4,10 +4,12 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision } from '../../permissions/decisions.js';
 import * as path from 'path';
 import { assertPathWithinWorkspace } from '../../utils/path.js';
 import { isExecError, getErrorMessage, getErrorStack } from '../../utils/errors.js';
 import { evaluateJobToolScope } from '../../utils/jobScope.js';
+import { applyTextEdits } from '../shared/file-edits.js';
 
 const FileEditInputSchema = z.object({
   file_path: z.string().describe('Path to file to edit'),
@@ -55,25 +57,10 @@ async function applyEdits(
     stamp = null;
   }
 
-  let content = await context.env.fs.readFile(filePath, 'utf-8');
-  const originalContent = content;
-  const changes: string[] = [];
-
-  // Apply edits
-  for (const edit of input.edits) {
-    if (edit.replace_all) {
-      const count = (content.match(new RegExp(edit.old_string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length;
-      content = content.split(edit.old_string).join(edit.new_string);
-      changes.push(`Replaced ${count} occurrences of "${edit.old_string.slice(0, 50)}..."`);
-    } else {
-      if (content.includes(edit.old_string)) {
-        content = content.replace(edit.old_string, edit.new_string);
-        changes.push(`Replaced "${edit.old_string.slice(0, 50)}..."`);
-      } else {
-        return toolError(`String not found: "${edit.old_string.slice(0, 50)}..."`);
-      }
-    }
-  }
+  const originalContent = await context.env.fs.readFile(filePath, 'utf-8');
+  const edited = applyTextEdits(originalContent, input.edits);
+  if ('error' in edited) return toolError(edited.error);
+  const { content, changes } = edited;
 
   // Dry run - just show changes
   if (input.dry_run) {
@@ -176,17 +163,10 @@ export const tool = buildTool<FileEditInput, string>({
 
   checkPermissions: (input, context): PermissionResult => {
     if (input.dry_run) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Dry run is read-only' },
-      };
+      return allowReadonly(input, 'Dry run is read-only');
     }
 
-    return {
-      behavior: 'ask',
-      message: `Edit file: ${input.file_path} (${input.edits.length} changes)`,
-    };
+    return askDecision(`Edit file: ${input.file_path} (${input.edits.length} changes)`);
   },
 
   isReadOnly: (input) => input.dry_run,

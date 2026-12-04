@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { getErrorMessage, isAbortError } from '../../utils/errors.js';
 import { logger } from '../../services/logger.js';
 import { buildSafeEnv } from '../../utils/env-sanitize.js';
@@ -125,19 +126,12 @@ export const tool = buildTool<RunInput, string>({
     // Block dangerous commands (bypass-resistant: handles var/$(...)/base64/|sh)
     const dangerousVerdict = checkDangerousCommand(input.command);
     if (dangerousVerdict.dangerous) {
-      return {
-        behavior: 'deny',
-        message: `Dangerous command blocked: ${dangerousVerdict.classifiedCommand}`,
-      };
+      return denyDecision(`Dangerous command blocked: ${dangerousVerdict.classifiedCommand}`);
     }
 
-    return {
-      behavior: 'ask',
-      message: `Execute: ${input.command.slice(0, 100)}`,
-    };
+    return askDecision(`Execute: ${input.command.slice(0, 100)}`);
   },
 
-  isReadOnly: () => false,
   isConcurrencySafe: () => false,
   isDestructive: () => true,
 

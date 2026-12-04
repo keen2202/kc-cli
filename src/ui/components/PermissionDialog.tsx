@@ -9,18 +9,10 @@ import { useTheme } from '../hooks/useTheme.js';
 import { useFocusLayer } from '../hooks/useFocusLayer.js';
 import type { KeypressEvent } from '../keypress.js';
 import DiffPreview, { type FileDiff } from './DiffPreview.js';
-import type { FilePatchPreview } from '../../permissions/protocol.js';
+import type { FilePatchPreview, UIPermissionDecision as PermissionDecision } from '../../permissions/protocol.js';
+import type { PermissionRequest } from '../view-protocol.js';
 
-export type PermissionDecision = 'allow' | 'allow_always' | 'deny';
-
-export interface PermissionRequest {
-  toolName: string;
-  inputSummary?: string;
-  /** Full, untruncated operation detail shown in the expanded dialog. */
-  details?: string;
-  diffs?: FilePatchPreview[];
-  onDecide: (decision: PermissionDecision) => void;
-}
+export type { PermissionRequest, PermissionDecision };
 
 interface PermissionDialogProps {
   request: PermissionRequest;

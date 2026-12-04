@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { buildTool } from '../../Tool.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision } from '../../permissions/decisions.js';
 import * as path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { getState } from '../../bootstrap/state.js';
@@ -165,28 +166,17 @@ export const tool = buildTool<SqlInput, string>({
 
   checkPermissions: (input): PermissionResult => {
     if (isReadOnlyQuery(input.query)) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Read-only SQL query' },
-      };
+      return allowReadonly(input, 'Read-only SQL query');
     }
 
     if (isDestructiveQuery(input.query)) {
-      return {
-        behavior: 'ask',
-        message: `Destructive SQL: ${input.query.slice(0, 100)}...`,
-      };
+      return askDecision(`Destructive SQL: ${input.query.slice(0, 100)}...`);
     }
 
-    return {
-      behavior: 'ask',
-      message: `Execute SQL: ${input.query.slice(0, 100)}...`,
-    };
+    return askDecision(`Execute SQL: ${input.query.slice(0, 100)}...`);
   },
 
   isReadOnly: (input) => isReadOnlyQuery(input.query),
-  isConcurrencySafe: () => true,
   isDestructive: (input) => isDestructiveQuery(input.query),
 
   prompt: () => 'Execute SQL queries. SELECT/PRAGMA/EXPLAIN are auto-allowed. Uses SQLite via better-sqlite3.',

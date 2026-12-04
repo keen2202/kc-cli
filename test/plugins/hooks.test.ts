@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Plugin } from '../../src/plugins/types';
-import type { ChatMessage } from '../../src/types/message';
-import type { ToolUseContext, ToolResult } from '../../src/types/tools';
+import type { ChatMessage } from '../../src/core/conversation';
+import type { ToolUseContext, ToolResult } from '../../src/tools/protocol';
 
 // Mock plugin-loader
 vi.mock('../../src/plugins/plugin-loader', () => ({

@@ -96,6 +96,24 @@ describe('ReplSessionService', () => {
       expect(memoryService.saveSession).toHaveBeenCalledTimes(2);
     });
 
+    it('captures session identity, counters and message contents before a delayed initialization', async () => {
+      const messages = makeMessages();
+      let release!: () => void;
+      vi.mocked(memoryService.initialize).mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+      service.bumpTurn();
+      const first = service.save(makeEngine(messages));
+      const nextId = service.startNew(makeEngine());
+      messages[1].content = 'new message';
+      const next = service.save(makeEngine(messages));
+      release();
+      await Promise.all([first, next]);
+      const [firstSave, secondSave] = vi.mocked(memoryService.saveSession).mock.calls;
+      expect(firstSave[0]).toMatchObject({ sessionId: 'repl-session-1', state: { turnCount: 1 } });
+      expect(firstSave[0].messages[1].content).toBe('hello');
+      expect(secondSave[0]).toMatchObject({ sessionId: nextId, state: { turnCount: 0 } });
+      expect(secondSave[0].messages[1].content).toBe('new message');
+    });
+
     it('swallows persistence failures (best-effort)', async () => {
       (memoryService.saveSession as any).mockRejectedValueOnce(new Error('disk full'));
       await expect(service.save(makeEngine())).resolves.toBeUndefined();

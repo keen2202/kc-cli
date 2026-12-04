@@ -2,7 +2,7 @@
 // Provides preset responses, error injection, and streaming simulation
 
 import type { LLMRequestConfig, LLMResponse, LLMStreamEvent, TokenUsage } from '../../src/api/BaseApiClient';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolCall } from '../../src/core/conversation';
 
 let _mockIdCounter = 0;
 function nextMockId(): string {

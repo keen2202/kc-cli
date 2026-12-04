@@ -1,7 +1,7 @@
 // Session tree for non-linear conversation branching
 
 import { randomUUID } from 'crypto';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 
 export interface SessionNode {
   id: string;

@@ -4,50 +4,9 @@
 // This avoids the inline regex hack previously used in App.ts handleEvent.
 
 import type { AgentEvent } from '../state/types.js';
-import type { StreamEvent } from '../query/protocol.js';
+import type { StreamEvent } from '../core/events.js';
 
-/**
- * Canonical UI event type — the common denominator after normalization.
- * All agent:-prefixed types are stripped to their base form for UI handling.
- */
-export type CanonicalEventType =
-  | 'text_delta'
-  | 'thinking_delta'
-  | 'turn_complete'
-  | 'tool_started'
-  | 'tool_completed'
-  | 'tool_failed'
-  | 'tool_permission_denied'
-  | 'subagent_spawned'
-  | 'subagent_completed'
-  | 'subagent_failed'
-  | 'subagent_cancelled'
-  | 'subagent_timed_out'
-  | 'cache_status'
-  | 'steered'
-  | 'token_usage'
-  | 'error'
-  | 'summary_requested'
-  | 'summary_response'
-  | 'planning_decision'
-  | 'patch_guarantee'
-  | 'job_outcome'
-  | 'thinking_delta'
-  | 'text_delta'
-  | 'inter_agent_message'
-  | (string & {}); // Allow unrecognized types to pass through
-
-/**
- * Represents a normalized event with common fields accessible regardless of origin.
- */
-export interface NormalizedUIEvent {
-  type: CanonicalEventType;
-  /** The raw original event for accessing type-specific fields */
-  raw: AgentEvent | StreamEvent;
-}
-
-/** Mapping from agent:-prefixed types to canonical types */
-const AGENT_PREFIX_MAP: Record<string, CanonicalEventType> = {
+const AGENT_PREFIX_MAP = {
   'agent:text_delta': 'text_delta',
   'agent:thinking_delta': 'thinking_delta',
   'agent:turn_complete': 'turn_complete',
@@ -71,16 +30,19 @@ const AGENT_PREFIX_MAP: Record<string, CanonicalEventType> = {
   // JT-06: terminal, versioned job result (succeeded/unverified/unresolved/…).
   'agent:job_outcome': 'job_outcome',
   'agent:inter_agent_message': 'inter_agent_message',
-};
+} as const;
 
-/**
- * Normalize an AgentEvent or StreamEvent to a canonical UI event.
- * Removes the agent: prefix from AgentEvent types so the UI can handle
- * both event sources uniformly without breaking discriminated union narrowing.
- */
-export function normalizeUIEvent(event: AgentEvent | StreamEvent): NormalizedUIEvent {
-  const canonicalType = AGENT_PREFIX_MAP[event.type] ?? event.type;
-  return { type: canonicalType as CanonicalEventType, raw: event };
+type UIEvent = AgentEvent | StreamEvent;
+type EventName<T extends UIEvent['type']> =
+  T extends keyof typeof AGENT_PREFIX_MAP ? typeof AGENT_PREFIX_MAP[T] : T;
+export type CanonicalEventType = EventName<UIEvent['type']>;
+type Normalized<E extends UIEvent> = E extends UIEvent ? { type: EventName<E['type']>; raw: E } : never;
+export type NormalizedUIEvent = Normalized<UIEvent>;
+
+/** Keep the discriminant and its payload paired, including provider events with no alias. */
+export function normalizeUIEvent(event: UIEvent): NormalizedUIEvent {
+  const aliases: Partial<Record<UIEvent['type'], CanonicalEventType>> = AGENT_PREFIX_MAP;
+  return { type: aliases[event.type] ?? event.type, raw: event } as NormalizedUIEvent;
 }
 
 /**

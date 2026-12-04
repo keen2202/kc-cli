@@ -8,8 +8,8 @@ import type { GlobalState } from '../bootstrap/state.js';
 import { loadConfig } from '../bootstrap/config.js';
 import { VERSION } from '../bootstrap/cli-config.js';
 import type { AgentEvent } from '../state/types.js';
-import type { StreamEvent } from '../query/protocol.js';
-import type { LLMProvider } from '../api/index.js';
+import type { StreamEvent } from '../core/events.js';
+import type { LLMProvider } from '../api/capabilities.js';
 import { getErrorMessage } from '../utils/errors.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -117,13 +117,18 @@ async function runAgent(
 
   try {
     for await (const event of engine.submitMessage(prompt)) {
+      if (event.type === 'agent:job_outcome') session.info.outcome = event.outcome;
+      if (event.type === 'agent:complete' && !session.info.outcome && event.outcome) {
+        session.info.outcome = event.outcome;
+      }
       state.sendNotification('agent/event', {
         sessionId,
         event: serializeEvent(event),
       });
     }
-    session.info.status = 'completed';
-    state.sendNotification('agent/done', { sessionId });
+    session.info.outcome ??= null;
+    session.info.status = session.info.outcome ? 'completed' : 'error';
+    state.sendNotification('agent/done', { sessionId, outcome: session.info.outcome });
   } catch (error) {
     session.info.status = 'error';
     state.sendNotification('agent/error', {
@@ -168,7 +173,9 @@ function serializeEvent(event: AgentEvent | StreamEvent): Record<string, unknown
       case 'agent:error':
         return { type: 'error', message: ae.error?.message };
       case 'agent:complete':
-        return { type: 'complete' };
+        return { type: 'complete', ...(ae.outcome && { outcome: ae.outcome }) };
+      case 'agent:job_outcome':
+        return { type: ae.type, outcome: ae.outcome };
       default:
         return { type: ae.type };
     }

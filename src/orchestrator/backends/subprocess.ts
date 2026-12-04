@@ -25,6 +25,7 @@ import type {
 import type { ToolUseContext, ToolDefinition, ToolName } from '../../tools/protocol.js';
 import type { PermissionMode } from '../../permissions/protocol.js';
 import type { AgentEvent } from '../../state/types.js';
+import type { MultiAgentEvent } from '../../state/events.js';
 import {
   deriveChildPermissions,
   buildChildToolAllowList,
@@ -202,28 +203,45 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
       this.activeAgents.set(agentId, runtime);
       this.processes.set(agentId, child);
 
+      const init: ParentMessage = {
+        type: 'init',
+        config: {
+          ...config,
+          ...(config.sandboxFailIfNoSandbox === undefined && this.sandboxFailIfNoSandbox !== undefined
+            ? { sandboxFailIfNoSandbox: this.sandboxFailIfNoSandbox }
+            : {}),
+        },
+        permissionMode: childPermissionMode,
+        cwd: childCwd,
+      };
+      const sendInit = (): void => {
+        if (runtime.status !== 'spawning') return;
+        runtime.status = 'running';
+        clearTimeout(readyTimeout);
+        child.send(init);
+      };
+      const finish = (status: SubAgentStatus, event: MultiAgentEvent, error?: Error): void => {
+        if (this.terminalGuard.hasSent(agentId)) return;
+        clearTimeout(readyTimeout);
+        clearTimeout(killTimeoutHandle);
+        clearTimeout(runtimeTimeoutHandle);
+        runtime.status = status;
+        runtime.completedAt = event.timestamp;
+        if (error) runtime.error = error;
+        this.terminalGuard.emitOnce(agentId, this.eventBus, event);
+        this.cleanup(agentId);
+      };
+      const fail = (error: Error): void => finish('failed', {
+        type: 'agent:subagent_failed', agentId, error: error.message, timestamp: Date.now(),
+      }, error);
+
       // Handle messages from child
       child.on('message', (msg: ChildMessage) => {
-        if (!msg || typeof msg !== 'object') return;
+        if (!msg || typeof msg !== 'object' || this.terminalGuard.hasSent(agentId)) return;
 
         switch (msg.type) {
           case 'ready': {
-            runtime.status = 'running';
-            clearTimeout(readyTimeout);
-            // Send init message with config
-            const initMsg: ParentMessage = {
-              type: 'init',
-              config: {
-                ...config,
-                ...(config.sandboxFailIfNoSandbox === undefined &&
-                this.sandboxFailIfNoSandbox !== undefined
-                  ? { sandboxFailIfNoSandbox: this.sandboxFailIfNoSandbox }
-                  : {}),
-              },
-              permissionMode: childPermissionMode,
-              cwd: childCwd,
-            };
-            child.send(initMsg);
+            sendInit();
             break;
           }
 
@@ -242,12 +260,6 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
 
           case 'result': {
             if (msg.result) {
-              // PERF-03: Clear timers before cleanup
-              clearTimeout(readyTimeout);
-              if (killTimeoutHandle !== undefined) clearTimeout(killTimeoutHandle);
-              if (runtimeTimeoutHandle !== undefined) clearTimeout(runtimeTimeoutHandle);
-              runtime.status = 'completed';
-              runtime.completedAt = Date.now();
               // JT-06: a child job outcome outranks a "loop ended" success flag.
               const childOutcome = msg.result.meta?.jobOutcome;
               const effectiveResult: SubAgentResult = childOutcome
@@ -255,33 +267,18 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
                 : msg.result;
               // T26 (M1): terminal-event guard shared with the in-process
               // backend — duplicate result/exit events must not double-emit.
-              this.terminalGuard.emitOnce(agentId, this.eventBus, {
+              finish('completed', {
                 type: 'agent:subagent_completed',
                 agentId,
                 result: effectiveResult,
                 timestamp: Date.now(),
-              } as AgentEvent);
-              this.cleanup(agentId);
+              });
             }
             break;
           }
 
           case 'error': {
-            // PERF-03: Clear timers before cleanup
-            clearTimeout(readyTimeout);
-            if (killTimeoutHandle !== undefined) clearTimeout(killTimeoutHandle);
-            if (runtimeTimeoutHandle !== undefined) clearTimeout(runtimeTimeoutHandle);
-            runtime.status = 'failed';
-            runtime.error = new Error(msg.error?.message || 'Unknown subprocess error');
-            runtime.completedAt = Date.now();
-            // T26 (M1): guarded, as above.
-            this.terminalGuard.emitOnce(agentId, this.eventBus, {
-              type: 'agent:subagent_failed',
-              agentId,
-              error: runtime.error.message,
-              timestamp: Date.now(),
-            } as AgentEvent);
-            this.cleanup(agentId);
+            fail(new Error(msg.error?.message || 'Unknown subprocess error'));
             break;
           }
         }
@@ -289,63 +286,37 @@ export class SubprocessBackend extends BaseSubAgentBackend implements SubAgentBa
 
       // Handle child process exit
       child.on('exit', (code, signal) => {
-        // PERF-03: Clear timers on process exit
-        clearTimeout(readyTimeout);
-        if (killTimeoutHandle !== undefined) clearTimeout(killTimeoutHandle);
-        if (runtimeTimeoutHandle !== undefined) clearTimeout(runtimeTimeoutHandle);
-        if (runtime.status === 'running') {
-          if (signal) {
-            runtime.status = 'cancelled';
-          } else if (code !== 0) {
-            runtime.status = 'failed';
-            runtime.error = new Error(`Subprocess exited with code ${code}`);
-          } else {
-            runtime.status = 'completed';
-          }
-          runtime.completedAt = Date.now();
-          // T26 (M1): guarded, as above.
-          this.terminalGuard.emitOnce(agentId, this.eventBus, {
+        const exitDescription = `Process exited with code ${code}${signal ? ` signal ${signal}` : ''}`;
+        if (runtime.status === 'spawning') {
+          fail(new Error(`${exitDescription} before initialization`));
+        } else if (runtime.status === 'running' || runtime.status === 'cancelled') {
+          const status = signal || runtime.status === 'cancelled' ? 'cancelled' : code !== 0 ? 'failed' : 'completed';
+          finish(status, {
             type: 'agent:subagent_completed',
             agentId,
             result: {
               agentId,
               name: config.name,
-              success: runtime.status === 'completed',
-              output: `Process exited with code ${code}${signal ? ` signal ${signal}` : ''}`,
+              success: status === 'completed',
+              output: exitDescription,
               toolUseCount: runtime.toolUseCount,
               totalTokensUsed: runtime.totalTokensUsed,
               duration: Date.now() - startedAt,
             },
             timestamp: Date.now(),
-          } as AgentEvent);
-          this.cleanup(agentId);
+          }, status === 'failed' ? new Error(`Subprocess exited with code ${code}`) : undefined);
         }
         this.processes.delete(agentId);
       });
 
-      child.on('error', (err) => {
-        // PERF-03: Clear timers on process error
-        clearTimeout(readyTimeout);
-        if (killTimeoutHandle !== undefined) clearTimeout(killTimeoutHandle);
-        if (runtimeTimeoutHandle !== undefined) clearTimeout(runtimeTimeoutHandle);
-        runtime.status = 'failed';
-        runtime.error = err;
-        runtime.completedAt = Date.now();
-        this.cleanup(agentId);
-      });
+      child.on('error', fail);
 
       // Safety timeout: if child doesn't send 'ready' within 5s, send init
       // anyway to avoid deadlock (FUN-01 defense-in-depth)
       const readyTimeout = setTimeout(() => {
         if (runtime.status === 'spawning') {
           logger.orchestrator.warn(`[SubprocessBackend] Child ${agentId} did not send ready, sending init anyway`);
-          runtime.status = 'running';
-          child.send({
-            type: 'init',
-            config,
-            permissionMode: childPermissionMode,
-            cwd: config.cwd || this.parentCwd,
-          } as ParentMessage);
+          sendInit();
         }
       }, 5000);
       // M9j: a stuck child must never delay process exit.

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision, denyDecision } from '../../permissions/decisions.js';
 import { DANGEROUS_GIT_PATTERNS, isReadOnlyGitCommand } from '../../permissions/readonlyCommands.js';
 import { isExecError, getErrorMessage } from '../../utils/errors.js';
 import { spawnGit, parseGitArgs } from '../../utils/git.js';
@@ -55,25 +56,15 @@ export const tool = buildTool<GitInput, string>({
 
     for (const pattern of DANGEROUS_GIT_PATTERNS) {
       if (pattern.test(command)) {
-        return {
-          behavior: 'deny',
-          message: `Dangerous Git command: ${command}`,
-        };
+        return denyDecision(`Dangerous Git command: ${command}`);
       }
     }
 
     if (isReadOnlyGitCommand(command)) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Read-only Git operation' },
-      };
+      return allowReadonly(input, 'Read-only Git operation');
     }
 
-    return {
-      behavior: 'ask',
-      message: `Execute Git: ${command}`,
-    };
+    return askDecision(`Execute Git: ${command}`);
   },
 
   isReadOnly: (input) => {

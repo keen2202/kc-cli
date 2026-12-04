@@ -1,6 +1,6 @@
 // Post-turn hook system - fire-and-forget hooks executed after each turn
 
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { AgentState } from '../state/types.js';
 import type { ReportFinding } from '../orchestrator/types.js';
 import { logger } from '../services/logger.js';

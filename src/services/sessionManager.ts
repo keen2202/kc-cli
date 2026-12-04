@@ -2,8 +2,7 @@
 
 import type { SessionSnapshot, SessionFilter } from '../memory/types.js';
 import { FileMemoryService } from '../memory/FileMemoryService.js';
-import type { AgentState } from '../state/types.js';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 
 export class SessionManager {
   private memoryService: FileMemoryService;
@@ -26,7 +25,7 @@ export class SessionManager {
   async saveSession(
     sessionId: string,
     messages: ChatMessage[],
-    state: AgentState,
+    state: SessionSnapshot['state'] & { createdAt: number },
     toolsUsed: string[]
   ): Promise<void> {
     const snapshot: SessionSnapshot = {

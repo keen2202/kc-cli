@@ -206,7 +206,6 @@ export const tool = buildTool<GrepInput, string>({
   checkPermissions: () => readonlyAllow('File search is read-only'),
 
   isReadOnly: () => true,
-  isConcurrencySafe: () => true,
 
   prompt: () =>
     'Search file contents with one or more regex patterns in a single traversal. ' +

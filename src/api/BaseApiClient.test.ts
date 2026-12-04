@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { BaseApiClient } from './BaseApiClient.js';
-import type { ChatMessage, ToolCall } from '../query/protocol.js';
+import type { ChatMessage, ToolCall } from '../core/conversation.js';
 import type { ToolDefinition } from '../tools/protocol.js';
 
 // ── Helper: concrete subclass for testing ─────────────────────────────────

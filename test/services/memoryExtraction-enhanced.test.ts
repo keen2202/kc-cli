@@ -3,7 +3,7 @@ import {
   extractMemoriesFromMessages,
   resetExtractionState,
 } from '../../src/memory/memoryExtraction';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 
 function makeUserMessage(content: string): ChatMessage {
   return { role: 'user', content };

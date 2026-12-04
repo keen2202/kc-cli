@@ -38,7 +38,7 @@ vi.mock('../../src/api', () => ({
 }));
 
 import { initializeState, resetState } from '../../src/bootstrap/state';
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 import type { LLMStreamEvent } from '../../src/api/BaseApiClient';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { JobLedger } from '../../src/state/job-ledger';

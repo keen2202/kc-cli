@@ -3,7 +3,7 @@ import { logger } from '../services/logger.js';
 
 import { BaseApiClient, ApiError } from './BaseApiClient.js';
 import type { LLMStreamEvent, LLMRequestConfig, LLMResponse, TokenUsage } from './BaseApiClient.js';
-import type { ChatMessage, ToolCall, ToolResult } from '../query/protocol.js';
+import type { ChatMessage, ToolCall, ToolResult } from '../core/conversation.js';
 import type { ToolDefinition } from '../tools/protocol.js';
 import { getCapabilities } from './capabilities.js';
 

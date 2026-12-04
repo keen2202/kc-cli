@@ -5,6 +5,7 @@ import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import { KCError } from '../../utils/errors.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly } from '../../permissions/decisions.js';
 import { getState } from '../../bootstrap/state.js';
 import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
 
@@ -198,14 +199,9 @@ export const tool = buildTool<WebSearchInput, string>({
     }
   },
 
-  checkPermissions: (input): PermissionResult => ({
-    behavior: 'allow',
-    updatedInput: input,
-    decisionReason: { type: 'readonly', reason: 'Web search is read-only' },
-  }),
+  checkPermissions: (input): PermissionResult => allowReadonly(input, 'Web search is read-only'),
 
   isReadOnly: () => true,
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Search the web for information. Returns title, URL, snippet, and relevance score.',
 

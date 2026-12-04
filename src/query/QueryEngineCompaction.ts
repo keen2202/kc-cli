@@ -4,7 +4,7 @@ import { logger } from '../services/logger.js';
 import type { ChatMessage, TurnTag } from '../query/protocol.js';
 import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate } from '../services/compaction/functional.js';
 import { estimateMessageTokensArray } from '../utils/tokenEstimation.js';
-import type { BaseApiClient } from '../api/index.js';
+import type { BaseApiClient } from '../api/BaseApiClient.js';
 import type { TokenUsage } from '../api/protocol.js';
 import { classifyApiError, getRetryDelay } from '../services/error-classifier.js';
 import { StateValidator } from '../services/stateValidator.js';

@@ -20,6 +20,7 @@ import { hasPermissionsToUseTool } from '../permissions/engine.js';
 import { isDangerousBashCommand } from '../permissions/readonlyCommands.js';
 import { normalizeCommand } from '../permissions/commandNormalizer.js';
 import { buildSafeEnv } from '../utils/env-sanitize.js';
+import { runWithinDeadline } from '../execution/kernel.js';
 import { logger } from '../services/logger.js';
 
 /** Stable id shape for approved commands (also blocks path traversal). */
@@ -361,6 +362,9 @@ export async function executeControlledCommand(
   }
 
   // ── Timeout + cancellation ───────────────────────────────────────────
+  // Mechanics come from execution/kernel.ts (refactor P2/T15), shared with the
+  // tool path. What stays here: the approved-spec timeout clamp, the shell
+  // invocation (killTree + safe env), and the status mapping.
   if (request.signal?.aborted) {
     return finish(spec, 'cancelled', { authorization, sandboxed, ...(sandboxBackend ? { sandboxBackend } : {}) });
   }
@@ -375,43 +379,18 @@ export async function executeControlledCommand(
     Math.min(MAX_TIMEOUT_MS, approvedTimeout, Math.max(MIN_TIMEOUT_MS, requestedTimeout)),
   );
 
-  const controller = new AbortController();
-  let timedOut = false;
-  let cancelled = false;
-
-  const onParentAbort = (): void => {
-    cancelled = true;
-    controller.abort(request.signal?.reason);
-  };
-  request.signal?.addEventListener('abort', onParentAbort, { once: true });
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort(new Error(`command timed out after ${timeoutMs}ms`));
-      reject(new Error(`command timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-  });
-
-  let result: ShellResult | null = null;
-  let thrown: Error | null = null;
-  try {
-    const execPromise = shell.exec(command, {
-      cwd: registry.resolveCwd(spec),
-      timeout: timeoutMs,
-      env: buildSafeEnv(),
-      signal: controller.signal,
-      // JT-09: verification commands must not leave grandchildren running.
-      killTree: true,
-    });
-    result = (await Promise.race([execPromise, timeoutPromise])) as ShellResult;
-  } catch (error) {
-    thrown = error instanceof Error ? error : new Error(String(error));
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    request.signal?.removeEventListener('abort', onParentAbort);
-  }
+  const settled = await runWithinDeadline(
+    { timeoutMs, parentSignal: request.signal, timeoutMessage: `command timed out after ${timeoutMs}ms` },
+    (controller) =>
+      shell.exec(command, {
+        cwd: registry.resolveCwd(spec),
+        timeout: timeoutMs,
+        env: buildSafeEnv(),
+        signal: controller.signal,
+        // JT-09: verification commands must not leave grandchildren running.
+        killTree: true,
+      }),
+  );
 
   const common = {
     authorization,
@@ -419,20 +398,22 @@ export async function executeControlledCommand(
     ...(sandboxBackend ? { sandboxBackend } : {}),
   };
 
-  if (timedOut) {
+  if (settled.kind === 'timeout') {
     return finish(spec, 'timed_out', {
       ...common,
       error: `timeout:${timeoutMs}ms`,
-      stdout: result ? truncateOutput(result.stdout ?? '', maxOutputChars) : '',
-      stderr: result ? truncateOutput(result.stderr ?? '', maxOutputChars) : '',
+      stdout: '',
+      stderr: '',
     });
   }
-  if (cancelled || request.signal?.aborted === true) {
+  if (settled.kind === 'cancelled') {
     return finish(spec, 'cancelled', common);
   }
-  if (thrown !== null) {
-    return finish(spec, 'spawn_error', { ...common, error: thrown.message });
+  if (settled.kind === 'error') {
+    return finish(spec, 'spawn_error', { ...common, error: settled.error.message });
   }
+
+  const result = settled.value as ShellResult | undefined;
   if (!result) {
     return finish(spec, 'spawn_error', { ...common, error: 'no_result' });
   }

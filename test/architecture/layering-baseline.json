@@ -1,0 +1,7 @@
+{
+  "note": "Dependency-rule baseline for refactor phase P1. Only shrinks: a NEW lower->upper edge fails, and an existing edge whose import count grows fails. Tightened 2026-12-02 after P1 removed services->query, api->query, utils->query and state->query. The remaining state->orchestrator edge is accepted debt: state/events.ts embeds SubAgentResult/CompletionClaim/SubAgentReportMeta in the event contract, and moving those into the kernel would drag services/execution-env and orchestrator report types with them. Revisit in the orchestrator phase.",
+  "updatedAt": "2026-12-02",
+  "edges": [
+    { "edge": "state -> orchestrator", "max": 1 }
+  ]
+}

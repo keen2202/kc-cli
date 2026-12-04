@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { initializeState } from '../../src/bootstrap/state';
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 
 // Mock the API client
 vi.mock('../../src/api', () => ({

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ToolExecutor, SANDBOX_WRAPPED_MARKER } from '../../src/executors/toolExecutor';
-import type { ToolDefinition, ToolUseContext } from '../../src/types/tools';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
+import type { ToolCall } from '../../src/core/conversation';
 
 // Mock the permission engine
 vi.mock('../../src/permissions/engine', () => ({

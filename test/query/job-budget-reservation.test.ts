@@ -40,7 +40,7 @@ vi.mock('../../src/api', () => ({
 }));
 
 import { initializeState, resetState } from '../../src/bootstrap/state';
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import type { JobOutcome } from '../../src/query/protocol';
 import type { PriceProfile } from '../../src/services/usage-accounting';

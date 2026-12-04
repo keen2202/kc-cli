@@ -187,7 +187,7 @@ export function makeMockEnv(): { env: ExecutionEnv; fs: MockFileSystem; shell: M
 
 // ── Engine factory ──
 
-import type { LLMProvider } from '../../../src/api';
+import type { LLMProvider } from '../../../src/api/capabilities.js';
 import type { ToolDefinition } from '../../../src/tools/protocol';
 import { QueryEngine } from '../../../src/query/QueryEngine';
 import { initializeState } from '../../../src/bootstrap/state';
@@ -248,8 +248,17 @@ export function createTestEngine(
       maxTurns: 10,
       maxBudgetUsd: null,
       systemPrompt: 'You are helpful.',
-      planningPhase: { enabled: false },
-      patchGuarantee: { enabled: false },
+      planningPhase: { enabled: false, maxTurns: 0, exemptFromBudget: true },
+      patchGuarantee: {
+        enabled: false,
+        maxZeroPatchRetries: 3,
+        maxVerificationRetries: 2,
+        verificationTimeout: 60,
+        testCommand: 'pytest {test_names} -x',
+        typeCheck: true,
+        typeCheckCommand: '',
+        maxTypeCheckRetries: 2,
+      },
       sandboxFailIfNoSandbox: false,
       ...overrides,
     },

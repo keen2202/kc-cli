@@ -84,7 +84,6 @@ export const tool = buildTool<TaskGetInput, string>({
   checkPermissions: () => readonlyAllow('Task status query is read-only'),
 
   isReadOnly: () => true,
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Get task status by ID or list all tasks.',
 

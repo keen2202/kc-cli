@@ -419,6 +419,28 @@ describe('FileMemoryService (comprehensive, mocked)', () => {
   });
 
   describe('saveSession', () => {
+    it('serializes overlapping saves from separate instances in submission order', async () => {
+      let release!: () => void;
+      mockWriteFile.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+      const original = makeSession();
+      const first = service.saveSession(original);
+      await vi.waitFor(() => expect(mockWriteFile).toHaveBeenCalledTimes(1));
+      const second = new FileMemoryService().saveSession({
+        ...original, state: { ...original.state, turnCount: original.state.turnCount + 1 },
+      });
+      const read = service.loadSession(original.sessionId);
+      await Promise.resolve();
+      expect(mockWriteFile).toHaveBeenCalledTimes(1);
+      expect(mockReadFile).not.toHaveBeenCalled();
+      mockReadFile.mockResolvedValueOnce(JSON.stringify(original));
+      release();
+      await Promise.all([first, second, read]);
+      const [[firstFile, firstData], [secondFile, secondData]] = mockWriteFile.mock.calls;
+      expect(firstFile).not.toBe(secondFile);
+      expect(JSON.parse(secondData).state.turnCount).toBe(JSON.parse(firstData).state.turnCount + 1);
+      expect(mockRename.mock.calls.map(([source]) => source)).toEqual([firstFile, secondFile]);
+      expect(mockReadFile.mock.invocationCallOrder[0]).toBeGreaterThan(mockRename.mock.invocationCallOrder[1]);
+    });
     it('should write session as JSON with atomic write', async () => {
       mockWriteFile.mockResolvedValue(undefined);
       mockRename.mockResolvedValue(undefined);

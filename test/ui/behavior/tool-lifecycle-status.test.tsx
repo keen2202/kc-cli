@@ -104,6 +104,20 @@ describe('tool lifecycle + live status (behavior)', () => {
     await h.waitForText('second message', 5000);
   });
 
+  it('displays a tool error returned in a completed operation', async () => {
+    const engine = new FakeQueryEngine();
+    const toolCall = { id: 'edit', toolName: 'FileEdit', input: { file_path: 'note.txt' } };
+    engine.scriptEvents([
+      { type: 'agent:tool_started', toolCall },
+      { type: 'agent:tool_completed', toolCall, result: { output: 'String not found', isError: true } },
+    ]);
+    h = await renderApp({ width: 100, height: 30, engine });
+    await h.type('edit');
+    await h.press(KEYS.enter);
+    await h.waitForText('String not found');
+    expect(h.plainFrame()).toContain('✗ FileEdit · note.txt');
+  });
+
   it('finalizes parallel same-name tool calls by id, not by name', async () => {
     // Two same-named tools start together; B completes while A is still
     // running. Name-based matching would close A's card with B's output.

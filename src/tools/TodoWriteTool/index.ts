@@ -76,8 +76,6 @@ export const tool = buildTool<TodoWriteInput, string>({
 
   checkPermissions: () => readonlyAllow('Todo management is safe'),
 
-  isReadOnly: () => false,
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Update todo list. Provide complete list each time.',
 

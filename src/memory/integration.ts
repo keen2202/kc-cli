@@ -1,7 +1,7 @@
 // Memory integration for QueryEngine
 // Connects memory service to the query lifecycle
 
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { MemoryConfig, MemoryEntry } from '../memory/types.js';
 import { DEFAULT_MEMORY_CONFIG } from '../memory/types.js';
 import { findRelevantMemories, invalidateScoreCache } from '../memory/relevanceSearch.js';
