@@ -2,7 +2,7 @@
 // Priority 10 - targeted removal of large tool outputs without touching conversation flow.
 // Replaces large tool results with truncated versions.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
 import { ok, err } from './types.js';
 import { estimateMessageTokensArray } from '../../utils/tokenEstimation.js';

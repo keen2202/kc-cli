@@ -1,71 +1,53 @@
-// Message types for the conversation system
+// Query-layer protocol.
+//
+// Shared contracts moved to src/core/* (refactor F1): conversation messages,
+// streaming events and job contracts are consumed by api/, state/, services/,
+// memory/ and ui/, so keeping them here forced every capability layer to
+// import the feature layer. What remains is genuinely query-owned:
+// engine configuration and the query-only conversation tags.
+//
+// The re-exports below are a compatibility surface for query-internal imports.
+// New code outside src/query must import from src/core/* directly — the
+// dependency-direction gate in test/architecture/layering.test.ts enforces it.
 
-import type { ToolResult as ToolResultGeneric } from '../tools/protocol.js';
+import type { LLMProvider } from '../api/capabilities.js';
+import type {
+  JobContractSuggestion,
+  JobIntent,
+  RequiredCheck,
+} from '../core/job.js';
+import type { MemoryIntegrationConfig } from '../memory/integration.js';
 
-// Re-export ToolResult<string> for backward compatibility
-// This is the ToolResult type used in message passing (string output)
-export type ToolResult = ToolResultGeneric<string>;
-
-export type Role = 'user' | 'assistant' | 'system' | 'tool';
-
-export interface Message {
-  id: string;
-  role: Role;
-  content: string | null;
-  toolCalls?: ToolCall[];
-  toolResults?: ToolResult[];
-  timestamp: number;
-  metadata?: Record<string, unknown>;
-}
-
-export interface ToolCall {
-  id: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  status: 'pending' | 'running' | 'completed' | 'failed';
-}
-
-/**
- * ToolResult for message passing (string output)
- * Re-exports the unified ToolResult from tools.ts
- * toolCallId is required for message context, output is string for serialization
- */
-export type ToolResultMessage = Omit<ToolResult, 'toolCallId' | 'output'> & {
-  toolCallId: string;
-  output: string;
-};
-
-export interface UserMessage extends Message {
-  role: 'user';
-  content: string;
-}
-
-export interface AssistantMessage extends Message {
-  role: 'assistant';
-  content: string | null;
-  toolCalls?: ToolCall[];
-}
-
-export interface SystemMessage extends Message {
-  role: 'system';
-  content: string;
-}
-
-export interface ToolMessage extends Message {
-  role: 'tool';
-  toolResults: ToolResult[];
-}
-
-export type ChatMessage = UserMessage | AssistantMessage | SystemMessage | ToolMessage;
-
-// Streaming events
-export type StreamEvent =
-  | { type: 'text_delta'; text: string }
-  | { type: 'thinking_delta'; thinking: string }
-  | { type: 'tool_use_start'; toolCall: ToolCall }
-  | { type: 'tool_use_end'; toolCall: ToolCall; result: ToolResult }
-  | { type: 'error'; error: Error }
-  | { type: 'complete'; message: AssistantMessage };
+export type {
+  AssistantMessage,
+  ChatMessage,
+  Message,
+  PlanningFinding,
+  Role,
+  SystemMessage,
+  ToolCall,
+  ToolMessage,
+  ToolResult,
+  ToolResultMessage,
+  UserMessage,
+} from '../core/conversation.js';
+export type { StreamEvent } from '../core/events.js';
+export type {
+  JobAssurance,
+  JobContract,
+  JobContractSource,
+  JobContractSuggestion,
+  JobIntent,
+  JobOutcome,
+  JobStatus,
+  JobStopReason,
+  PatchExpectation,
+  RequiredCheck,
+  UsageQuality,
+  VerificationEvidence,
+  VerificationStatus,
+} from '../core/job.js';
+export { JOB_STATUSES, JOB_STOP_REASONS } from '../core/job.js';
 
 // ─── Benchmark Optimization Types (v3.3) ─────────────────────────
 
@@ -83,17 +65,9 @@ export interface TurnTag {
 
 /** A ChatMessage annotated with its TurnTag for compaction decisions. */
 export interface MessageWithTag {
-  message: ChatMessage;
+  message: import('../core/conversation.js').ChatMessage;
   tag: TurnTag;
   turnIndex: number;
-}
-
-/** Structured finding from the planning phase. */
-export interface PlanningFinding {
-  hypothesis: string;
-  relevantFiles: string[];
-  testErrorSummary?: string;
-  confidence: 'low' | 'medium' | 'high';
 }
 
 /** Configuration for the strategic planning phase. */
@@ -178,7 +152,7 @@ export interface RuntimeControlIntervention {
 /** QueryEngine construction options (moved here from QueryEngine.ts, 4e). */
 export interface QueryEngineConfig {
   model: string;
-  provider: import('../api/index.js').LLMProvider;
+  provider: LLMProvider;
   apiKey?: string;
   apiBaseUrl?: string;
   maxTurns: number;
@@ -186,7 +160,7 @@ export interface QueryEngineConfig {
   systemPrompt?: string;
   contextWindow?: number;
   maxMessages?: number;
-  memory?: import('../memory/integration.js').MemoryIntegrationConfig;
+  memory?: MemoryIntegrationConfig;
   permissionRules?: {
     deny?: string[];
     ask?: string[];
@@ -238,7 +212,7 @@ export interface QueryEngineConfig {
    * reference a `jobCommands` entry; the plan is fixed before the first turn so
    * the model cannot choose (or weaken) its own acceptance criteria.
    */
-  jobChecks?: import('./protocol.js').RequiredCheck[];
+  jobChecks?: RequiredCheck[];
 
   /**
    * JT-05: when true, a required check must run inside a real sandbox backend;
@@ -265,8 +239,8 @@ export interface QueryEngineConfig {
   maxOutputTokensPerRequest?: number;
   /**
    * JT-12: path to a shared, file-backed budget reservation ledger. Enables
-   * cross-process (parent + subprocess backend) budget enforcement. Falls back
-   * to `KC_BUDGET_LEDGER_FILE` when unset.
+   * cross-process (parent + subprocess backend) enforcement. Falls back to
+   * `KC_BUDGET_LEDGER_FILE` when unset.
    */
   budgetLedgerPath?: string;
   /**
@@ -310,164 +284,4 @@ export interface QueryEngineConfig {
    * discipline, exploration-loop breaking, tool-message cap). Default off.
    */
     runtimeControl?: Partial<RuntimeControlPolicy>;
-}
-
-// ─── Trusted job runtime (JTR-SPEC v1.0, JT-01) ───────────────────────
-//
-// Public job contracts shared by the runtime, the ledger, the executors and
-// the experiment adapter. These types are deliberately pure data: the
-// permission envelope and the actual execution are owned elsewhere. Model or
-// user-file input must never be able to manufacture `source: 'confirmed'`,
-// a job id, or a wider writable scope (see `JobContract.ts`).
-
-/** Why the user asked for this job to run. */
-export type JobIntent = 'inspect' | 'modify' | 'validate';
-
-/** Whether the job is expected to produce a net workspace change. */
-export type PatchExpectation = 'must_not_change' | 'may_change' | 'must_change';
-
-/** Outcome of one required check, with no "skipped counts as pass" folding. */
-export type VerificationStatus =
-  | 'pass'
-  | 'fail'
-  | 'timeout'
-  | 'infra_error'
-  | 'cancelled'
-  | 'skipped'
-  | 'unknown';
-
-/**
- * How the contract was produced. `explicit` and `confirmed` are reserved for
- * the trusted host (user submit / explicit confirmation); anything inferred
- * from model or repository text is `inferred_restricted` and cannot widen the
- * scope by itself.
- */
-export type JobContractSource = 'explicit' | 'confirmed' | 'inferred_restricted';
-
-/** One required acceptance check, referencing an operator-approved command. */
-export interface RequiredCheck {
-  id: string;
-  /** Reference to an approved execution description — never a raw model script. */
-  commandId: string;
-  /** Non-required checks are recorded but never block success. */
-  required: boolean;
-}
-
-/**
- * The job's authorization envelope and acceptance criteria.
- *
- * `writablePaths` and `commandId` only bound scope; they never grant an
- * allow decision. The effective permission remains
- * parent permissions ∩ user authorization ∩ job upper bound.
- */
-export interface JobContract {
-  schemaVersion: 1;
-  jobId: string;
-  sessionId: string;
-  parentJobId?: string;
-  /** Monotonic per-job revision; any scope change invalidates old evidence. */
-  revision: number;
-  intent: JobIntent;
-  patchExpectation: PatchExpectation;
-  workspaceRoot: string;
-  baselineId: string;
-  /** Empty means "the whole workspace root is the upper bound", never "allow all". */
-  writablePaths: string[];
-  requiredChecks: RequiredCheck[];
-  source: JobContractSource;
-}
-
-/**
- * A non-trusted contract suggestion (e.g. `--job-contract <path>`). It may
- * narrow the host-inferred contract but cannot supply identity, source or a
- * wider scope; the engine rejects any broadening field.
- */
-export interface JobContractSuggestion {
-  intent?: JobIntent;
-  patchExpectation?: PatchExpectation;
-  writablePaths?: string[];
-  requiredChecks?: RequiredCheck[];
-}
-
-/** Evidence that one required check was actually executed for this job. */
-export interface VerificationEvidence {
-  checkId: string;
-  operationId: string;
-  commandId: string;
-  status: VerificationStatus;
-  exitCode: number | null;
-  workspaceDigest: string;
-  contractRevision: number;
-  environmentDigest: string;
-  /** True only when the command actually ran inside a sandbox backend. */
-  sandboxed: boolean;
-  /** Sandbox backend name when known. */
-  sandboxBackend?: string;
-  startedAt: number;
-  finishedAt: number;
-}
-
-/** The only machine-readable terminal reasons a job may report. */
-export const JOB_STOP_REASONS = [
-  'task_satisfied',
-  'verification_failed',
-  'verification_missing',
-  'max_turns',
-  'budget_exceeded',
-  'permission_denied',
-  'needs_input',
-  'sandbox_unavailable',
-  'workspace_conflict',
-  'evidence_io_error',
-  'scope_violation',
-  'evidence_tampered',
-  'execution_error',
-  'unknown_effect',
-  'provider_error',
-  'cancelled',
-  'sigterm',
-] as const;
-
-export type JobStopReason = (typeof JOB_STOP_REASONS)[number];
-
-/** The only machine-readable terminal statuses a job may report. */
-export const JOB_STATUSES = [
-  'succeeded',
-  'unverified',
-  'unresolved',
-  'blocked',
-  'failed',
-  'cancelled',
-] as const;
-
-export type JobStatus = (typeof JOB_STATUSES)[number];
-
-/** How much verification backs a terminal status. */
-export type JobAssurance = 'contract_checks' | 'project_checks' | 'none';
-
-/** Measured vs. inferred spend quality; `actualCostUsd` is only real when measured. */
-export type UsageQuality = 'measured' | 'estimated' | 'unknown';
-
-/**
- * External, versioned result of one job. The legacy loop-completion event is
- * not a success claim; consumers must render this outcome.
- */
-export interface JobOutcome {
-  schemaVersion: 1;
-  jobId: string;
-  sessionId: string;
-  status: JobStatus;
-  /** Primary reason, selected deterministically from `reasons`. */
-  stopReason: JobStopReason;
-  /** Every coexisting reason, deduplicated, primary first. */
-  reasons: JobStopReason[];
-  assurance: JobAssurance;
-  workspaceDigest: string;
-  modifiedFiles: string[];
-  verification: VerificationEvidence[];
-  evidenceComplete: boolean;
-  usageQuality: UsageQuality;
-  /** `null` unless usage quality is `measured`; never fabricate zero. */
-  actualCostUsd: number | null;
-  reservedCostUsd: number;
 }

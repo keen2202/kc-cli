@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolUseContext, ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision, denyDecision } from '../../permissions/decisions.js';
 import { hasPermissionsToUseTool } from '../../permissions/engine.js';
 import { isReadOnlyBashCommand } from '../../permissions/readonlyCommands.js';
 import { isExecError, getErrorMessage, isAbortError } from '../../utils/errors.js';
@@ -140,34 +141,20 @@ export const tool = buildTool<BashInput, string>({
     // Check for dangerous commands (bypass-resistant: handles var/$(...)/base64/|sh)
     const dangerousVerdict = checkDangerousCommand(input.command, { normalize: true });
     if (dangerousVerdict.dangerous) {
-      return {
-        behavior: 'deny',
-        message: `Dangerous command detected: ${dangerousVerdict.classifiedCommand}`,
-        decisionReason: {
-          type: 'dangerous_command',
-          reason: 'Command matches dangerous pattern',
-        },
-      };
+      return denyDecision(`Dangerous command detected: ${dangerousVerdict.classifiedCommand}`, {
+        type: 'dangerous_command',
+        reason: 'Command matches dangerous pattern',
+      });
     }
 
     // Check for read-only commands
     const command = dangerousVerdict.classifiedCommand;
     if (isReadOnlyBashCommand(command)) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: {
-          type: 'readonly',
-          reason: 'Read-only command',
-        },
-      };
+      return allowReadonly(input, 'Read-only command');
     }
 
     // Default: ask for permission
-    return {
-      behavior: 'ask',
-      message: `Execute bash command: ${command}`,
-    };
+    return askDecision(`Execute bash command: ${command}`);
   },
 
   isReadOnly: (input) => {

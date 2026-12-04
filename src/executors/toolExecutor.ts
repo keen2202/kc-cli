@@ -3,7 +3,7 @@
 import { randomBytes, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { ToolCall, ToolResult } from '../query/protocol.js';
+import type { ToolCall, ToolResult } from '../core/conversation.js';
 import type { ToolDefinition, ToolUseContext, UserInteractionHandler } from '../tools/protocol.js';
 import type {
   PermissionResult,
@@ -31,6 +31,7 @@ import { classifyToolError } from '../services/error-classifier.js';
 import { getOperationAuditLog } from '../services/operation-audit-log.js';
 import { evaluateJobToolScope } from '../utils/jobScope.js';
 import { executeOperation } from './operationExecutor.js';
+import { applyTextEdits, type TextEdit } from '../tools/shared/file-edits.js';
 
 /**
  * Key used to mark tool input that has already had its command
@@ -498,7 +499,7 @@ export class ToolExecutor {
                 toolCall.toolName,
                 effectiveInput as Record<string, unknown>,
               ),
-              diffs: await this.buildDiffPreview(toolCall.toolName, effectiveInput),
+              diffs: await this.buildDiffPreview(toolCall.toolName, effectiveInput, context),
             };
             const decision = await this.permissionRequestHandler(request);
             if (decision === 'deny') {
@@ -1055,13 +1056,14 @@ export class ToolExecutor {
   private async buildDiffPreview(
     toolName: string,
     input: Record<string, unknown>,
+    context: ToolUseContext,
   ): Promise<FilePatchPreview[] | undefined> {
     try {
-      const fs = this.executionEnv.fs;
+      const fs = (context.env ?? this.executionEnv).fs;
       if (toolName === 'FileWrite') {
         const rel = input.path as string;
         if (!rel) return undefined;
-        const filePath = path.resolve(this.cwd, rel);
+        const filePath = path.resolve(context.cwd, rel);
         const exists = await fs.exists(filePath);
         const existing = exists ? await fs.readFile(filePath, 'utf-8') : null;
         const append = input.append === true;
@@ -1075,23 +1077,12 @@ export class ToolExecutor {
       if (toolName === 'FileEdit') {
         const rel = input.file_path as string;
         if (!rel) return undefined;
-        const filePath = path.resolve(this.cwd, rel);
+        const filePath = path.resolve(context.cwd, rel);
         if (!(await fs.exists(filePath))) return undefined;
         const oldContent = await fs.readFile(filePath, 'utf-8');
-        const edits = (input.edits as Array<{
-          old_string: string;
-          new_string: string;
-          replace_all?: boolean;
-        }>) || [];
-        let newContent = oldContent;
-        for (const edit of edits) {
-          if (edit.replace_all) {
-            newContent = newContent.split(edit.old_string).join(edit.new_string);
-          } else if (newContent.includes(edit.old_string)) {
-            newContent = newContent.replace(edit.old_string, edit.new_string);
-          }
-        }
-        return [{ filePath: rel, oldContent, newContent }];
+        const edited = applyTextEdits(oldContent, input.edits as TextEdit[]);
+        if ('error' in edited) return undefined;
+        return [{ filePath: rel, oldContent, newContent: edited.content }];
       }
       return undefined;
     } catch {

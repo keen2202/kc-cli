@@ -1,6 +1,6 @@
 // Base API Client - Abstract interface for LLM providers
 
-import type { ChatMessage, ToolCall } from '../query/protocol.js';
+import type { ChatMessage, ToolCall } from '../core/conversation.js';
 import type { ToolDefinition } from '../tools/protocol.js';
 import type { LLMStreamEvent, LLMRequestConfig, LLMResponse } from './protocol.js';
 import { ApiError } from './protocol.js';

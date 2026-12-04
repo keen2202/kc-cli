@@ -1,17 +1,11 @@
 // State machine types for the agent system
 
-import type {
-  ChatMessage,
-  ToolCall,
-  ToolResult,
-  PlanningFinding,
-  JobContract,
-  JobOutcome,
-} from '../query/protocol.js';
+import type { ChatMessage, ToolCall, ToolResult, PlanningFinding } from '../core/conversation.js';
+import type { JobContract, JobOutcome } from '../core/job.js';
 import type { PermissionMode } from '../permissions/protocol.js';
-import type { LLMProvider } from '../api/index.js';
+import type { LLMProvider } from '../api/capabilities.js';
 import type { BudgetSnapshot } from '../services/budget.js';
-import type { AcceptanceReport } from '../query/completion-report.js';
+import type { AcceptanceReport } from '../core/completion.js';
 // T18/M4: AgentEvent + MultiAgentEvent now LIVE here (single protocol home for
 // state-machine event contracts). TokenUsage/SubAgentResult remain in
 // ./events; the type-only import below is one direction of an intentional,

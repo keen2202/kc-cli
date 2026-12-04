@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision, denyDecision } from '../../permissions/decisions.js';
 import { spawn } from 'child_process';
 import { isExecError, getErrorMessage } from '../../utils/errors.js';
 
@@ -94,25 +95,15 @@ export const tool = buildTool<DockerInput, string>({
     const command = input.command.trim();
 
     if (isDangerousDockerCommand(command)) {
-      return {
-        behavior: 'deny',
-        message: `Dangerous Docker command blocked: ${command}`,
-      };
+      return denyDecision(`Dangerous Docker command blocked: ${command}`);
     }
 
     const baseCommand = command.split(/\s+/)[0]!;
     if (READONLY_COMMANDS.has(command) || READONLY_COMMANDS.has(baseCommand)) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Read-only Docker operation' },
-      };
+      return allowReadonly(input, 'Read-only Docker operation');
     }
 
-    return {
-      behavior: 'ask',
-      message: `Docker: ${command}`,
-    };
+    return askDecision(`Docker: ${command}`);
   },
 
   isReadOnly: (input) => {

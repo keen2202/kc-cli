@@ -52,7 +52,15 @@ function walkJs(dir: string): string[] {
   return out;
 }
 
+// Release E2E builds the whole project and bulk-deletes `dist/`. Some sandboxed
+// hosts install a safe-delete shim that blocks recursive deletes above a small
+// threshold, which fails this suite for environmental reasons rather than a
+// code defect (docs/specs/refactor-2026-12-spec.md §8.2). The opt-out is
+// explicit and off by default so CI never silently loses this coverage.
+const RELEASE_E2E_SKIPPED = process.env.KC_SKIP_RELEASE_E2E === '1';
+
 beforeAll(() => {
+  if (RELEASE_E2E_SKIPPED) return;
   fs.rmSync(distDir, { recursive: true, force: true });
   execFileSync(process.execPath, [tscBin, '-p', 'tsconfig.build.json'], {
     cwd: repoRoot,
@@ -66,7 +74,7 @@ beforeAll(() => {
   });
 }, 300_000);
 
-describe('native Node ESM build (JT-18)', () => {
+describe.skipIf(RELEASE_E2E_SKIPPED)('native Node ESM build (JT-18)', () => {
   it('keeps the source tree free of extensionless local specifiers', () => {
     const stdout = execFileSync(process.execPath, [migrationScript, '--check'], {
       cwd: repoRoot,

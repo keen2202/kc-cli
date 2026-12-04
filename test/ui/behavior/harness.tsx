@@ -204,7 +204,7 @@ export interface HarnessOptions {
   model?: string;
   maxTurns?: number;
   /** Session restored before render — seeded into the transcript once. */
-  resumedSession?: { sessionId: string; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; timestamp: number }>; turnCount: number };
+  resumedSession?: { sessionId: string; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; timestamp: number }>; turnCount: number; totalTokensUsed?: number; toolsUsed?: string[]; createdAt?: number };
   /** JT-09: interrupted-job notices seeded into the transcript at startup. */
   recoveryNotes?: string[];
   /** Override ink render options. The default (`debug: true`) writes full

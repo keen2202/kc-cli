@@ -4,7 +4,7 @@
 
 import { logger } from '../services/logger.js';
 import { v4 as uuidv4 } from 'uuid';
-import type { LLMRequestConfig, BaseApiClient, TokenUsage } from '../api/index.js';
+import type { LLMRequestConfig, BaseApiClient, TokenUsage } from '../api/BaseApiClient.js';
 import type { AgentEvent } from '../state/types.js';
 import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall } from './protocol.js';
 import { textDeltaEvent, thinkingDeltaEvent, turnCompleteEvent } from './QueryEngineEvents.js';

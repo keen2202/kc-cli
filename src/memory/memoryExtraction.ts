@@ -1,7 +1,7 @@
 // Memory extraction service - background extraction with cursor-based throttling
 
 import { createHash } from 'crypto';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { AgentState } from '../state/types.js';
 import type { PostTurnHookContext } from '../hooks/postTurnHooks.js';
 import type { MemoryEntry, MemoryType, MemoryConfig, MemoryManifestEntry } from './types.js';

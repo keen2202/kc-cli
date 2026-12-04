@@ -1,34 +1,21 @@
-import { logger } from '../services/logger.js';
-// API Client Factory and Index
-// Creates appropriate client based on provider configuration
+// API client factory.
+//
+// This module used to be a barrel that also re-exported every client class, the
+// error type, the capability registry AND `services/cachePrefix` — which made
+// `api/` depend on `services/` and turned any `import { something } from
+// '../api/index.js'` into a load of the whole client surface (refactor F1/F8).
+//
+// The only thing that genuinely belongs here is the provider→client selection.
+// Import contracts from their owning modules:
+//   providers/models  -> api/capabilities.js
+//   client base types -> api/BaseApiClient.js
+//   wire contracts    -> api/protocol.js
 
-export { BaseApiClient, ApiError } from './BaseApiClient.js';
-export type {
-  LLMStreamEvent,
-  TokenUsage,
-  LLMRequestConfig,
-  LLMResponse,
-} from './BaseApiClient.js';
-
-export { CachePrefixService, buildCacheStrategy, canonicalStringify } from '../services/cachePrefix.js';
-export type { FrozenPrefix, EphemeralContent, CacheStrategy as CacheStrategyType } from '../services/cachePrefix.js';
-
-export { OpenAICompatibleClient } from './OpenAICompatibleClient.js';
-export type { OpenAICompatibleConfig } from './OpenAICompatibleClient.js';
-
-export { AnthropicClient } from './AnthropicClient.js';
-export type { AnthropicConfig } from './AnthropicClient.js';
-
-export { OllamaClient } from './OllamaClient.js';
-export type { OllamaConfig } from './OllamaClient.js';
-
-import { BaseApiClient, LLMRequestConfig } from './BaseApiClient.js';
+import { BaseApiClient } from './BaseApiClient.js';
+import type { LLMRequestConfig } from './BaseApiClient.js';
 import { OpenAICompatibleClient } from './OpenAICompatibleClient.js';
 import { AnthropicClient } from './AnthropicClient.js';
 import { OllamaClient } from './OllamaClient.js';
-// Single source of truth for provider/model capacity + registry data (T16).
-export type { LLMProvider, ProviderModelInfo } from './capabilities.js';
-export { PROVIDER_MODELS, resolveModel } from './capabilities.js';
 import { resolveModel } from './capabilities.js';
 import type { LLMProvider } from './capabilities.js';
 import { PROVIDER_SPECS } from './provider-specs.js';
@@ -83,3 +70,5 @@ export function createAPIClient(config: APIClientFactoryConfig): BaseApiClient {
   }
 }
 
+/** Re-exported for callers that only need the request shape. */
+export type { LLMRequestConfig };

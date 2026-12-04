@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { initializeState } from '../../src/bootstrap/state';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 import { v4 as uuidv4 } from 'uuid';
 
 // Helper to access private trimMessages method

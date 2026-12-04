@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision } from '../../permissions/decisions.js';
 import { getErrorMessage } from '../../utils/errors.js';
 
 const DeployInputSchema = z.object({
@@ -66,17 +67,10 @@ export const tool = buildTool<DeployInput, string>({
 
   checkPermissions: (input, context): PermissionResult => {
     if (input.dry_run) {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Dry run is read-only' },
-      };
+      return allowReadonly(input, 'Dry run is read-only');
     }
 
-    return {
-      behavior: 'ask',
-      message: `Deploy to ${input.target} (${input.environment})`,
-    };
+    return askDecision(`Deploy to ${input.target} (${input.environment})`);
   },
 
   isReadOnly: (input) => input.dry_run,

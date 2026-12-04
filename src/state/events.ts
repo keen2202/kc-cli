@@ -1,23 +1,15 @@
 // Shared event types - single source of truth for agent and orchestrator events
 // Single source of truth for agent and orchestrator event types
 
-import type { ChatMessage, ToolCall, ToolResult, PlanningFinding } from '../query/protocol.js';
+import type { ChatMessage, ToolCall, ToolResult, PlanningFinding } from '../core/conversation.js';
 import type { BudgetSnapshot } from '../services/budget.js';
-import type { AcceptanceReport } from '../query/completion-report.js';
+// AcceptanceReport and TokenUsage are shared contracts owned by the kernel
+// (refactor F1). Re-exported so state's public surface is unchanged.
+import type { TokenUsage } from '../core/usage.js';
+import type { AcceptanceReport } from '../core/completion.js';
 import type { CompletionClaim, SubAgentReportMeta } from '../orchestrator/protocol.js';
 
-/**
- * Token usage tracking
- */
-export interface TokenUsage {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-  /** Reasoning tokens are a subset of outputTokens, never additive. */
-  reasoningTokens?: number;
-}
+export type { TokenUsage };
 
 /**
  * Sub-agent result

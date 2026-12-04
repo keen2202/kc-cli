@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly } from '../../permissions/decisions.js';
 import * as path from 'path';
 import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
@@ -179,18 +180,10 @@ export const tool = buildTool<FileReadInput, string>({
   },
 
   checkPermissions: (input, context): PermissionResult => {
-    return {
-      behavior: 'allow',
-      updatedInput: input,
-      decisionReason: {
-        type: 'readonly',
-        reason: 'File read is read-only operation',
-      },
-    };
+    return allowReadonly(input, 'File read is read-only operation');
   },
 
   isReadOnly: () => true,
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Read file contents. Supports line ranges and large file preview via streaming. Prefer a targeted range once a search identified the region; issue independent file reads as parallel tool calls in one message.',
 

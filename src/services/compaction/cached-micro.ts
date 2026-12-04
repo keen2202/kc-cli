@@ -2,7 +2,7 @@
 // Priority 0 - tried first. Caches microcompact results per message hash
 // to avoid redundant processing when messages haven't changed.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
 import { ok, err } from './types.js';
 import { estimateMessageTokensArray } from '../../utils/tokenEstimation.js';

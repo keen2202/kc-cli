@@ -1,4 +1,5 @@
 // ACP Protocol types (JSON-RPC 2.0 based)
+import type { JobOutcome } from '../core/job.js';
 
 export interface ACPRequest {
   jsonrpc: '2.0';
@@ -29,5 +30,7 @@ export interface ACPSessionInfo {
   model: string;
   provider: string;
   status: 'idle' | 'running' | 'completed' | 'error';
+  /** Terminal job evidence. Null means the engine ended without a recorded outcome. */
+  outcome?: JobOutcome | null;
   createdAt: number;
 }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError, toolFailure } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision } from '../../permissions/decisions.js';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
@@ -237,21 +238,13 @@ export const tool = buildTool<ConfigInput, string>({
 
   checkPermissions: (input, context): PermissionResult => {
     if (input.action === 'get' || input.action === 'list') {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Config read is read-only' },
-      };
+      return allowReadonly(input, 'Config read is read-only');
     }
 
-    return {
-      behavior: 'ask',
-      message: `${input.action} config: ${input.key || 'all'}`,
-    };
+    return askDecision(`${input.action} config: ${input.key || 'all'}`);
   },
 
   isReadOnly: (input) => input.action === 'get' || input.action === 'list',
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Manage configuration (get/set/list/delete).',
 

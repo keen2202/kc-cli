@@ -5,7 +5,7 @@ import {
   getAdaptationConfig,
   adaptConversationPacing,
 } from '../../src/services/behavioralAdapter';
-import type { ToolDefinition } from '../../src/types/tools';
+import type { ToolDefinition } from '../../src/tools/protocol';
 import { z } from 'zod';
 
 function makeTool(name: string, description: string): ToolDefinition {

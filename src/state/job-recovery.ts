@@ -30,7 +30,7 @@ import {
 import { hashContent } from '../services/workspace-snapshot.js';
 import { inspectBudgetLedgerFile } from '../services/budget-ledger-file.js';
 import type { OperationRecord } from './protocol.js';
-import type { JobContract, JobOutcome } from '../query/protocol.js';
+import type { JobContract, JobOutcome } from '../core/job.js';
 
 /** What recovery can prove about one operation. */
 export type OperationRecoveryDecision =

@@ -1,7 +1,7 @@
 // State Validator Service
 // Validates conversation state integrity and repairs corruption issues.
 
-import type { ChatMessage, ToolCall, ToolResult } from '../query/protocol.js';
+import type { ChatMessage, ToolCall, ToolResult } from '../core/conversation.js';
 
 export type IssueType =
   | 'orphaned_tool_result'

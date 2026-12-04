@@ -8,6 +8,7 @@ import type {
   ToolCallProgress,
 } from './tools/protocol.js';
 import type { PermissionResult } from './permissions/protocol.js';
+import { allowReadonly, passthroughDecision } from './permissions/decisions.js';
 import { withToolErrorHandling } from './utils/errorHandling.js';
 import { getErrorMessage } from './utils/errors.js';
 
@@ -37,10 +38,7 @@ export function buildTool<Input, Output, Progress = unknown>(
     isConcurrencySafe: definition.isConcurrencySafe ?? (() => true),
     isDestructive: definition.isDestructive ?? (() => false),
     isEnabled: definition.isEnabled ?? (() => true),
-    checkPermissions: definition.checkPermissions ?? (() => ({
-      behavior: 'passthrough' as const,
-      message: 'No permission check defined',
-    })),
+    checkPermissions: definition.checkPermissions ?? (() => passthroughDecision()),
   };
 }
 
@@ -66,13 +64,14 @@ export function toolResult<T>(
  * M8: shared readonly allow decision. Every read-only tool previously carried
  * its own copy of this boilerplate, and one of the six used
  * `updatedInput: undefined` where the rest used `{}` — now one shape.
+ *
+ * Refactor P2/T16: delegates to the single decision constructor. The empty
+ * `updatedInput` is preserved on purpose (pinned by test/api/error-rules.test.ts):
+ * these tools take no input rewrite, and the permission engine rebuilds allow
+ * decisions from the caller's input anyway.
  */
 export function readonlyAllow(reason: string): PermissionResult {
-  return {
-    behavior: 'allow',
-    updatedInput: {},
-    decisionReason: { type: 'readonly', reason },
-  };
+  return allowReadonly({}, reason);
 }
 
 /**

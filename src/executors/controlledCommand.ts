@@ -21,6 +21,7 @@ import type { PluginPermissionRule } from '../plugins/types.js';
 import { isDangerousBashCommand } from '../permissions/readonlyCommands.js';
 import { normalizeCommand } from '../permissions/commandNormalizer.js';
 import { buildSafeEnv, filterEnvVars } from '../utils/env-sanitize.js';
+import { runWithinDeadline } from '../execution/kernel.js';
 import { logger } from '../services/logger.js';
 
 /** Stable id shape for approved commands (also blocks path traversal). */
@@ -493,6 +494,9 @@ export async function executeControlledCommand(
   }
 
   // ── Timeout + cancellation ───────────────────────────────────────────
+  // Mechanics come from execution/kernel.ts (refactor P2/T15), shared with the
+  // tool path. What stays here: the approved-spec timeout clamp, the shell
+  // invocation (killTree + safe env), and the status mapping.
   if (request.signal?.aborted) {
     return finish(spec, 'cancelled', { authorization, sandboxed, ...(sandboxBackend ? { sandboxBackend } : {}) });
   }
@@ -507,55 +511,18 @@ export async function executeControlledCommand(
     Math.min(MAX_TIMEOUT_MS, approvedTimeout, Math.max(MIN_TIMEOUT_MS, requestedTimeout)),
   );
 
-  const controller = new AbortController();
-  let timedOut = false;
-  let cancelled = false;
-  let rejectCancellation: ((reason?: unknown) => void) | undefined;
-  const cancellationPromise = new Promise<never>((_, reject) => {
-    rejectCancellation = reject;
-  });
-
-  const onParentAbort = (): void => {
-    cancelled = true;
-    const reason = request.signal?.reason ?? new Error('cancelled');
-    controller.abort(reason);
-    rejectCancellation?.(reason);
-  };
-  request.signal?.addEventListener('abort', onParentAbort, { once: true });
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true;
-      const error = new Error(`command timed out after ${timeoutMs}ms`);
-      controller.abort(error);
-      reject(error);
-    }, timeoutMs);
-  });
-
-  let result: ShellResult | null = null;
-  let thrown: Error | null = null;
-  try {
-    if (request.signal?.aborted) onParentAbort();
-    const execPromise = shell.exec(command, {
-      cwd: registry.resolveCwd(spec),
-      timeout: timeoutMs,
-      env: buildSafeEnv(spec.env ?? {}),
-      signal: controller.signal,
-      // JT-09: verification commands must not leave grandchildren running.
-      killTree: true,
-    });
-    // LocalShell honours the signal and performs killTree. The extra
-    // cancellation race keeps the boundary responsive even for a shell
-    // implementation that ignores the signal; in that case the timeout/abort
-    // status is still emitted, and the shell receives a killed process group.
-    result = (await Promise.race([execPromise, timeoutPromise, cancellationPromise])) as ShellResult;
-  } catch (error) {
-    thrown = error instanceof Error ? error : new Error(String(error));
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    request.signal?.removeEventListener('abort', onParentAbort);
-  }
+  const settled = await runWithinDeadline(
+    { timeoutMs, parentSignal: request.signal, timeoutMessage: `command timed out after ${timeoutMs}ms` },
+    (controller) =>
+      shell.exec(command, {
+        cwd: registry.resolveCwd(spec),
+        timeout: timeoutMs,
+        env: buildSafeEnv(spec.env ?? {}),
+        signal: controller.signal,
+        // JT-09: verification commands must not leave grandchildren running.
+        killTree: true,
+      }),
+  );
 
   const common = {
     authorization,
@@ -563,20 +530,22 @@ export async function executeControlledCommand(
     ...(sandboxBackend ? { sandboxBackend } : {}),
   };
 
-  if (timedOut) {
+  if (settled.kind === 'timeout') {
     return finish(spec, 'timed_out', {
       ...common,
       error: `timeout:${timeoutMs}ms`,
-      stdout: result ? truncateOutput(result.stdout ?? '', maxOutputChars) : '',
-      stderr: result ? truncateOutput(result.stderr ?? '', maxOutputChars) : '',
+      stdout: '',
+      stderr: '',
     });
   }
-  if (cancelled || request.signal?.aborted === true) {
+  if (settled.kind === 'cancelled') {
     return finish(spec, 'cancelled', common);
   }
-  if (thrown !== null) {
-    return finish(spec, 'spawn_error', { ...common, error: thrown.message });
+  if (settled.kind === 'error') {
+    return finish(spec, 'spawn_error', { ...common, error: settled.error.message });
   }
+
+  const result = settled.value as ShellResult | undefined;
   if (!result) {
     return finish(spec, 'spawn_error', { ...common, error: 'no_result' });
   }

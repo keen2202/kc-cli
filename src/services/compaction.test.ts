@@ -5,7 +5,7 @@ import {
   MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES,
   COMPACTABLE_TOOLS,
 } from './compaction/functional.js';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { CompactConfig } from './compaction/functional.js';
 
 function makeMessages(count: number, contentLength: number = 100): ChatMessage[] {

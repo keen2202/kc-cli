@@ -2,6 +2,9 @@
 // QueryEngine class. Consumers depend on the structural surface below; the
 // real engine satisfies it by construction.
 
+import type { AgentEvent } from '../state/protocol.js';
+import type { StreamEvent } from '../core/events.js';
+
 export type IMPlatform = 'feishu' | 'wecom' | 'dingtalk';
 
 export interface IMMessage {
@@ -94,10 +97,6 @@ export interface IMQueryEngineLike {
   abort(reason?: string): void;
 }
 
-/** Structural event view: consumers narrow on `type` plus their own fields. */
-export interface IMEngineEvent {
-  type: string;
-  [key: string]: unknown;
-}
+export type IMEngineEvent = AgentEvent | StreamEvent;
 
 export type EngineFactory = () => Promise<IMQueryEngineLike>;

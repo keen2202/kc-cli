@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { StateValidator } from '../../src/services/stateValidator';
-import type { ChatMessage, AssistantMessage, ToolCall, ToolResult } from '../../src/types/message';
+import type { ChatMessage, AssistantMessage, ToolCall, ToolResult } from '../../src/core/conversation';
 import { v4 as uuidv4 } from 'uuid';
 
 function makeUserMessage(content: string): ChatMessage {

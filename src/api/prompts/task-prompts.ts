@@ -1,7 +1,7 @@
 // Task-specific prompt overlays
 
 import type { TaskType } from './types.js';
-import type { JobIntent, PatchExpectation } from '../../query/protocol.js';
+import type { JobIntent, PatchExpectation } from '../../core/job.js';
 import { tokenize, containsCjk } from '../../utils/tokenize.js';
 
 // Pre-compiled regex patterns for task type detection (single test instead of multiple includes())

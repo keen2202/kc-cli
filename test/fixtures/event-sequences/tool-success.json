@@ -1,0 +1,42 @@
+{
+  "scenario": "tool-success",
+  "events": [
+    {
+      "type": "agent:text_delta",
+      "chars": 13
+    },
+    {
+      "type": "agent:turn_complete",
+      "role": "assistant"
+    },
+    {
+      "type": "agent:tool_started",
+      "tool": "ProbeTool"
+    },
+    {
+      "type": "agent:tool_completed",
+      "tool": "ProbeTool",
+      "failed": false
+    },
+    {
+      "type": "agent:steered"
+    },
+    {
+      "type": "agent:text_delta",
+      "chars": 5
+    },
+    {
+      "type": "agent:turn_complete",
+      "role": "assistant"
+    },
+    {
+      "type": "agent:complete",
+      "hasOutcome": true
+    },
+    {
+      "type": "agent:job_outcome",
+      "status": "succeeded",
+      "stopReason": "task_satisfied"
+    }
+  ]
+}

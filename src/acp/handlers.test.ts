@@ -83,6 +83,26 @@ describe('handleAgentRun', () => {
     });
   });
 
+  it.each(['succeeded', 'failed', 'unverified', 'cancelled', null])('preserves a %s outcome in event order and session history', async (status) => {
+    const outcome = status && {
+      schemaVersion: 1, status, jobId: 'job', sessionId: 'session',
+      stopReason: status === 'succeeded' ? 'task_satisfied' : 'verification_missing',
+    };
+    mockSubmitMessage.mockImplementation(async function* () {
+      if (outcome) yield { type: 'agent:job_outcome', outcome, timestamp: 1 };
+    });
+    await handleAgentRun({ jsonrpc: '2.0', id: 1, method: 'agent/run', params: {
+      prompt: 'test', sessionId: 'session',
+    } }, state);
+    await vi.waitFor(() => expect(state.sendNotification).toHaveBeenLastCalledWith('agent/done', {
+      sessionId: 'session', outcome,
+    }));
+    if (outcome) expect(state.sendNotification).toHaveBeenNthCalledWith(1, 'agent/event', {
+      sessionId: 'session', event: { type: 'agent:job_outcome', outcome },
+    });
+    expect(state.sessions.get('session')?.info).toMatchObject({ status: outcome ? 'completed' : 'error', outcome });
+  });
+
   it('reports background agent failure via notification even when internal handler fails', async () => {
     // Make submitMessage throw
     mockSubmitMessage.mockImplementation(async function* () {

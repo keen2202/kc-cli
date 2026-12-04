@@ -1,16 +1,18 @@
-// T27 (M2): one summary prompt implementation for both compaction engines — round4 §6-M2
+// T27 (M2): one summary prompt implementation for the compaction engines — round4 §6-M2
 //
 // Before this refactor the two engines carried duplicated prompt builders and
 // had drifted (only the functional engine appended the modified-files block).
-// Here both engines are driven end-to-end with a capturing fake API client and
-// their prompts are compared — this test failed BEFORE the extraction.
+// T27 unified them behind `buildSummaryPrompt`; refactor F8 then deleted the
+// unused `FullCompactionEngine` entirely, so the remaining guarantee is that
+// the PRODUCTION engine (fullCompact) still delegates to that one builder.
+// The previous cross-engine comparison is now meaningless — deleting the second
+// engine is the stronger form of the same fix.
 
 import { describe, it, expect, vi } from 'vitest';
 import type { BaseApiClient } from '../../../src/api/BaseApiClient';
 import type { ChatMessage } from '../../../src/query/protocol';
 import { buildSummaryPrompt, buildFallbackSummary } from '../../../src/services/compaction/prompts';
 import { fullCompact } from '../../../src/services/compaction/functional';
-import { FullCompactionEngine } from '../../../src/services/compaction/full';
 
 function makeMessages(): ChatMessage[] {
   const out: ChatMessage[] = [];
@@ -35,33 +37,25 @@ function makeCapturingClient(capture: ChatCapture, reply: string): BaseApiClient
 }
 
 describe('T27: unified compaction prompt builders', () => {
-  it('functional and full engines send the IDENTICAL summary prompt for the same input', async () => {
+  it('the production engine sends the prompt produced by the shared builder', async () => {
     const messages = makeMessages();
     const systemPrompt = 'sys-prompt-for-test';
 
-    const functionalCapture: ChatCapture = { prompt: '' };
+    const capture: ChatCapture = { prompt: '' };
     await fullCompact(
       messages,
-      makeCapturingClient(functionalCapture, 'summary from functional'),
+      makeCapturingClient(capture, 'summary from functional'),
       { model: 'm', contextWindow: 100_000 },
       systemPrompt,
     );
 
-    const fullCapture: ChatCapture = { prompt: '' };
-    const engine = new FullCompactionEngine(
-      makeCapturingClient(fullCapture, 'summary from full'),
-      'm',
-      systemPrompt,
-    );
-    await engine.compact(messages, {
-      tokenBudget: 100_000,
-      currentTokens: 100_000,
-      systemPromptTokens: 0,
-    });
-
-    expect(fullCapture.prompt).toBe(functionalCapture.prompt);
-    expect(fullCapture.prompt).toContain(systemPrompt);
-    expect(fullCapture.prompt).toContain('Keep the summary under 500 words.');
+    // The engine compacts only the messages it is about to drop, so the exact
+    // slice is engine-internal; what must hold is that the prompt came from the
+    // single shared builder (header + system prompt + instruction), with no
+    // second, drifted implementation left to disagree with it.
+    expect(capture.prompt).toContain('sys-prompt-for-test');
+    expect(capture.prompt).toContain('Keep the summary under 500 words.');
+    expect(capture.prompt).toContain('Please summarize the following conversation');
   });
 
   it('includes the modified-files preservation block when provided (merged enhancement)', () => {

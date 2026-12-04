@@ -1,7 +1,7 @@
 // Auto-compaction service (functional API) - manages conversation context window
 // Lives alongside the tiered engine classes; QueryEngineCompaction drives this API.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 import type { TokenUsage } from '../../api/protocol.js';
 import {
   estimateMessageTokensArray,

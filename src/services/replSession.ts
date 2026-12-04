@@ -1,18 +1,12 @@
-// REPL session persistence — parity with the ink UI's /session support.
-//
-// The bare-mode REPL (src/main.ts runREPL) previously kept the whole
-// conversation in-process only: exiting or interrupting the REPL lost
-// everything, while the ink UI already persisted sessions via
-// SessionManager + QueryEngine.restoreSession. This service mirrors that
-// flow for the non-UI path: a best-effort snapshot after each completed
-// turn, plus list/load/new operations backing the /session command.
+// Session snapshots and /session operations shared by Ink and the bare REPL.
 
 import { FileMemoryService } from '../memory/FileMemoryService.js';
 import { SessionManager } from './sessionManager.js';
 import { logger } from './logger.js';
 import type { SessionSnapshot } from '../memory/types.js';
-import type { AgentState, AgentEvent } from '../state/types.js';
-import type { StreamEvent, ChatMessage } from '../query/protocol.js';
+import type { AgentEvent } from '../state/types.js';
+import type { ChatMessage } from '../core/conversation.js';
+import type { StreamEvent } from '../core/events.js';
 import { getState, updateState } from '../bootstrap/state.js';
 import { getErrorMessage } from '../utils/errors.js';
 
@@ -26,10 +20,10 @@ export interface ReplEngine {
   clear(): void;
 }
 
-export class ReplSessionService {
+export class SessionPersistence {
   private readonly memoryService: FileMemoryService;
   private readonly sessionManager: SessionManager;
-  private initialized = false;
+  private initialization?: Promise<void>;
   private turnCount = 0;
   private totalTokensUsed = 0;
   private toolsUsed = new Set<string>();
@@ -52,15 +46,29 @@ export class ReplSessionService {
   }
 
   /** Lazily create the ~/.kc-cli/sessions directory the first time we touch it. */
-  private async ensureInit(): Promise<void> {
-    if (this.initialized) return;
-    await this.memoryService.initialize();
-    this.initialized = true;
+  private ensureInit(): Promise<void> {
+    return this.initialization ??= Promise.resolve(this.memoryService.initialize()).catch(error => {
+      this.initialization = undefined;
+      throw error;
+    });
   }
 
   /** Count a new user submission (one REPL turn). */
   bumpTurn(): void {
     this.turnCount++;
+  }
+
+  getTurnCount(): number {
+    return this.turnCount;
+  }
+
+  /** Seed the counters when the caller has already restored the engine. */
+  resumeCounters(turnCount: number, totalTokensUsed = 0, toolsUsed: string[] = [], createdAt = Date.now()): void {
+    this.turnCount = turnCount;
+    this.totalTokensUsed = totalTokensUsed;
+    this.toolsUsed = new Set(toolsUsed);
+    this.createdAt = createdAt;
+    this.lastAutoSaveAt = 0;
   }
 
   /** Track token usage and tools used off the streamed event flow. */
@@ -79,27 +87,30 @@ export class ReplSessionService {
    * saveCurrentSession: never writes an empty session, and a save failure
    * must never break the REPL loop.
    */
-  async save(engine: ReplEngine): Promise<void> {
-    const messages = engine.getMessages();
-    if (messages.length === 0) return; // never write an empty session
+  async save(engine: ReplEngine, presentation?: { model: string; provider: string }): Promise<void> {
+    let sessionId: string | undefined;
     try {
-      await this.ensureInit();
+      const currentMessages = engine.getMessages();
+      if (currentMessages.length === 0) return;
       const state = getState();
-      // saveSession only reads cwd/model/provider/turnCount/totalTokensUsed/
-      // createdAt off the state, so construct just those fields.
+      sessionId = state.sessionId;
+      // Capture the complete snapshot before initialization yields to a later turn.
+      const messages = structuredClone(currentMessages);
+      const toolsUsed = Array.from(this.toolsUsed);
       const stateSnapshot = {
         cwd: state.cwd,
-        model: state.config?.model ?? 'unknown',
-        provider: state.config?.provider ?? 'unknown',
+        model: presentation?.model ?? state.config?.model ?? 'unknown',
+        provider: presentation?.provider ?? state.config?.provider ?? 'unknown',
         turnCount: this.turnCount,
         totalTokensUsed: this.totalTokensUsed,
         createdAt: this.createdAt,
-      } as unknown as AgentState;
+      };
+      await this.ensureInit();
       await this.sessionManager.saveSession(
-        state.sessionId,
+        sessionId,
         messages,
         stateSnapshot,
-        Array.from(this.toolsUsed)
+        toolsUsed
       );
     } catch (error) {
       // O5: persistence stays best-effort, but it must not be *silent* — a full
@@ -107,7 +118,7 @@ export class ReplSessionService {
       // session, and hours of conversation vanished without a trace.
       this.saveFailureCount++;
       logger.services.warn('session persistence failed (best-effort)', {
-        sessionId: getState().sessionId,
+        sessionId,
         failureCount: this.saveFailureCount,
         reason: getErrorMessage(error),
       });
@@ -156,10 +167,7 @@ export class ReplSessionService {
     const loaded = await this.sessionManager.loadSession(sessionId);
     if (!loaded) return null;
     const restoredTurnCount = engine.restoreSession(loaded);
-    this.turnCount = restoredTurnCount;
-    this.totalTokensUsed = loaded.state.totalTokensUsed ?? 0;
-    this.toolsUsed = new Set(loaded.metadata?.toolsUsed ?? []);
-    this.createdAt = loaded.metadata?.createdAt ?? Date.now();
+    this.resumeCounters(restoredTurnCount, loaded.state.totalTokensUsed, loaded.metadata?.toolsUsed, loaded.metadata?.createdAt);
     updateState({ sessionId: loaded.sessionId || sessionId });
     return loaded;
   }
@@ -168,11 +176,10 @@ export class ReplSessionService {
   startNew(engine: ReplEngine): string {
     const newId = `session_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     engine.clear();
-    this.turnCount = 0;
-    this.totalTokensUsed = 0;
-    this.toolsUsed.clear();
-    this.createdAt = Date.now();
+    this.resumeCounters(0);
     updateState({ sessionId: newId });
     return newId;
   }
 }
+
+export { SessionPersistence as ReplSessionService };

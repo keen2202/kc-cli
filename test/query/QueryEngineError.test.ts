@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ErrorHandler } from '../../src/query/QueryEngineError';
 import { ApiError } from '../../src/api/BaseApiClient';
 import { initializeState } from '../../src/bootstrap/state';
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 import type { AgentEvent } from '../../src/state/types';
 
 // Backoff constants mirrored from src/services/error-classifier.ts — used to

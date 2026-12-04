@@ -16,7 +16,7 @@ import {
 import { installGlobalCrashGuards } from './utils/crash-guards.js';
 import { createSerialQueue } from './utils/async-helpers.js';
 import { exitCodeForJobRun } from './query/jobExit.js';
-import type { JobOutcome } from './query/protocol.js';
+import type { JobOutcome } from './core/job.js';
 
 import { profileCheckpoint, getProfileReport } from './bootstrap/profiler.js';
 import { getState, updateState } from './bootstrap/state.js';
@@ -24,7 +24,7 @@ import { loadConfig } from './bootstrap/config.js';
 import { toolRegistry, registerBuiltInTools } from './tools.js';
 import { QueryEngine } from './query/QueryEngine.js';
 import type { AgentEvent } from './state/types.js';
-import type { StreamEvent } from './query/protocol.js';
+import type { StreamEvent } from './core/events.js';
 import type { PermissionMode } from './permissions/protocol.js';
 import { formatToolResult } from './ui/index.js';
 import { Spinner } from './ui/spinner.js';

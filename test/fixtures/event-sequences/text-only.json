@@ -1,0 +1,22 @@
+{
+  "scenario": "text-only",
+  "events": [
+    {
+      "type": "agent:text_delta",
+      "chars": 12
+    },
+    {
+      "type": "agent:turn_complete",
+      "role": "assistant"
+    },
+    {
+      "type": "agent:complete",
+      "hasOutcome": true
+    },
+    {
+      "type": "agent:job_outcome",
+      "status": "succeeded",
+      "stopReason": "task_satisfied"
+    }
+  ]
+}

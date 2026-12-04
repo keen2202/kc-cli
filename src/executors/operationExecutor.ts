@@ -4,6 +4,11 @@
 // one tool operation. Policy (permissions, job scope, hooks) stays in
 // ToolExecutor; the point of the split is that every caller gets the same
 // structured outcome instead of inferring status from display text.
+//
+// Deadline/abort mechanics come from execution/kernel.ts (refactor P2/T15),
+// which is shared with the verification-command path. What remains here is the
+// tool-specific part: building the ToolUseContext for the call and shaping the
+// ToolResult.
 
 import { randomUUID } from 'node:crypto';
 import type { ExecutionEnv } from '../services/execution-env.js';
@@ -14,6 +19,7 @@ import type {
   ToolUseContext,
   UserInteractionHandler,
 } from '../tools/protocol.js';
+import { runWithinDeadline } from '../execution/kernel.js';
 import type { OperationOutcome, OperationRequest } from './protocol.js';
 
 export interface ExecuteOperationInput {
@@ -53,24 +59,11 @@ export async function executeOperation(input: ExecuteOperationInput): Promise<Op
     finishedAt: Date.now(),
   });
 
-  const toolAbortController = new AbortController();
-  let timedOut = false;
-  let cancelled = context.abortController?.signal.aborted === true;
-  let rejectCancellation: ((reason?: unknown) => void) | undefined;
-  const cancellationPromise = new Promise<never>((_, reject) => {
-    rejectCancellation = reject;
-  });
+  const parentSignal = context.abortController?.signal;
 
-  const onParentAbort = (): void => {
-    cancelled = true;
-    const reason = context.abortController?.signal.reason;
-    toolAbortController.abort(reason);
-    rejectCancellation?.(reason);
-  };
-  context.abortController?.signal.addEventListener('abort', onParentAbort, { once: true });
-
-  if (cancelled) {
-    context.abortController?.signal.removeEventListener('abort', onParentAbort);
+  // Pre-abort is distinct from mid-flight cancellation: the tool never ran, and
+  // callers/logs rely on that wording.
+  if (parentSignal?.aborted === true) {
     return finish('cancelled', {
       toolCallId,
       output: `Tool '${request.toolName}' was cancelled before it started`,
@@ -78,82 +71,51 @@ export async function executeOperation(input: ExecuteOperationInput): Promise<Op
     });
   }
 
-  const timeoutError = new Error(
-    `Tool '${request.toolName}' timed out after ${request.timeoutMs / 1000}s`,
+  const timeoutMessage = `Tool '${request.toolName}' timed out after ${request.timeoutMs / 1000}s`;
+
+  const settled = await runWithinDeadline(
+    { timeoutMs: request.timeoutMs, parentSignal, timeoutMessage },
+    (controller) =>
+      tool.call(input.input, {
+        ...context,
+        abortController: controller,
+        ...(input.sandbox ? { sandbox: input.sandbox } : {}),
+        env: input.env ?? context.env,
+        ...(input.interaction ? { interaction: input.interaction } : {}),
+      }),
   );
-  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutHandle = setTimeout(() => {
-      timedOut = true;
-      toolAbortController.abort(timeoutError);
-      reject(timeoutError);
-    }, request.timeoutMs);
-  });
 
-  try {
-    const execPromise = tool.call(input.input, {
-      ...context,
-      abortController: toolAbortController,
-      ...(input.sandbox ? { sandbox: input.sandbox } : {}),
-      env: input.env ?? context.env,
-      ...(input.interaction ? { interaction: input.interaction } : {}),
-    });
-
-    // Tools that ignore their abort signal must not keep the operation boundary
-    // waiting forever. The status is still `cancelled`; the tool receives the
-    // aborted controller so a well-behaved implementation can stop its work.
-    const result = (await Promise.race([
-      execPromise,
-      timeoutPromise,
-      cancellationPromise,
-    ])) as ToolResult;
-
-    if (timedOut) {
+  switch (settled.kind) {
+    case 'timeout':
       return finish('timed_out', {
         toolCallId,
-        output: timeoutError.message,
+        output: timeoutMessage,
         isError: true,
         timedOut: true,
       });
-    }
-    if (cancelled) {
+
+    case 'cancelled':
       return finish('cancelled', {
         toolCallId,
         output: `Tool '${request.toolName}' was cancelled`,
         isError: true,
       });
-    }
 
-    return finish('completed', {
-      toolCallId,
-      output: result.output ?? '',
-      isError: result.isError || false,
-      // Preserve the tool's own metadata/message so the journal, audit log and
-      // final report consume the same observed facts.
-      ...(result.metadata !== undefined ? { metadata: result.metadata } : {}),
-      ...(result.message !== undefined ? { message: result.message } : {}),
-      ...(result.timedOut !== undefined ? { timedOut: result.timedOut } : {}),
-    });
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    if (timedOut) {
-      return finish('timed_out', {
+    case 'error':
+      return finish('spawn_error', null, settled.error);
+
+    case 'completed': {
+      const result = settled.value as ToolResult;
+      return finish('completed', {
         toolCallId,
-        output: timeoutError.message,
-        isError: true,
-        timedOut: true,
+        output: result.output ?? '',
+        isError: result.isError || false,
+        // Preserve the tool's own metadata/message so the journal, audit log and
+        // final report consume the same observed facts.
+        ...(result.metadata !== undefined ? { metadata: result.metadata } : {}),
+        ...(result.message !== undefined ? { message: result.message } : {}),
+        ...(result.timedOut !== undefined ? { timedOut: result.timedOut } : {}),
       });
     }
-    if (cancelled) {
-      return finish('cancelled', {
-        toolCallId,
-        output: `Tool '${request.toolName}' was cancelled`,
-        isError: true,
-      });
-    }
-    return finish('spawn_error', null, err);
-  } finally {
-    if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
-    context.abortController?.signal.removeEventListener('abort', onParentAbort);
   }
 }

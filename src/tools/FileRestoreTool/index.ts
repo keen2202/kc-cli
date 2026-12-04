@@ -21,6 +21,7 @@ import * as fs from 'fs';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType, ToolUseContext } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { allowReadonly, askDecision } from '../../permissions/decisions.js';
 import {
   hashFileContent,
   type FileOperationEntry,
@@ -313,17 +314,10 @@ export const tool = buildTool<FileRestoreInput, string>({
 
   checkPermissions: (input): PermissionResult => {
     if (input.action === 'list') {
-      return {
-        behavior: 'allow',
-        updatedInput: input,
-        decisionReason: { type: 'readonly', reason: 'Listing undo history is read-only' },
-      };
+      return allowReadonly(input, 'Listing undo history is read-only');
     }
     const target = input.file ? `: ${input.file}` : '';
-    return {
-      behavior: 'ask',
-      message: `Restore files (${input.action}${target})`,
-    };
+    return askDecision(`Restore files (${input.action}${target})`);
   },
 
   isReadOnly: (input) => input.action === 'list',

@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CompactionHandler } from '../../src/query/QueryEngineCompaction';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 
 // ---------------------------------------------------------------------------
 // Hoisted references — shared between vi.mock factories and test body so that

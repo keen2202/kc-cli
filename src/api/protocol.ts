@@ -63,15 +63,10 @@ export interface LLMStreamEvent {
   model?: string;
 }
 
-export interface TokenUsage {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-  /** Reasoning tokens are a subset of outputTokens, never additive. */
-  reasoningTokens?: number;
-}
+// TokenUsage is a shared wire contract — defined once in the kernel and
+// re-exported here so existing api imports keep working (refactor F1).
+import type { TokenUsage } from '../core/usage.js';
+export type { TokenUsage };
 
 export interface LLMRequestConfig {
   model: string;

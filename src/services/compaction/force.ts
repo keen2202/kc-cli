@@ -2,7 +2,7 @@
 // Priority 30 - last resort. Self-contained implementation.
 // Always returns canHandle=true as a fallback.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 import type { CompactionEngine, CompactionContext, CompactionEngineResult } from './types.js';
 import { ok, err } from './types.js';
 import { estimateMessageTokens, estimateMessageTokensArray } from '../../utils/tokenEstimation.js';

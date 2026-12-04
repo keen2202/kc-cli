@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTool, toolResult, toolError } from '../../Tool.js';
 import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
+import { askDecision } from '../../permissions/decisions.js';
 import * as path from 'path';
 import { assertPathWithinWorkspace } from '../../utils/path.js';
 import { evaluateJobToolScope } from '../../utils/jobScope.js';
@@ -119,13 +120,9 @@ export const tool = buildTool<FileWriteInput, string>({
   },
 
   checkPermissions: (input, context): PermissionResult => {
-    return {
-      behavior: 'ask',
-      message: `Write to file: ${input.path} (${input.content.length} bytes)`,
-    };
+    return askDecision(`Write to file: ${input.path} (${input.content.length} bytes)`);
   },
 
-  isReadOnly: () => false,
   isDestructive: (input) => !input.append,
 
   prompt: () => 'Write or create files. Supports append mode.',

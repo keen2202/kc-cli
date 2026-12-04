@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { BaseApiClient } from '../../src/api/BaseApiClient';
 import type { LLMRequestConfig, LLMResponse, LLMStreamEvent } from '../../src/api/BaseApiClient';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 
 // Create a concrete subclass for testing
 class TestApiClient extends BaseApiClient {

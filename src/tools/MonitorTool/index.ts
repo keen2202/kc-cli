@@ -96,7 +96,6 @@ export const tool = buildTool<MonitorInput, string>({
   checkPermissions: () => readonlyAllow('System monitoring is read-only'),
 
   isReadOnly: () => true,
-  isConcurrencySafe: () => true,
 
   prompt: () => 'Monitor system resources (CPU, memory, disk, etc).',
 

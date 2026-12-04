@@ -23,7 +23,7 @@ import {
   type ModelSelectionSource,
   type OperatorModelCapability,
 } from '../api/capabilities.js';
-import type { JobIntent, JobStopReason } from '../query/protocol.js';
+import type { JobIntent, JobStopReason } from '../core/job.js';
 import { createCommandRegistry } from '../executors/controlledCommand.js';
 import { resolvePriceProfile, type PriceProfile } from '../services/usage-accounting.js';
 import { loadConfig, type Config, type ConfigLayer } from './config.js';

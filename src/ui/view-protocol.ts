@@ -9,6 +9,12 @@
  * unties live paths from dead files so cleanup is never high-risk again (F8).
  */
 
+import type { UIPermissionDecision, UIPermissionRequest } from '../permissions/protocol.js';
+
+export interface PermissionRequest extends UIPermissionRequest {
+  onDecide: (decision: UIPermissionDecision) => void;
+}
+
 // ── Sidebar ──
 
 export type SidebarSection = 'files' | 'tools' | 'tasks' | 'memory';
@@ -177,4 +183,21 @@ export function classifyThinkingSteps(raw: string): ThinkingStep[] {
   }
 
   return steps.length > 0 ? steps : [{ label: 'think', content: raw }];
+}
+
+/** Live engine activity derived from the event stream (drives the status bar). */
+export type StreamActivity = 'idle' | 'streaming' | 'executing' | 'error';
+
+export interface StreamingState {
+  messages: ChatMessage[];
+  /** Chains frozen at turn end (or on error) — stable identity across flushes. */
+  frozenChains: Map<string, ThinkingChain>;
+  /** Chain currently accumulating for the streaming assistant bubble, if any. */
+  liveChain: LiveThinkingChain | null;
+  sidebarData: SidebarData;
+  isStreaming: boolean;
+  /** Fine-grained live activity: streaming LLM text vs executing tools vs error. */
+  activity: StreamActivity;
+  errors: string[];
+  totalTokensUsed: number;
 }

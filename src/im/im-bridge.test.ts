@@ -2,13 +2,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { IMBridge } from './im-bridge.js';
 import type { IMAdapter, IMBridgeConfig, IMMessage, EngineFactory } from './protocol.js';
 import type { QueryEngine } from '../query/QueryEngine.js';
+import type { JobOutcome } from '../core/job.js';
+import type { IMEngineEvent } from './protocol.js';
+
+const succeeded: JobOutcome = {
+  schemaVersion: 1, jobId: 'j1', sessionId: 's1', status: 'succeeded',
+  stopReason: 'task_satisfied', reasons: ['task_satisfied'], assurance: 'none',
+  workspaceDigest: '', modifiedFiles: [], verification: [], evidenceComplete: true,
+  usageQuality: 'unknown', actualCostUsd: null, reservedCostUsd: 0,
+};
 
 // Mock QueryEngine
 const createMockEngine = () => ({
-  submitMessage: vi.fn(async function* () {
+  submitMessage: vi.fn(async function* (): AsyncGenerator<IMEngineEvent> {
     yield { type: 'agent:text_delta', text: 'Hello', timestamp: Date.now() };
     yield { type: 'agent:text_delta', text: ' World', timestamp: Date.now() };
-    yield { type: 'agent:complete', timestamp: Date.now() };
+    yield { type: 'agent:job_outcome', outcome: succeeded, timestamp: Date.now() };
   }),
   abort: vi.fn(),
 });
@@ -100,6 +109,42 @@ describe('IMBridge', () => {
   });
 
   describe('message handling', () => {
+    it.each([
+      ['succeeded', 'task_satisfied', 'Answer'],
+      ['cancelled', 'cancelled', 'Job cancelled (cancelled)'],
+      ['failed', 'execution_error', 'Job failed (execution_error)'],
+      ['unverified', 'verification_missing', 'Job unverified (verification_missing)'],
+    ] as const)('drains the generator and replies once for %s', async (status, stopReason, expected) => {
+      const adapter = createMockAdapter();
+      bridge.registerAdapter(adapter);
+      let finalized = false;
+      mockEngine.submitMessage.mockImplementation(async function* () {
+        yield { type: 'agent:error', error: new Error('temporary'), recoverable: true, timestamp: 1 };
+        yield { type: 'agent:text_delta', text: 'Answer', timestamp: 2 };
+        yield { type: 'agent:job_outcome', outcome: { ...succeeded, status, stopReason }, timestamp: 3 };
+        finalized = true;
+      });
+      (adapter as any)._triggerMessage({
+        platform: 'feishu', channelId: 'c', channelType: 'user', content: { type: 'text', text: 'go' },
+      });
+      await vi.waitFor(() => expect(adapter.sendMessage).toHaveBeenCalledTimes(1));
+      expect(finalized).toBe(true);
+      const reply = vi.mocked(adapter.sendMessage).mock.calls[0][0].content;
+      expect(reply).toEqual({ type: 'text', text: status === 'succeeded' ? expected : `Answer\n\n${expected}` });
+    });
+
+    it('marks a stream ending without evidence as unverified', async () => {
+      const adapter = createMockAdapter();
+      bridge.registerAdapter(adapter);
+      mockEngine.submitMessage.mockImplementation(async function* () {
+        yield { type: 'agent:text_delta', text: 'Partial', timestamp: 1 };
+      });
+      (adapter as any)._triggerMessage({ platform: 'feishu', channelId: 'c', channelType: 'user', content: { type: 'text', text: 'go' } });
+      await vi.waitFor(() => expect(adapter.sendMessage).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(adapter.sendMessage).mock.calls[0][0].content).toEqual({
+        type: 'text', text: 'Partial\n\n[Unverified] No terminal job outcome was received.',
+      });
+    });
     it('should process inbound text messages', async () => {
       const adapter = createMockAdapter();
       bridge.registerAdapter(adapter);
@@ -138,11 +183,11 @@ describe('IMBridge', () => {
       await bridge.startAll();
 
       // Make the engine slow
-      mockEngine.submitMessage = vi.fn(async function* () {
+      mockEngine.submitMessage.mockImplementation(async function* () {
         yield { type: 'agent:text_delta', text: 'Response', timestamp: Date.now() };
         // Don't complete immediately
         await new Promise(resolve => setTimeout(resolve, 100));
-        yield { type: 'agent:complete', timestamp: Date.now() };
+        yield { type: 'agent:job_outcome', outcome: succeeded, timestamp: Date.now() };
       });
 
       const msg1: IMMessage = {

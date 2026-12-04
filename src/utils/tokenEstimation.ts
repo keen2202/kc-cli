@@ -3,7 +3,7 @@
 
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import { getCacheManager } from '../services/cache/index.js';
 
 // ESM-compatible require for lazy loading js-tiktoken (CommonJS module)

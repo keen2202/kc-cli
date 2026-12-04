@@ -63,13 +63,26 @@ jobs:
         run: npm run lint
 
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Build
         run: npm run build
 
       - name: Run tests
         run: npx vitest run
+
+      # Structural ratchet (docs/specs/refactor-2026-12-spec.md Phase 0):
+      # cycles / layering violations / large files / long functions / clone
+      # ratio may only shrink against docs/specs/refactor-baseline.json.
+      # Regressions fail here instead of being discovered months later.
+      - name: Refactor metrics ratchet
+        run: npm run refactor:check
+
+      # NOTE: test/release/native-esm.test.ts bulk-deletes dist/. Hosts that
+      # install a safe-delete shim (count > threshold) fail it for environmental
+      # reasons. Such hosts may set KC_SKIP_RELEASE_E2E=1 to skip it explicitly;
+      # the default stays ON so CI never loses this coverage silently.
+      # See docs/specs/refactor-2026-12-spec.md §8.2.
 
       # Coverage thresholds in vitest.config.ts act as the gate:
       # vitest exits non-zero when any threshold is not met.

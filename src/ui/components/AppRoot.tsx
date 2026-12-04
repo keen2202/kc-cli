@@ -11,7 +11,8 @@ import { Editor, openExternalEditor } from './Editor.js';
 import { ComposerPanel } from '../panels/ComposerPanel.js';
 import { StatusBar } from './StatusBarView.js';
 import { SidebarPanel } from './SidebarPanel.js';
-import { PermissionDialog, type PermissionRequest, type PermissionDecision } from './PermissionDialog.js';
+import { PermissionDialog } from './PermissionDialog.js';
+import { usePermissionQueue } from '../hooks/usePermissionQueue.js';
 import { OperationSummary, synthesizeOperation, operationsFromTools } from './OperationSummary.js';
 import { CommandPalette, type CommandItem } from './CommandPalette.js';
 import { FilePicker } from '../dialogs/FilePicker.js';
@@ -49,12 +50,10 @@ import { getState, updateState } from '../../bootstrap/state.js';
 import { toolRegistry } from '../../tools.js';
 import { UserProfileService } from '../../services/userProfile.js';
 import type { UserLevel } from '../../services/userProfile.js';
-import type { PermissionMode, UIPermissionRequest } from '../../permissions/protocol.js';
-import { SessionManager } from '../../services/sessionManager.js';
-import { FileMemoryService } from '../../memory/FileMemoryService.js';
+import type { PermissionMode } from '../../permissions/protocol.js';
+import { SessionPersistence } from '../../services/replSession.js';
 import { engineMessagesToUiMessages } from '../session-mapper.js';
 import type { ResumedSession } from '../../bootstrap/init-sequence.js';
-import type { AgentState } from '../../state/types.js';
 
 interface FileItem {
   name: string;
@@ -63,13 +62,6 @@ interface FileItem {
 }
 
 const MAX_ATTACHMENTS = 5;
-
-interface PermissionQueueEntry {
-  request: PermissionRequest;
-  resolve: (decision: PermissionDecision) => void;
-  /** Guards against double-settlement from a normal decision + dispose. */
-  settled: boolean;
-}
 
 // ── Error Bar ──
 
@@ -253,12 +245,7 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
   // (seeded from the prop) and drives the header/status bars after a switch.
   const [model, setModel] = useState(initialModel);
 
-  // Session persistence + history switching (/session). SessionManager wraps the
-  // filesystem-backed memory service; the service is initialized lazily on first
-  // use (see ensureSessionInit) so startup stays cheap.
-  const memoryService = useMemo(() => new FileMemoryService(), []);
-  const sessionManager = useMemo(() => new SessionManager(memoryService), [memoryService]);
-  const sessionInitRef = useRef(false);
+  const sessions = useMemo(() => new SessionPersistence(), []);
 
   // Streaming state from the event bus
   const {
@@ -322,12 +309,8 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
   const [showPalette, setShowPalette] = useState(false);
   const [showFilePicker, setShowFilePicker] = useState(false);
   const [fileItems, setFileItems] = useState<FileItem[]>([]);
-  // Permission requests are queued FIFO. `permissionRequest` only ever shows
-  // the head of the queue; `permissionQueueRef` holds the unresolved entries.
-  const [permissionRequest, setPermissionRequest] = useState<PermissionRequest | null>(null);
-  const permissionQueueRef = useRef<PermissionQueueEntry[]>([]);
-  // Ctrl+O expands the pending permission request into a full DiffPreview overlay.
-  const [showDiffDetail, setShowDiffDetail] = useState(false);
+  const { permissionRequest, permissionLayer, showDiffDetail, closeDiffDetail } =
+    usePermissionQueue(queryEngine, executionModeRef);
 
   // Status bar mode is derived live: any open overlay reports 'overlay' so the
   // bar tracks what actually owns the screen, not just the base interaction mode.
@@ -371,10 +354,12 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
   useEffect(() => {
     if (!resumedSession || resumedSeedAppliedRef.current) return;
     resumedSeedAppliedRef.current = true;
+    sessions.resumeCounters(resumedSession.turnCount, resumedSession.totalTokensUsed, resumedSession.toolsUsed, resumedSession.createdAt);
+    updateState({ sessionId: resumedSession.sessionId });
     setMessages(engineMessagesToUiMessages(resumedSession.messages));
     setTurnCount(resumedSession.turnCount);
     setSessionId(resumedSession.sessionId);
-  }, [resumedSession, setMessages]);
+  }, [resumedSession, setMessages, sessions]);
 
   // JT-09: surface crash-recovery findings from startup as transcript notices.
   // Seeded once; these are informational (never synthesized tool results).
@@ -391,72 +376,6 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
       });
     });
   }, [recoveryNotes, addMessage]);
-
-  // Register the interactive authorization handler with the engine.
-  //
-  // Concurrent tool calls can each request authorization at the same time.
-  // The UI only has one confirmation slot, so requests are queued FIFO:
-  // one request is displayed and owns the keyboard; when the user decides it,
-  // its Promise resolves and the next queued request is shown. Without this,
-  // a later request overwrites an earlier one, leaving its executor Promise
-  // pending forever and the whole turn stuck in `executing`.
-  useEffect(() => {
-    queryEngine.setPermissionRequestHandler((req: UIPermissionRequest) =>
-      new Promise<PermissionDecision>((resolve) => {
-        // Auto/Goal modes execute autonomously: approve without prompting so the
-        // engine loop is never blocked waiting on the UI. The tool still shows
-        // up in the live operation summary / sidebar as it runs.
-        if (executionModeRef.current !== 'interactive') {
-          resolve('allow');
-          return;
-        }
-
-        const settle = (decision: PermissionDecision) => {
-          if (entry.settled) return;
-          entry.settled = true;
-          const index = permissionQueueRef.current.indexOf(entry);
-          if (index !== -1) permissionQueueRef.current.splice(index, 1);
-          resolve(decision);
-          setShowDiffDetail(false);
-          setPermissionRequest(permissionQueueRef.current[0]?.request ?? null);
-        };
-
-        const entry: PermissionQueueEntry = {
-          resolve,
-          settled: false,
-          request: {
-            toolName: req.toolName,
-            inputSummary: req.inputSummary,
-            details: req.details,
-            diffs: req.diffs,
-            onDecide: settle,
-          },
-        };
-        permissionQueueRef.current.push(entry);
-        // If the confirmation slot is already showing an earlier request, this
-        // entry waits in the queue. React batches concurrent `setPermissionRequest`
-        // updates, so the functional guard is required to keep the first request
-        // visible.
-        setPermissionRequest((current) => current ?? entry.request);
-      }),
-    );
-    return () => {
-      queryEngine.setPermissionRequestHandler(null);
-      // Tear-down safety net: resolving the visible request via the focus
-      // layer's onDispose is not enough when hidden requests are still
-      // queued. Deny every unresolved entry so no executor Promise can hang.
-      const queued = permissionQueueRef.current.splice(0);
-      for (const entry of queued) {
-        if (entry.settled) continue;
-        entry.settled = true;
-        entry.resolve('deny');
-      }
-      // If this effect is cleaned up while the component stays mounted
-      // (e.g. the engine instance is swapped), drop the now-dead UI state.
-      setPermissionRequest(null);
-      setShowDiffDetail(false);
-    };
-  }, [queryEngine]);
 
   const addSystemMsg = useCallback((content: string) => {
     addMessage({
@@ -480,37 +399,6 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
     });
   }, []);
 
-  // Lazily create the ~/.kc-cli/sessions directory the first time we touch it.
-  const ensureSessionInit = useCallback(async () => {
-    if (sessionInitRef.current) return;
-    await memoryService.initialize();
-    sessionInitRef.current = true;
-  }, [memoryService]);
-
-  // Persist the current conversation to disk (best-effort). Called after each
-  // completed turn so an interrupted session can be resumed via /session.
-  const saveCurrentSession = useCallback(async () => {
-    const engineMessages = queryEngine.getMessages();
-    if (engineMessages.length === 0) return; // never write an empty session
-    try {
-      await ensureSessionInit();
-      const toolsUsed = Array.from(new Set((sidebarData.tools ?? []).map((t) => t.name)));
-      // saveSession only reads cwd/model/provider/turnCount/totalTokensUsed/
-      // createdAt off the state, so construct just those fields.
-      const stateSnapshot = {
-        cwd: getState().cwd,
-        model,
-        provider,
-        turnCount,
-        totalTokensUsed,
-        createdAt: sessionStartTime,
-      } as unknown as AgentState;
-      await sessionManager.saveSession(getState().sessionId, engineMessages, stateSnapshot, toolsUsed);
-    } catch {
-      // Persistence is best-effort; a save failure must never break the session.
-    }
-  }, [queryEngine, sessionManager, ensureSessionInit, sidebarData.tools, model, provider, turnCount, totalTokensUsed, sessionStartTime]);
-
   // Run one engine invocation: add the user + assistant messages, stream the
   // events onto the bus, and return the assistant's accumulated text so callers
   // (notably the goal loop) can inspect the outcome.
@@ -532,11 +420,13 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
     });
 
     setMode('streaming');
+    sessions.bumpTurn();
     setTurnCount((prev) => prev + 1);
 
     let assistantText = '';
     try {
       for await (const event of queryEngine.submitMessage(text)) {
+        sessions.noteEvent(event);
         eventBus.emit(event);
         const anyEv = event as { type?: string; text?: unknown };
         if (typeof anyEv.text === 'string' && String(anyEv.type).includes('text_delta')) {
@@ -558,10 +448,10 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
       );
     } finally {
       setMode('idle');
-      void saveCurrentSession();
+      void sessions.save(queryEngine, { model, provider });
     }
     return assistantText;
-  }, [queryEngine, eventBus, addMessage, setMessages, saveCurrentSession]);
+  }, [queryEngine, eventBus, addMessage, setMessages, sessions, model, provider]);
 
   // Goal mode: iterate the engine toward a high-level goal until the model
   // signals GOAL_ACHIEVED, the iteration cap is hit, or the user cancels (Esc).
@@ -743,12 +633,11 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
       case '/session': {
         const sub = (parts[1] || 'list').trim();
         if (sub === 'list') {
-          await ensureSessionInit();
-          const sessions = await sessionManager.listRecentSessions(10);
-          if (sessions.length === 0) {
+          const recent = await sessions.list(10);
+          if (recent.length === 0) {
             addSystemMsg('No saved sessions yet.');
           } else {
-            const lines = sessions.map((s) => {
+            const lines = recent.map((s) => {
               const when = new Date(s.metadata.lastModified).toLocaleString();
               return `  ${s.sessionId}  \u00b7  ${when}  \u00b7  ${s.messages.length} msg(s)`;
             });
@@ -758,28 +647,23 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
             );
           }
         } else if (sub === 'new') {
-          const newId = `session_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-          queryEngine.clear();
+          const newId = sessions.startNew(queryEngine);
           setMessages(() => []);
           setTurnCount(0);
           setHistoryIndex(null);
-          updateState({ sessionId: newId });
           setSessionId(newId);
           addSystemMsg(`Started new session: ${newId}`);
         } else {
-          await ensureSessionInit();
-          const loaded = await sessionManager.loadSession(sub);
-          if (!loaded) {
-            addSystemMsg(`Session not found: ${sub}`);
-            break;
-          }
           try {
-            const restoredTurnCount = queryEngine.restoreSession(loaded);
+            const loaded = await sessions.load(queryEngine, sub);
+            if (!loaded) {
+              addSystemMsg(`Session not found: ${sub}`);
+              break;
+            }
             setMessages(() => engineMessagesToUiMessages(loaded.messages));
-            setTurnCount(restoredTurnCount);
+            setTurnCount(sessions.getTurnCount());
             if (loaded.state.model) setModel(loaded.state.model);
-            updateState({ sessionId: sub });
-            setSessionId(sub);
+            setSessionId(loaded.sessionId);
             setHistoryIndex(null);
             addSystemMsg(`Loaded session: ${sub} (${loaded.messages.length} message(s)).`);
           } catch (err) {
@@ -796,7 +680,7 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
       default:
         addSystemMsg(`Unknown command: ${cmd}. Type /help to see the list of available commands.`);
     }
-  }, [queryEngine, addSystemMsg, setMessages, keybindingManager, applyUiMode, runGoal, model, sessionManager, ensureSessionInit]);
+  }, [queryEngine, addSystemMsg, setMessages, keybindingManager, applyUiMode, runGoal, model, sessions]);
 
   const submitMessage = useCallback(async (text: string) => {
     // Record for ↑/↓ history recall.
@@ -1171,36 +1055,6 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
     },
   };
 
-  // Permission layer: the inline confirmation owns the keyboard while a
-  // request is pending. Enter=allow, A=always, ESC=deny, Ctrl+O expands the
-  // diff; everything else is swallowed so keystrokes never leak into the
-  // editor mid-decision. onDispose guarantees the executor's Promise resolves
-  // (deny) even if the layer is torn down without a decision.
-  const permissionLayer: FocusLayer = {
-    id: 'permission',
-    onKey: (event) => {
-      if (!permissionRequest) return true;
-      if (event.ctrl && (event.name === 'o' || event.name === 'O')) {
-        // Expand the request into the full-detail dialog so the user can review
-        // the complete operation (command/args, and any diff) before deciding —
-        // available for every request, not only file-editing ones.
-        setShowDiffDetail(true);
-        return true;
-      }
-      if (event.name === 'return') { permissionRequest.onDecide('allow'); return true; }
-      if (event.name === 'a' || event.name === 'A') { permissionRequest.onDecide('allow_always'); return true; }
-      return true;
-    },
-    onEscape: () => {
-      permissionRequest?.onDecide('deny');
-      return true;
-    },
-    onDispose: () => {
-      // Safe even after a normal decision: resolving twice is a no-op.
-      permissionRequest?.onDecide('deny');
-    },
-  };
-
   // The single top-level useInput: normalize the key and let the focus stack
   // route it to the one layer that currently owns the keyboard.
   useInput((input: string, key: any) => {
@@ -1345,7 +1199,7 @@ function AppOpenCode({ queryEngine, provider, model: initialModel, maxTurns, res
           showDiffDetail && permissionRequest ? (
             <PermissionDialog
               request={permissionRequest}
-              onClose={() => setShowDiffDetail(false)}
+              onClose={closeDiffDetail}
               maxRows={layoutPolicy.overlayMaxRows}
             />
           ) : showPalette ? (

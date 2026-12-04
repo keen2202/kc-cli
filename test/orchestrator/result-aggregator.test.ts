@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ResultAggregator } from '../../src/orchestrator/result-aggregator';
-import type { SubAgentResult } from '../../src/types/orchestrator';
+import type { SubAgentResult } from '../../src/orchestrator/protocol';
 
 describe('ResultAggregator', () => {
   let agg: ResultAggregator;

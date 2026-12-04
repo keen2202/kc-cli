@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PermissionHandler, isPermissionGranted, formatPermissionResult } from '../../src/permissions/interaction';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolCall } from '../../src/core/conversation';
 
 // Mock readline
 const mockQuestion = vi.fn();

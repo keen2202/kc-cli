@@ -1,0 +1,21 @@
+{
+  "scenario": "cancelled",
+  "events": [
+    {
+      "type": "agent:text_delta",
+      "chars": 12
+    },
+    {
+      "type": "agent:turn_complete",
+      "role": "assistant"
+    },
+    {
+      "type": "agent:error"
+    },
+    {
+      "type": "agent:job_outcome",
+      "status": "cancelled",
+      "stopReason": "cancelled"
+    }
+  ]
+}

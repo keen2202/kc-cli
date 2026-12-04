@@ -11,7 +11,6 @@
 
 import * as path from 'path';
 import { readFileSync } from 'fs';
-import { createHash } from 'crypto';
 import chalk from 'chalk';
 
 import { profileCheckpoint, getProfileReport } from './profiler.js';
@@ -31,27 +30,20 @@ import type { PriceProfile } from '../services/usage-accounting.js';
 import { createExperimentRuntime } from '../experiments/runtime.js';
 import type { ExperimentRuntime } from '../experiments/protocol.js';
 import { toolRegistry, registerBuiltInTools } from '../tools.js';
-import { QueryEngine } from '../query/QueryEngine.js';
+import { QueryEngine, type QueryEngineConfig } from '../query/QueryEngine.js';
 import { parseJobContractSuggestion } from '../query/JobContract.js';
-import type { JobContractSuggestion, JobIntent } from '../query/protocol.js';
-import type { LLMProvider } from '../api/index.js';
+import type { JobContractSuggestion, JobIntent } from '../core/job.js';
+import type { LLMProvider } from '../api/capabilities.js';
 import type { ToolDefinition } from '../tools/protocol.js';
 import type { PermissionMode } from '../permissions/protocol.js';
 import { setBareMode } from '../ui/index.js';
-import {
-  MCPClientManager,
-  convertMCPTool,
-  loadMCPConfig,
-  evaluateTrust,
-  type MCPServerConfig,
-  type LoadedMCPConfig,
-} from '../mcp/index.js';
+import type { MCPClientManager } from '../mcp/index.js';
+import type { PluginManager } from '../plugins/plugin-manager.js';
+import { initializeExtensions } from './extensions.js';
 import { logger } from '../services/logger.js';
 import { getErrorMessage } from '../utils/errors.js';
-import { redactTruncated } from '../utils/redact.js';
 import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../api/prompts/system-prompt-sections.js';
 import { detectProjectLanguage } from '../utils/project-detect.js';
-import { withTimeout } from '../utils/async-helpers.js';
 import type { IMBridge } from '../im/im-bridge.js';
 
 // ─── Options & Result types ───────────────────────────────────────────────────
@@ -237,90 +229,8 @@ export class Bootstrap {
     return Boolean(process.stdin.isTTY && process.stdout.isTTY);
   }
 
-  /**
-   * O3: an MCP server exhausted its reconnect budget. Record it on the global
-   * state (the UI status surface reads this to explain why an integration's
-   * tools vanished) and leave a warn-level trace.
-   */
-  private emitMcpServerUnavailable(serverId: string, reason: string): void {
-    logger.mcp.warn('MCP server unavailable', { serverId, reason });
-    try {
-      const current = getState().unavailableMcpServers ?? [];
-      updateState({
-        unavailableMcpServers: [...current, { serverId, reason, at: new Date().toISOString() }],
-      });
-    } catch {
-      // State may be absent in narrow test harnesses — a lost status entry must
-      // never crash the caller that is already handling a failed connection.
-    }
-  }
-
-  /**
-   * Run the full initialization sequence and return wired services.
-   *
-   * Phases:
-   *   1. Global state init
-   *   2. Config loading
-   *   3. Tool/MCP/Plugin init
-   *   4. QueryEngine creation
-   */
-  async compose(): Promise<BootstrapResult> {
-    const {
-      cwd,
-      verbose,
-      printMode,
-      bareMode,
-      permissionMode,
-      maxTurns,
-      maxBudgetUsd,
-    } = this.options;
-
-    // ── Phase 1: Initialize state ──
-    const bootstrapState = initializeState({
-      cwd,
-      verbose,
-      printMode,
-      bareMode,
-      permissionMode,
-      maxTurns,
-      maxBudgetUsd,
-    });
-
-    return runWithScopedState(bootstrapState, async () => {
-
-    if (bareMode) {
-      setBareMode(true);
-    }
-    profileCheckpoint('state_init');
-
-    // ── Phase 2: Load configuration ──
-    const { config, layers } = await loadConfig(cwd);
-    updateState({ config });
-
-    // JT-04: autoCommitInterval is deprecated. Warn once if an existing
-    // settings file still enables it; never honor it.
-    if (config.autoCommitInterval > 0) {
-      logger.services.warn(
-        'autoCommitInterval is deprecated and ignored: the engine no longer stages or commits the user workspace. ' +
-          'Use the Git tool (or the user) for explicit delivery.',
-        { autoCommitInterval: config.autoCommitInterval },
-      );
-    }
-
-    // JT-02: explicit operator job controls. The suggestion is validated here
-    // (host boundary) and may only narrow the contract inferred per submit.
-    const jobMode = this.parseJobModeOption();
-    const jobContractSuggestion = this.loadJobContractSuggestion(cwd);
-
-    // O4 / D1: the default budget stance is "unlimited" — a deliberate product
-    // decision. Make it explicit (verbose only) instead of silently relying on
-    // MAX_SAFE_INTEGER defaults; do NOT change the default numbers here.
-    if (verbose && maxBudgetUsd == null) {
-      logger.services.info(
-        'No cost budget configured (maxBudgetUsd unset) — session spending is unlimited. Set maxBudgetUsd in settings to enforce a cap.',
-      );
-    }
-
+  private resolveModelAndReadiness(config: Config, layers: ConfigLayer[]) {
+    const { cwd, verbose } = this.options;
     const requestedModel = this.options.model || config.model;
     const provider = this.options.provider || config.provider;
     const modelExplicit =
@@ -381,187 +291,14 @@ export class Bootstrap {
         console.log(chalk.gray(`\n${formatJobReadinessReport(jobReadiness)}`));
       }
     }
-    profileCheckpoint('config_load');
+    return { provider, model, apiKey, apiBaseUrl, configuredPriceProfiles, maxOutputTokensPerRequest, jobReadiness };
+  }
 
-    // JT-04: the engine no longer stages or commits the user workspace. File
-    // rollback relies on the journal/backups, not on Git history.
-
-    // ── Phase 3a: Register built-in tools ──
-    if (!bareMode) {
-      await registerBuiltInTools();
-    }
-    profileCheckpoint('tools_registered');
-
-    // ── Phase 3b: Initialize MCP servers (parallel connections) ──
-    let mcpManager: MCPClientManager | null = null;
-    let mcpConfigCache: LoadedMCPConfig | null = null;
-    if (!bareMode) {
-      try {
-        mcpConfigCache = await loadMCPConfig(cwd);
-        // Local alias for the Phase 3b body; the cache persists for Phase 3c.5.
-        const mcpConfig = mcpConfigCache;
-
-        // Trust gate (round4 §2-S6): a project-scoped `.mcp.json` ships with the
-        // repository, so its `command` is an arbitrary process a clone can ask
-        // us to run. Those servers need an explicit approval; user-global ones
-        // (`~/.kc-cli/mcp.json`) were written by the user and are not gated.
-        const projectServerNames = Object.entries(mcpConfig.origins)
-          .filter(([, origin]) => origin === 'project')
-          .map(([name]) => name);
-
-        if (projectServerNames.length > 0) {
-          const decision = evaluateTrust(projectServerNames, cwd, {
-            interactive: this.isInteractive(),
-          });
-          for (const name of decision.pending) {
-            delete mcpConfig.servers[name];
-            delete mcpConfig.origins[name];
-          }
-          if (decision.pending.length > 0) {
-            logger.mcp.warn('[MCP] project servers held pending approval', {
-              pending: decision.pending,
-              projectDir: cwd,
-            });
-            console.warn(
-              chalk.yellow(
-                `\n⚠ MCP: ${decision.pending.length} project server(s) not started ` +
-                  `(untrusted .mcp.json): ${decision.pending.join(', ')}\n` +
-                  `  Approve with: kc mcp trust <name>   (in ${cwd})`,
-              ),
-            );
-          }
-        }
-
-        if (Object.keys(mcpConfig.servers).length > 0) {
-          mcpManager = new MCPClientManager();
-          // O3: surface reconnect exhaustion through the UI status surface.
-          mcpManager.setServerUnavailableHandler((serverId, reason) => {
-            this.emitMcpServerUnavailable(serverId, reason);
-          });
-
-          // T23 (P2): connections run in the BACKGROUND — compose() must not
-          // block on a hanging third-party server before the UI can render.
-          // Each server gets an incremental timeout from config; tools register
-          // into the shared registry as their connections land, and reach the
-          // model via the executor's dynamic tool source.
-          const connectionTimeout = config.mcp?.connectionTimeoutMs ?? 10_000;
-          const connectionPromises = Object.entries(mcpConfig.servers).map(
-            async ([serverId, serverConfig]) => {
-              try {
-                await withTimeout(
-                  mcpManager!.connect(serverId, serverConfig),
-                  connectionTimeout,
-                  `Connection timeout after ${connectionTimeout / 1000}s`,
-                );
-                const mcpTools = mcpManager!.getServerTools(serverId);
-                for (const mcpTool of mcpTools) {
-                  const toolDef = convertMCPTool(mcpTool, serverId, mcpManager!);
-                  toolRegistry.registerMCPTool(toolDef);
-                }
-                if (verbose) {
-                  console.log(chalk.gray(`  MCP: ${serverId} (${mcpTools.length} tools)`));
-                }
-                return { serverId, success: true, toolCount: mcpTools.length };
-              } catch (error) {
-                // M9a: routed through logger (was console.warn), redacted.
-                logger.mcp.warn(
-                  `MCP server "${serverId}" failed to connect`,
-                  { serverId, reason: redactTruncated(getErrorMessage(error)) },
-                );
-                return { serverId, success: false, error };
-              }
-            },
-          );
-
-          void Promise.allSettled(connectionPromises).then(results => {
-            const succeeded = results.filter(
-              r => r.status === 'fulfilled' && r.value.success,
-            ).length;
-            const failed = results.length - succeeded;
-            if (failed > 0) {
-              logger.mcp.warn('MCP connection summary', { succeeded, failed });
-            }
-          });
-        }
-      } catch (_err) {
-        logger.mcp.error('Suppressed error during MCP init', { reason: redactTruncated(getErrorMessage(_err)) });
-      }
-    }
-    profileCheckpoint('mcp_initialized');
-
-    // ── Phase 3c: Initialize plugins ──
-    let pluginManager: import('../plugins/plugin-manager.js').PluginManager | null = null;
-    if (!bareMode) {
-      try {
-        const { PluginManager } = await import('../plugins/index.js');
-        pluginManager = new PluginManager();
-        await pluginManager.loadAll(cwd);
-        await pluginManager.initAll();
-        const pluginTools = pluginManager.getPluginTools();
-        for (const tool of pluginTools) {
-          toolRegistry.registerPluginTool(tool);
-        }
-        if (verbose && pluginTools.length > 0) {
-          console.log(chalk.gray(`  Plugins: ${pluginTools.length} tool(s) loaded`));
-        }
-      } catch (_err) {
-        logger.plugins.error('Suppressed error during plugin init', { reason: redactTruncated(getErrorMessage(_err)) });
-      }
-    }
-    profileCheckpoint('plugins_initialized');
-
-    // ── Phase 3c.5: Register plugin-contributed MCP servers ──
-    if (pluginManager) {
-      const pluginServers = pluginManager.getPluginMCPServers();
-      if (pluginServers.length > 0) {
-        if (!mcpManager) {
-          mcpManager = new MCPClientManager();
-          mcpManager.setServerUnavailableHandler((serverId, reason) => {
-            this.emitMcpServerUnavailable(serverId, reason);
-          });
-        }
-        const mcpConfig = mcpConfigCache ?? await loadMCPConfig(cwd);
-        for (const pluginServer of pluginServers) {
-          if (mcpConfig.servers[pluginServer.serverId]) {
-            if (verbose) {
-              console.log(
-                chalk.gray(`  MCP: ${pluginServer.serverId} (plugin) skipped — overridden by config`),
-              );
-            }
-            continue;
-          }
-          const serverConfig: MCPServerConfig = {
-            type: 'stdio',
-            command: pluginServer.command,
-            args: pluginServer.args,
-            env: pluginServer.env,
-          };
-          try {
-            await mcpManager.connect(pluginServer.serverId, serverConfig);
-            const mcpTools = mcpManager.getServerTools(pluginServer.serverId);
-            for (const mcpTool of mcpTools) {
-              const toolDef = convertMCPTool(mcpTool, pluginServer.serverId, mcpManager);
-              toolRegistry.registerMCPTool(toolDef);
-            }
-            if (verbose) {
-              console.log(
-                chalk.gray(
-                  `  MCP: ${pluginServer.serverId} (plugin, ${mcpTools.length} tools)`,
-                ),
-              );
-            }
-          } catch (error) {
-            logger.mcp.warn(
-              `Plugin MCP server "${pluginServer.serverId}" failed to connect`,
-              { serverId: pluginServer.serverId, reason: redactTruncated(getErrorMessage(error)) },
-            );
-          }
-        }
-      }
-    }
-    profileCheckpoint('plugin_mcp_initialized');
-
-    // ── Phase 3e: Initialize IM bridge (if configured) ──
+  private async startIMBridge(
+    config: Config,
+    pluginManager: PluginManager | null,
+    engineFactory: () => Promise<QueryEngine>,
+  ): Promise<IMBridge | null> {
     let imBridge: IMBridge | null = null;
     if (this.options.im || config.im?.enabled) {
       try {
@@ -569,44 +306,6 @@ export class Bootstrap {
         const { FeishuAdapter } = await import('../im/adapters/feishu.js');
 
         const imConfig = config.im!;
-        const engineFactory = async () => {
-          const sessionTools = toolRegistry.getAllTools();
-          return new QueryEngine(
-            {
-              model,
-              provider: provider as LLMProvider,
-              apiKey,
-              apiBaseUrl,
-              maxTurns: getState().maxTurns || config.maxTurns || 80,
-              maxBudgetUsd: getState().maxBudgetUsd,
-              systemPrompt: buildSystemPrompt(sessionTools),
-              sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
-              noninteractiveAskPolicy: this.resolveNoninteractiveAskPolicy(config),
-              jobMode,
-              ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
-              // Flow the configured memory section (incl. llmExtraction
-              // toggle) into the engine's memory integration.
-              memory: { config: config.memory },
-              permissionRules: {
-                deny: config.permissions.deny,
-                ask: config.permissions.ask,
-                allow: config.permissions.allow,
-              },
-              // harness-evolution T1/T2: opt-in prompt surfaces + runtime control
-              promptSurfaces: config.promptSurfaces,
-              runtimeControl: config.runtimeControl,
-            },
-            sessionTools,
-            // T23: same dynamic MCP tool source as the main engine.
-            {
-              dynamicToolSource: {
-                getTool: (name) => toolRegistry.getTool(name as Parameters<typeof toolRegistry.getTool>[0]),
-                getToolNames: () => toolRegistry.getAllTools().map((t) => t.name),
-              },
-            },
-          );
-        };
-
         imBridge = new IMBridgeClass(imConfig, engineFactory);
 
         if (imConfig.adapters.feishu?.enabled) {
@@ -626,22 +325,144 @@ export class Bootstrap {
         logger.services.error(`IM bridge failed to start: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
+    return imBridge;
+  }
+
+  private engineConfigFactory(
+    config: Config,
+    connection: Pick<QueryEngineConfig, 'model' | 'provider' | 'apiKey' | 'apiBaseUrl'>,
+    jobMode: JobIntent | undefined,
+    jobContractSuggestion: JobContractSuggestion | undefined,
+  ) {
+    // IM sessions construct their engine lazily, so read turn/budget state and tools at invocation.
+    return (tools: ToolDefinition[]): QueryEngineConfig => ({
+      ...connection,
+      maxTurns: getState().maxTurns || config.maxTurns || 80,
+      maxBudgetUsd: getState().maxBudgetUsd,
+      systemPrompt: buildSystemPrompt(tools),
+      sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
+      noninteractiveAskPolicy: this.resolveNoninteractiveAskPolicy(config),
+      jobMode,
+      ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
+      // Flow the configured memory section (incl. llmExtraction
+      // toggle) into the engine's memory integration.
+      memory: { config: config.memory },
+      permissionRules: {
+        deny: config.permissions.deny,
+        ask: config.permissions.ask,
+        allow: config.permissions.allow,
+      },
+      // harness-evolution T1/T2: opt-in prompt surfaces + runtime control
+      promptSurfaces: config.promptSurfaces,
+      runtimeControl: config.runtimeControl,
+    });
+  }
+
+  /**
+   * Run the full initialization sequence and return wired services.
+   *
+   * Phases:
+   *   1. Global state init
+   *   2. Config loading
+   *   3. Tool/MCP/Plugin init
+   *   4. QueryEngine creation
+   */
+  async compose(): Promise<BootstrapResult> {
+    const {
+      cwd,
+      verbose,
+      printMode,
+      bareMode,
+      permissionMode,
+      maxTurns,
+      maxBudgetUsd,
+    } = this.options;
+
+    // ── Phase 1: Initialize state ──
+    const bootstrapState = initializeState({
+      cwd,
+      verbose,
+      printMode,
+      bareMode,
+      permissionMode,
+      maxTurns,
+      maxBudgetUsd,
+    });
+
+    return runWithScopedState(bootstrapState, () => this.composeScoped(bootstrapState));
+  }
+
+  private async composeScoped(bootstrapState: GlobalState): Promise<BootstrapResult> {
+    const { cwd, verbose, bareMode, maxBudgetUsd } = this.options;
+    if (bareMode) {
+      setBareMode(true);
+    }
+    profileCheckpoint('state_init');
+
+    // ── Phase 2: Load configuration ──
+    const { config, layers } = await loadConfig(cwd);
+    updateState({ config });
+
+    // JT-04: autoCommitInterval is deprecated. Warn once if an existing
+    // settings file still enables it; never honor it.
+    if (config.autoCommitInterval > 0) {
+      logger.services.warn(
+        'autoCommitInterval is deprecated and ignored: the engine no longer stages or commits the user workspace. ' +
+          'Use the Git tool (or the user) for explicit delivery.',
+        { autoCommitInterval: config.autoCommitInterval },
+      );
+    }
+
+    // JT-02: explicit operator job controls. The suggestion is validated here
+    // (host boundary) and may only narrow the contract inferred per submit.
+    const jobMode = this.parseJobModeOption();
+    const jobContractSuggestion = this.loadJobContractSuggestion(cwd);
+
+    // O4 / D1: the default budget stance is "unlimited" — a deliberate product
+    // decision. Make it explicit (verbose only) instead of silently relying on
+    // MAX_SAFE_INTEGER defaults; do NOT change the default numbers here.
+    if (verbose && maxBudgetUsd == null) {
+      logger.services.info(
+        'No cost budget configured (maxBudgetUsd unset) — session spending is unlimited. Set maxBudgetUsd in settings to enforce a cap.',
+      );
+    }
+
+    const { provider, model, apiKey, apiBaseUrl, configuredPriceProfiles, maxOutputTokensPerRequest, jobReadiness } =
+      this.resolveModelAndReadiness(config, layers);
+    profileCheckpoint('config_load');
+
+    // ── Phase 3a: Register built-in tools ──
+    if (!bareMode) {
+      await registerBuiltInTools();
+    }
+    profileCheckpoint('tools_registered');
+
+    const { pluginManager, mcpManager } = await initializeExtensions(config, {
+      cwd, verbose, bareMode, interactive: this.isInteractive(),
+    });
+
+    const engineConfig = this.engineConfigFactory(
+      config, { model, provider: provider as LLMProvider, apiKey, apiBaseUrl }, jobMode, jobContractSuggestion,
+    );
+    const dynamicToolSource = {
+      getTool: (name: string) => toolRegistry.getTool(name as Parameters<typeof toolRegistry.getTool>[0]),
+      getToolNames: () => toolRegistry.getAllTools().map((tool) => tool.name),
+    };
+    const imBridge = await this.startIMBridge(config, pluginManager, async () => {
+      const sessionTools = toolRegistry.getAllTools();
+      return new QueryEngine(engineConfig(sessionTools), sessionTools, { dynamicToolSource });
+    });
     profileCheckpoint('im_initialized');
 
     // ── Phase 4: Create query engine ──
     const tools = toolRegistry.getAllTools();
 
-    const systemPrompt = buildSystemPrompt(tools);
+    const cliConfig = engineConfig(tools);
 
     // Long-task stability defaults flow from the config schema (autoExtend ON,
     // ceiling 400; ceiling <= 0 = unbounded, handled by the engine).
     const autoExtend = this.options.autoExtendTurns ?? config.autoExtendTurns ?? true;
     const maxTurnsCeiling = config.maxTurnsCeiling ?? 400;
-
-    // T1 (H1): resolve the non-interactive 'ask' fail-safe policy. Explicit
-    // --dangerously-skip-permissions forces 'proceed'; otherwise honor config
-    // (default 'deny'). This flows into every QueryEngine's ToolExecutor.
-    const noninteractiveAskPolicy = this.resolveNoninteractiveAskPolicy(config);
 
     // T9: offline experiment runtime. Default path (enabled=false) is a pure
     // no-op with zero catalog IO.
@@ -654,32 +475,14 @@ export class Bootstrap {
           runsDir: config.experiments?.runsDir,
           cwd,
           sessionId: getState().sessionId,
-          // Pin one artifact for this CLI run when --experiment is passed.
-          // FileExperimentRuntime locks assignments from catalog at initialize();
-          // an explicit pin is applied by resolving through a thin wrapper below.
         })
       : null;
-    if (this.options.experimentPin && experimentRuntime) {
-      // CLI pin is informational for T9 catalog path; variant pin injection for
-      // eval backends uses env (see scripts/agp). Documented in agp-experiment spec.
-    }
-
     const queryEngine = new QueryEngine(
       {
-        model,
-        provider: provider as LLMProvider,
-        apiKey,
-        apiBaseUrl,
-        maxTurns: getState().maxTurns || config.maxTurns || 80,
-        maxBudgetUsd: getState().maxBudgetUsd,
-        systemPrompt,
+        ...cliConfig,
         autoExtendTurns: autoExtend,
         maxTurnsCeiling,
         minTurns: config.minTurns,
-        sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
-        noninteractiveAskPolicy,
-        jobMode,
-        ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
         // JT-12: configured price profiles enable measured cost + dollar
         // reservations; the worst-case output bound sizes each reservation.
         ...(configuredPriceProfiles && configuredPriceProfiles.length > 0
@@ -693,33 +496,16 @@ export class Bootstrap {
         // acceptance plan. Required checks can only reference these ids.
         ...(config.job?.commands?.length ? { jobCommands: config.job.commands } : {}),
         ...(config.job?.checks?.length ? { jobChecks: config.job.checks } : {}),
-        // Flow the configured memory section (incl. llmExtraction toggle)
-        // into the engine's memory integration.
-        memory: { config: config.memory },
-        permissionRules: {
-          deny: config.permissions.deny,
-          ask: config.permissions.ask,
-          allow: config.permissions.allow,
-        },
-        // harness-evolution T1/T2: opt-in prompt surfaces + runtime control
-        promptSurfaces: config.promptSurfaces,
-        runtimeControl: config.runtimeControl,
       },
       tools,
       // T23: MCP tools register into the shared registry in the background;
       // the executor resolves them live so they are usable as they land.
       {
-        dynamicToolSource: {
-          getTool: (name) => toolRegistry.getTool(name as Parameters<typeof toolRegistry.getTool>[0]),
-          getToolNames: () => toolRegistry.getAllTools().map((t) => t.name),
-        },
+        dynamicToolSource,
         experimentRuntime: experimentRuntime ?? undefined,
       },
     );
     profileCheckpoint('engine_created');
-
-    // Failure-signature → memory bridging (harness-evolution T8) was removed
-    // in T13 with the AGP subsystem. See product-identity.md §3.2.
 
     // Perf-benchmark exit point: KC_BENCH_STARTUP=1 runs the full bootstrap,
     // dumps the phase profile to stderr, and exits before any UI/REPL starts.
@@ -742,6 +528,5 @@ export class Bootstrap {
       state: bootstrapState,
       ...(jobReadiness ? { jobReadiness } : {}),
     };
-    }); // runWithScopedState
   }
 }

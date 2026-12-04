@@ -87,14 +87,11 @@ export interface ToolCallProgress {
   message?: string;
 }
 
-export interface ToolResult<T = unknown> {
-  toolCallId?: string; // Optional: links result to specific tool call
-  output: T;
-  isError: boolean;
-  message?: string;
-  metadata?: Record<string, unknown>;
-  timedOut?: boolean; // True if the tool execution timed out
-}
+// ToolResult moved to the shared kernel (refactor F1): conversation messages
+// embed tool results, so the contract must not live above the layers that use
+// it. Re-exported here to keep the tools public surface unchanged.
+import type { ToolResult } from '../core/tool-result.js';
+export type { ToolResult };
 
 export interface ToolDefinition<Input = Record<string, unknown>, Output = unknown, Progress = unknown> {
   name: string;

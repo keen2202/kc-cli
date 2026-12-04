@@ -12,8 +12,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ToolExecutor } from '../../src/executors/toolExecutor';
 import { hasPermissionsToUseTool } from '../../src/permissions/engine';
-import type { ToolDefinition, ToolUseContext } from '../../src/types/tools';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
+import type { ToolCall } from '../../src/core/conversation';
 import type { UIPermissionRequest } from '../../src/permissions/protocol';
 
 vi.mock('../../src/permissions/engine', () => ({

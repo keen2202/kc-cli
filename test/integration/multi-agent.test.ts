@@ -3,8 +3,8 @@ import { EventBus } from '../../src/orchestrator/event-bus';
 import { ResultAggregator } from '../../src/orchestrator/result-aggregator';
 import { deriveChildPermissions, buildChildToolAllowList, createChildPermissionContext } from '../../src/orchestrator/permission-cascader';
 import type { SubAgentSpawnConfig, SubAgentResult, AggregatedResult } from '../../src/orchestrator/types';
-import type { ToolDefinition, ToolName } from '../../src/types/tools';
-import type { PermissionMode } from '../../src/types/permissions';
+import type { ToolDefinition, ToolName } from '../../src/tools/protocol';
+import type { PermissionMode } from '../../src/permissions/protocol';
 
 /**
  * Multi-agent orchestration integration tests.

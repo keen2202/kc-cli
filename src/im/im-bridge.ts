@@ -10,7 +10,7 @@ import type {
   EngineFactory,
   IMPlatform,
 } from './protocol.js';
-import type { AgentEvent } from '../state/types.js';
+import type { JobOutcome } from '../core/job.js';
 
 interface IMSessionState {
   session: IMSession;
@@ -138,21 +138,31 @@ export class IMBridge {
     }
 
     let accumulated = '';
+    let outcome: JobOutcome | undefined;
+    let lastError: string | undefined;
     try {
       for await (const event of engine.submitMessage(text)) {
-        const agentEvent = event as AgentEvent;
-        if (agentEvent.type === 'agent:text_delta') {
-          accumulated += agentEvent.text;
-        } else if (agentEvent.type === 'agent:complete') {
-          if (accumulated.trim()) {
-            await this.sendReply(message, accumulated.trim());
-          }
-          break;
-        } else if (agentEvent.type === 'agent:error') {
-          await this.sendReply(message, `[Error] ${agentEvent.error.message}`);
-          break;
+        switch (event.type) {
+          case 'agent:text_delta':
+            accumulated += event.text;
+            break;
+          case 'agent:job_outcome':
+            outcome = event.outcome;
+            break;
+          case 'agent:complete':
+            outcome ??= event.outcome;
+            break;
+          case 'agent:error':
+            if (!event.recoverable) lastError = event.error.message;
+            break;
         }
       }
+      const reply = [accumulated.trim()];
+      if (!outcome) reply.push('[Unverified] No terminal job outcome was received.');
+      else if (outcome.status !== 'succeeded') reply.push(`Job ${outcome.status} (${outcome.stopReason})`);
+      if (lastError && outcome?.status !== 'succeeded') reply.push(`[Error] ${lastError}`);
+      const replyText = reply.filter(Boolean).join('\n\n');
+      if (replyText) await this.sendReply(message, replyText);
     } catch (err) {
       logger.services.error(`[IMBridge] Processing error: ${err instanceof Error ? err.message : String(err)}`);
       await this.sendReply(message, '[Error] Failed to process your message').catch(err => { logger.services.error('[IMBridge] Failed to send reply', err); });

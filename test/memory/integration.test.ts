@@ -17,7 +17,7 @@ import {
 import { findRelevantMemories } from '../../src/memory/relevanceSearch';
 import { extractMemoriesHybrid } from '../../src/memory/memoryExtraction';
 import type { MemoryManifestEntry, MemoryEntry, MemoryConfig } from '../../src/memory/types';
-import type { ChatMessage } from '../../src/types/message';
+import type { ChatMessage } from '../../src/core/conversation';
 import { logger } from '../../src/services/logger';
 
 const mockFindRelevant = vi.mocked(findRelevantMemories);

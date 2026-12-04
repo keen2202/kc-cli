@@ -4,7 +4,7 @@ import { logger } from '../services/logger.js';
 
 import chalk from 'chalk';
 import type { PermissionResult } from '../permissions/protocol.js';
-import type { ToolCall } from '../query/protocol.js';
+import type { ToolCall } from '../core/conversation.js';
 import * as readline from 'readline';
 
 export interface PermissionHandlerOptions {

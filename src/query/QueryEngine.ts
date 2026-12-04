@@ -12,10 +12,7 @@ import type {
   AssistantMessage,
   QueryEngineConfig,
   JobContract,
-  JobIntent,
   JobOutcome,
-  JobStopReason,
-  PatchExpectation,
 } from '../query/protocol.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
 import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
@@ -28,32 +25,19 @@ import { buildPermissionContext } from '../permissions/engine.js';
 import { getState } from '../bootstrap/state.js';
 import { executePostTurnHooks } from '../hooks/postTurnHooks.js';
 import { createAPIClient } from '../api/index.js';
-import type { BaseApiClient, LLMRequestConfig, TokenUsage } from '../api/index.js';
+import type { BaseApiClient, LLMRequestConfig, TokenUsage } from '../api/BaseApiClient.js';
 import { UserProfileService } from '../services/userProfile.js';
 import { getSystemPromptAdaptation } from '../services/behavioralAdapter.js';
 import { PromptCacheMetrics } from '../services/promptCacheMetrics.js';
 import { CachePrefixService, buildCacheStrategy } from '../services/cachePrefix.js';
-import { estimateTaskComplexity, inferJobIntent, isConversationalMessage, planningCompletionMessage } from '../api/prompts/task-prompts.js';
-import {
-  applyJobContractSuggestion,
-  createJobContract,
-  reviseJobContract,
-  type JobScopeDraft,
-} from './JobContract.js';
-import { JobRuntime } from './JobRuntime.js';
-import {
-  createCommandRegistry,
-  executeControlledCommand,
-  type ControlledCommandOutcome,
-} from '../executors/controlledCommand.js';
-import { captureWorkspaceSnapshot } from '../services/workspace-snapshot.js';
-import { JobLedger } from '../state/job-ledger.js';
+import { estimateTaskComplexity, isConversationalMessage, planningCompletionMessage } from '../api/prompts/task-prompts.js';
+import { JobLifecycle } from './JobLifecycle.js';
+import { JobBudgetGovernor } from './JobBudgetGovernor.js';
 import { KCError } from '../utils/errors.js';
 import { validateApiKey } from '../utils/api-key.js';
 import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
 import {
   UsageAccounting,
-  computeCostUsd,
   resolvePriceProfile,
   type PriceProfile,
   type UsageRecord,
@@ -62,7 +46,6 @@ import {
 import { BudgetLeaseLedger } from '../services/budget-leases.js';
 import { FileBudgetLeaseLedger } from '../services/budget-ledger-file.js';
 import { queryOperationAudit } from '../services/operation-audit-log.js';
-import { getHeadCommit, getModifiedFiles, getStagedFiles, isInsideGitRepo } from '../utils/git.js';
 import {
   buildAcceptanceReport,
   writeAcceptanceReport,
@@ -179,8 +162,6 @@ export class QueryEngine {
   private toolExecutor: ToolExecutor;
   private userProfile: UserProfileService;
   private config: QueryEngineConfig;
-  /** JT-05: injected verification shell (null → the tool executor's env). */
-  private jobExecutionEnvOverride?: import('../services/execution-env.js').ExecutionEnv;
   private abortController: AbortController;
 
   // Cache metrics tracking (T24 phase 1: injectable, defaults preserved)
@@ -226,48 +207,18 @@ export class QueryEngine {
   // answer with zero tool calls completes normally. Set per submitMessage().
   private activeQueryConversational = false;
 
-  // JT-02: host-owned contract for the current submit (one job per submit).
-  // The contract carries intent/patchExpectation/scope; it never grants
-  // permissions by itself.
-  private activeJob: JobContract | null = null;
-
-  /** Previous submit's job id; subsequent submits retain it as parentJobId. */
-  private lastJobId: string | null = null;
-  /** JT-04: VCS baseline captured before the first modifying operation. */
-  private jobGitBaseline: {
-    head: string | null;
-    stagedFiles: string[];
-    dirtyFiles: string[];
-  } | null = null;
-
-  /**
-   * JT-05/JT-06: observed facts for the active job (baseline snapshot, required
-   * checks, evidence) plus the single outcome finalizer.
-   */
-  private jobRuntime: JobRuntime | null = null;
-
-  /**
-   * A terminal transition that is not an exception (turn limit, budget stop).
-   * The finalizer reads it instead of guessing from the state machine.
-   */
-  private terminalStopReason: JobStopReason | null = null;
-
-  /** Guards exactly one `agent:job_outcome` emission per job. */
-  private jobOutcomeEmitted = false;
-
-  /** JT-08: durable per-job ledger (null when disabled or unavailable). */
-  private jobLedger: JobLedger | null = null;
+  private readonly job: JobLifecycle;
 
   /**
    * JT-12: reservation ledger for hard-dollar enforcement. Present only when a
    * budget and a versioned price profile exist; `null` means the run cannot
    * promise strict dollar bounds.
+   *
+   * P3/T21: the ledger, its price profile and the active reservation now live
+   * in JobBudgetGovernor — money arithmetic is no longer interleaved with the
+   * turn state machine.
    */
-  private budgetLeases: BudgetLeaseLedger | null = null;
-  private leasePriceProfile: PriceProfile | null = null;
-  /** Request currently reserved but not yet settled (stream path only). */
-  private activeLeaseRequestId: string | null = null;
-  private jobSequence = 0;
+  private budget: JobBudgetGovernor;
 
   // T3: Budget enforcement
   private budgetEnforcer: BudgetEnforcer;
@@ -284,7 +235,6 @@ export class QueryEngine {
   constructor(config: QueryEngineConfig, tools: ToolDefinition[], deps?: Partial<QueryEngineDeps>) {
     const d = deps ?? {};
     this.config = config;
-    this.jobExecutionEnvOverride = d.jobExecutionEnv;
     this.abortController = new AbortController();
 
     // T24 phase 1: these three were field initializers before; hoisted here
@@ -322,27 +272,41 @@ export class QueryEngine {
     // sub-agent receives the parent's ledger/profile through deps so spend is
     // shared rather than duplicated.
     const injectedLedger = d.budgetLeaseLedger;
-    this.leasePriceProfile =
+    const leasePriceProfile =
       d.leasePriceProfile !== undefined
         ? d.leasePriceProfile
         : config.usagePriceProfiles?.length
           ? resolvePriceProfile(config.usagePriceProfiles, config.provider, config.model) ?? null
           : null;
+    let budgetLeases: BudgetLeaseLedger | null = null;
     if (injectedLedger !== undefined) {
-      this.budgetLeases = injectedLedger;
-    } else if (config.maxBudgetUsd !== null && this.leasePriceProfile) {
+      budgetLeases = injectedLedger;
+    } else if (config.maxBudgetUsd !== null && leasePriceProfile) {
       try {
         const sharedPath = config.budgetLedgerPath ?? process.env.KC_BUDGET_LEDGER_FILE;
-        this.budgetLeases = sharedPath
+        budgetLeases = sharedPath
           ? new FileBudgetLeaseLedger({ filePath: sharedPath, limitUsd: config.maxBudgetUsd })
           : new BudgetLeaseLedger({ limitUsd: config.maxBudgetUsd });
       } catch (error) {
         logger.query.warn(
           `[QueryEngine] Budget lease ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
         );
-        this.budgetLeases = null;
+        budgetLeases = null;
       }
     }
+
+    // P3/T21: one owner for the reservation lifecycle.
+    this.budget = new JobBudgetGovernor({
+      budgetLeases,
+      leasePriceProfile,
+      usageAccounting: this.usageAccounting,
+      budgetEnforcer: this.budgetEnforcer,
+      provider: config.provider,
+      model: config.model,
+      ...(config.maxOutputTokensPerRequest !== undefined
+        ? { maxOutputTokensPerRequest: config.maxOutputTokensPerRequest }
+        : {}),
+    });
 
     // Initialize sub-modules
     this.conversation = d.conversation ?? new ConversationState({
@@ -385,6 +349,18 @@ export class QueryEngine {
     }, undefined, {
       failIfNoSandbox: config.sandboxFailIfNoSandbox,
     }, undefined, d.dynamicToolSource);
+
+    this.job = new JobLifecycle({
+      config,
+      getSandboxManager: () => this.toolExecutor.getSandboxManager(),
+      getExecutionEnv: () => d.jobExecutionEnv ?? this.toolExecutor.getExecutionEnv(),
+      getWrittenPaths: () => [
+        ...this.fileJournal.list().map(entry => entry.filePath),
+        ...this.modifiedFiles,
+      ],
+      usageAccounting: this.usageAccounting,
+      budget: this.budget,
+    });
 
     // T1 (H1): inject the non-interactive 'ask' fail-safe policy (default 'deny').
     this.toolExecutor.setNoninteractiveAskPolicy(config.noninteractiveAskPolicy ?? 'deny');
@@ -585,18 +561,12 @@ export class QueryEngine {
     this.decision.reset();
     // JT-02: a new submit starts a new job; the previous contract must not
     // leak intent/scope into it.
-    this.activeJob = null;
-    this.jobGitBaseline = null;
-    // JT-06: per-job observation state is per-submit, never inherited.
-    this.jobRuntime = null;
-    this.jobLedger = null;
-    this.terminalStopReason = null;
-    this.jobOutcomeEmitted = false;
+    this.job.reset();
   }
 
   /** The contract for the current submit (null when idle). */
   getActiveJobContract(): JobContract | null {
-    return this.activeJob;
+    return this.job.contract;
   }
 
   /** JT-11: normalized usage ledger for this session. */
@@ -606,488 +576,35 @@ export class QueryEngine {
 
   /** JT-12: reservation ledger (null when strict-dollar bounds are unavailable). */
   getBudgetLeases(): BudgetLeaseLedger | null {
-    return this.budgetLeases;
+    return this.budget.ledger;
   }
 
-  /**
-   * Reserve the worst-case cost of one provider request before it is sent.
-   *
-   * @returns the request id to settle later, `'denied'` when the reservation
-   * does not fit the budget (the request must not be sent), or `null` when no
-   * strict bound is available (no price profile / no budget).
-   */
+  // ── Budget delegation (P3/T21) ──────────────────────────────────────
+  // The reservation lifecycle moved to JobBudgetGovernor. These thin
+  // wrappers keep the call sites (and their ordering) untouched.
+
   private reserveProviderRequest(estimatedInputTokens: number): string | 'denied' | null {
-    if (!this.budgetLeases || !this.leasePriceProfile) return null;
-    const maxOutput = Math.max(
-      1,
-      Math.floor(this.config.maxOutputTokensPerRequest ?? 4096),
-    );
-    const upperBoundUsd = computeCostUsd(
-      {
-        inputTokens: Math.max(0, Math.ceil(estimatedInputTokens)),
-        outputTokens: maxOutput,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-        reasoningTokens: 0,
-        totalTokens: 0,
-      },
-      this.leasePriceProfile,
-    );
-    const requestId = `req-${uuidv4()}`;
-    const reserved = this.budgetLeases.reserve(requestId, upperBoundUsd);
-    if (!reserved.ok) {
-      logger.query.warn(`[QueryEngine] Provider request denied by budget reservation: ${reserved.reason}`);
-      return 'denied';
-    }
-    return requestId;
+    return this.budget.reserve(estimatedInputTokens);
   }
 
-  /**
-   * Settle the active reservation with the provider-reported cost. A missing
-   * cost keeps the reservation outstanding (unknown bill != free budget).
-   */
-  private settleActiveLease(costUsd: number | null, requestId: string | null = this.activeLeaseRequestId): void {
-    if (!this.budgetLeases || !requestId) return;
-    try {
-      this.budgetLeases.settle(requestId, costUsd);
-    } catch (error) {
-      logger.query.warn(
-        `[QueryEngine] Budget settlement failed for ${requestId}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    } finally {
-      if (this.activeLeaseRequestId === requestId) this.activeLeaseRequestId = null;
-    }
+  private settleActiveLease(costUsd: number | null, requestId: string | null = this.budget.activeRequestId): void {
+    this.budget.settle(costUsd, requestId);
   }
 
-  /** Record one provider observation and mirror it into the budget guard. */
   private recordProviderUsage(
     source: UsageSource,
     usage: TokenUsage | null | undefined,
     requestId?: string | null,
   ): UsageRecord {
-    const record = this.usageAccounting.record({
-      provider: this.config.provider,
-      model: this.config.model,
-      source,
-      usage,
-      requestId: requestId ?? `req-${uuidv4()}`,
-    });
-    this.budgetEnforcer.recordUsage(
-      record.usage.totalTokens,
-      record.actualCostUsd ?? undefined,
-    );
-    if (requestId) this.settleActiveLease(record.actualCostUsd, requestId);
-    return record;
+    return this.budget.recordProviderUsage(source, usage, requestId);
   }
 
-  /** Record an estimate only when the provider reported no usage. */
-  private recordEstimatedUsage(
-    source: UsageSource,
-    tokens: number,
-    requestId?: string | null,
-  ): UsageRecord {
-    const record = this.usageAccounting.record({
-      provider: this.config.provider,
-      model: this.config.model,
-      source,
-      estimatedTokens: tokens,
-      requestId: requestId ?? `req-${uuidv4()}`,
-    });
-    this.budgetEnforcer.recordUsage(record.usage.totalTokens);
-    // An estimate is not a provider bill: keep the reservation outstanding.
-    if (requestId) this.settleActiveLease(null, requestId);
-    return record;
+  private recordEstimatedUsage(source: UsageSource, tokens: number, requestId?: string | null): UsageRecord {
+    return this.budget.recordEstimatedUsage(source, tokens, requestId);
   }
 
-  /**
-   * A failed/cancelled request may already have been billed. Keep an explicit
-   * `unknown` record instead of letting the observation disappear or become 0.
-   */
   private recordUnknownUsage(source: UsageSource, requestId?: string | null): UsageRecord {
-    const record = this.usageAccounting.record({
-      provider: this.config.provider,
-      model: this.config.model,
-      source,
-      qualityOverride: 'unknown',
-      requestId: requestId ?? `req-${uuidv4()}`,
-    });
-    // Unknown bill: keep the reservation outstanding rather than refunding it.
-    if (requestId) this.settleActiveLease(null, requestId);
-    return record;
-  }
-
-  /**
-   * Build the host-owned contract for one submit. Identity and source are
-   * assigned here (never read from user/model text); the inferred intent is
-   * only a candidate and can be tightened by `--job-mode` / `--job-contract`.
-   */
-  private createActiveJob(userMessage: string): JobContract {
-    const inference = inferJobIntent(userMessage);
-
-    let intent: JobIntent = inference.intent;
-    let patchExpectation: PatchExpectation = inference.patchExpectation;
-
-    // An explicit "do not modify" instruction always wins; --job-mode can
-    // otherwise pin the operator's intent. A read-only mode can never widen a
-    // conflicting inferred intent.
-    if (!inference.explicitReadOnly && this.config.jobMode) {
-      intent = this.config.jobMode;
-      if (intent === 'modify') {
-        patchExpectation = inference.intent === 'modify'
-          ? inference.patchExpectation
-          : 'must_change';
-      } else {
-        patchExpectation = 'must_not_change';
-      }
-    }
-
-    const baseDraft: JobScopeDraft = {
-      intent,
-      patchExpectation,
-      writablePaths: [],
-      requiredChecks: [...(this.config.jobChecks ?? [])],
-    };
-    const scope = this.config.jobContractSuggestion
-      ? applyJobContractSuggestion(baseDraft, this.config.jobContractSuggestion)
-      : baseDraft;
-
-    const rawSessionId = getState().sessionId || 'session';
-    const sessionId = this.safeJobId(rawSessionId);
-    const jobId = `job-${uuidv4()}`;
-    const parentJobId = this.lastJobId !== null && this.lastJobId !== jobId
-      ? this.lastJobId
-      : undefined;
-    const source = scope.intent === 'modify' ? 'explicit' : 'inferred_restricted';
-
-    const contract = createJobContract(
-      {
-        intent: scope.intent,
-        patchExpectation: scope.patchExpectation,
-        workspaceRoot: path.resolve(getState().cwd),
-        baselineId: `baseline-${sessionId}-${this.jobSequence}`,
-        writablePaths: scope.writablePaths,
-        requiredChecks: scope.requiredChecks,
-      },
-      {
-        identity: { jobId, sessionId, ...(parentJobId ? { parentJobId } : {}) },
-        source,
-        // Acceptance commands require a separate operator approval; only the
-        // registry supplied by the operator (JT-05) can satisfy a commandId.
-        approvedCommandIds: new Set(
-          (this.config.jobCommands ?? []).map((spec) => spec.commandId),
-        ),
-      },
-    );
-
-    this.activeJob = contract;
-    this.lastJobId = contract.jobId;
-    this.runtimeControl.setContractContext(contract.intent, contract.patchExpectation);
-    logger.query.info(
-      `[QueryEngine] Job contract ${contract.jobId} rev ${contract.revision}: ` +
-        `intent=${contract.intent} patchExpectation=${contract.patchExpectation} source=${contract.source}`,
-    );
-    return contract;
-  }
-
-  /** Keep ids within the safe regex used by JobContract. */
-  private safeJobId(value: string): string {
-    const cleaned = value.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 120);
-    return /^[A-Za-z0-9]/.test(cleaned) ? cleaned : `s-${cleaned || 'session'}`;
-  }
-
-  // ── JT-05/JT-06: job observation, verification and finalization ────────
-
-  /**
-   * Build the per-job runtime and capture the baseline workspace snapshot
-   * before the first model call. Failures never abort the query: the finalizer
-   * reports the missing evidence (`evidence_io_error`) instead.
-   */
-  private async initializeJobRuntime(contract: JobContract): Promise<void> {
-    const commands = this.config.jobCommands ?? [];
-    let registry: ReturnType<typeof createCommandRegistry>;
-    try {
-      registry = createCommandRegistry(commands, { workspaceRoot: contract.workspaceRoot });
-    } catch (error) {
-      // Invalid operator configuration cannot become an allow: required checks
-      // will stay unresolved and block the job.
-      logger.query.error(
-        `[QueryEngine] Approved-command registry rejected: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      registry = createCommandRegistry([], { workspaceRoot: contract.workspaceRoot });
-    }
-
-    const sandbox = this.toolExecutor.getSandboxManager();
-    const sandboxBackend = sandbox?.isAvailable() ? sandbox.getBackendName() : undefined;
-    const env = this.jobExecutionEnvOverride ?? this.toolExecutor.getExecutionEnv();
-    await this.captureJobGitBaseline(contract);
-    const requireSandbox =
-      this.config.requireSandboxForVerification ??
-      this.config.sandboxFailIfNoSandbox ??
-      false;
-
-    // JT-08: verification commands are side-effecting operations too. Their
-    // intent is persisted before the process starts, and the observed process
-    // outcome is appended after it ends. Raw stdout/stderr are never stored.
-    let operationSequence = 0;
-    let operationPersistenceFailed = false;
-    const recordOperation = async (record: {
-      operationId: string;
-      state: 'running' | 'failed' | 'unknown';
-      commandId: string;
-      startedAt: number;
-      finishedAt?: number;
-      processOutcome?: 'completed' | 'timed_out' | 'cancelled' | 'spawn_error';
-      observedExitCode?: number | null;
-    }): Promise<void> => {
-      if (!ledger) return;
-      try {
-        const open = await ensureLedgerOpen();
-        const currentContract = this.activeJob ?? contract;
-        await open.recordOperation(contract.jobId, {
-          schemaVersion: 1,
-          jobId: contract.jobId,
-          operationId: record.operationId,
-          seq: ++operationSequence,
-          state: record.state,
-          kind: 'verification',
-          toolName: 'Bash',
-          commandId: record.commandId,
-          contractRevision: currentContract.revision,
-          startedAt: record.startedAt,
-          ...(record.finishedAt !== undefined ? { finishedAt: record.finishedAt } : {}),
-          ...(record.processOutcome ? { processOutcome: record.processOutcome } : {}),
-          ...(record.observedExitCode !== undefined
-            ? { observedExitCode: record.observedExitCode }
-            : {}),
-        });
-      } catch (error) {
-        operationPersistenceFailed = true;
-        throw error;
-      }
-    };
-
-    // JT-08: the durable ledger is opened lazily at the first side effect.
-    // Opening it here would put disk I/O on the critical path of every submit
-    // (and could interleave badly with callers that control the event loop).
-    const ledgerEnabled = this.config.jobLedgerRootDir !== null;
-    let ledger: JobLedger | null = null;
-    let ledgerOpened = false;
-    if (ledgerEnabled) {
-      // Tests / embedded runs can redirect the runtime-owned data dir so no
-      // test process ever writes into the user's home directory.
-      const configuredRoot = this.config.jobLedgerRootDir ?? process.env.KC_JOB_LEDGER_DIR;
-      try {
-        ledger = new JobLedger({
-          workspaceRoot: contract.workspaceRoot,
-          ...(configuredRoot ? { rootDir: configuredRoot } : {}),
-        });
-        // JT-09: the CLI opens the job header eagerly so a SIGKILL before the
-        // first side effect is still discoverable by recovery. Failures stay
-        // lazy and are demoted at finalization if they persist.
-        if (this.config.eagerJobLedger) {
-          await ledger.open(contract);
-          ledgerOpened = true;
-        }
-      } catch (error) {
-        logger.query.error(
-          `[QueryEngine] Job ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        ledger = null;
-      }
-    }
-    this.jobLedger = ledger;
-
-    const ensureLedgerOpen = async (): Promise<JobLedger> => {
-      if (!ledger) throw new Error('Job ledger unavailable');
-      if (!ledgerOpened) {
-        await ledger.open(contract);
-        ledgerOpened = true;
-      }
-      return ledger;
-    };
-
-    const ledgerHooks = ledgerEnabled
-      ? {
-          beforeSideEffect: async (facts: {
-            jobId: string;
-            contractRevision: number;
-            workspaceDigest: string | null;
-          }): Promise<void> => {
-            const open = await ensureLedgerOpen();
-            const loaded = await open.read(facts.jobId);
-            // Use the current contract, not the revision captured when the
-            // runtime was constructed: a steer may have advanced it.
-            const currentContract = this.activeJob ?? contract;
-            await open.recordCheckpoint(facts.jobId, {
-              schemaVersion: 1,
-              jobId: facts.jobId,
-              seq: loaded.lastSeq + 1,
-              createdAt: Date.now(),
-              contract: currentContract,
-              workspaceDigest: facts.workspaceDigest ?? 'unknown',
-              pendingOperationIds: [],
-              // JT-09: carry still-outstanding dollar reservations so recovery
-              // can report them instead of silently freeing the budget.
-              budgetReservationIds: (this.budgetLeases?.serialize().reservations ?? [])
-                .filter((reservation) => !reservation.settled)
-                .map((reservation) => reservation.requestId),
-              ...(this.jobGitBaseline ? { gitBaseline: { ...this.jobGitBaseline } } : {}),
-            });
-          },
-          persistOutcome: async (outcome: JobOutcome): Promise<void> => {
-            const open = await ensureLedgerOpen();
-            await open.recordOutcome(outcome.jobId, outcome);
-          },
-        }
-      : {};
-
-    const runtime = new JobRuntime({
-      contract,
-      registry,
-      sandboxBackend,
-      executeCommand: async (request): Promise<ControlledCommandOutcome> => {
-        const operationId = request.operationId ?? `op-${uuidv4()}`;
-        const effectiveRequest = { ...request, operationId };
-        const startedAt = Date.now();
-        try {
-          await recordOperation({
-            operationId,
-            state: 'running',
-            commandId: request.commandId,
-            startedAt,
-          });
-        } catch (error) {
-          const now = Date.now();
-          return {
-            operationId,
-            commandId: request.commandId,
-            origin: request.origin,
-            command: registry.get(request.commandId)?.command ?? '',
-            cwd: registry.resolveCwd(registry.get(request.commandId) ?? {
-              commandId: request.commandId,
-              command: '',
-            }),
-            status: 'spawn_error',
-            exitCode: null,
-            stdout: '',
-            stderr: '',
-            startedAt,
-            finishedAt: now,
-            sandboxed: false,
-            error: `ledger_io_error:${error instanceof Error ? error.message : String(error)}`,
-          };
-        }
-
-        const outcome = await executeControlledCommand({
-          request: effectiveRequest,
-          registry,
-          shell: env.shell,
-          sandbox,
-          requireSandbox,
-          // Permission rules still apply. The approved-command registry is the
-          // operator's explicit confirmation for a bare default-mode ask; a
-          // security-critical/plugin/policy ask is never auto-approved here.
-          ...(this.config.permissionRules
-            ? {
-                permissionConfig: {
-                  alwaysDenyRules: this.config.permissionRules.deny ?? [],
-                  alwaysAskRules: this.config.permissionRules.ask ?? [],
-                  alwaysAllowRules: this.config.permissionRules.allow ?? [],
-                },
-              }
-            : {}),
-          allowAsk: (authorization) => authorization.decisionReasonType === undefined,
-        });
-
-        const processOutcome =
-          outcome.status === 'completed' ||
-          outcome.status === 'timed_out' ||
-          outcome.status === 'cancelled' ||
-          outcome.status === 'spawn_error'
-            ? outcome.status
-            : undefined;
-        const finalState =
-          outcome.status === 'denied' || outcome.status === 'sandbox_unavailable' || outcome.status === 'spawn_error'
-            ? 'failed'
-            : 'unknown';
-        try {
-          await recordOperation({
-            operationId,
-            state: finalState,
-            commandId: request.commandId,
-            startedAt,
-            finishedAt: outcome.finishedAt,
-            ...(processOutcome ? { processOutcome } : {}),
-            observedExitCode: outcome.exitCode,
-          });
-        } catch (error) {
-          logger.query.warn(
-            `[QueryEngine] Verification operation record failed after execution: ` +
-              `${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-        return outcome;
-      },
-      captureSnapshot: (options) =>
-        captureWorkspaceSnapshot(contract.workspaceRoot, options),
-      getObservedWritePaths: () => this.observedWritePaths(),
-      maxVerificationRetries: this.config.patchGuarantee?.maxVerificationRetries ?? 2,
-      evidenceWriteFailure: () => operationPersistenceFailed,
-      ...ledgerHooks,
-    });
-
-    await runtime.initialize();
-    this.jobRuntime = runtime;
-  }
-
-  /**
-   * Snapshot the user's index state before the job can write. A non-empty
-   * pre-existing staged set means explicit agent commits must be refused: the
-   * runtime cannot prove which staged bytes belong to this job. Non-Git
-   * workspaces leave this null and Git commit will lack provenance.
-   */
-  private async captureJobGitBaseline(contract: JobContract): Promise<void> {
-    this.jobGitBaseline = null;
-    if (contract.patchExpectation === 'must_not_change') return;
-    try {
-      if (!(await isInsideGitRepo(contract.workspaceRoot))) return;
-      const [head, stagedFiles, dirtyFiles] = await Promise.all([
-        getHeadCommit(contract.workspaceRoot),
-        getStagedFiles(contract.workspaceRoot),
-        getModifiedFiles(contract.workspaceRoot),
-      ]);
-      this.jobGitBaseline = { head, stagedFiles, dirtyFiles };
-      if (stagedFiles.length > 0) {
-        logger.query.warn(
-          `[QueryEngine] Job ${contract.jobId} starts with ${stagedFiles.length} user-staged path(s); ` +
-            'agent commits are blocked to avoid mixing ownership',
-        );
-      }
-    } catch (error) {
-      logger.query.warn(
-        `[QueryEngine] Git baseline capture failed for ${contract.jobId}: ` +
-          `${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
-  /**
-   * Workspace-relative paths this job is known to have written. They are
-   * re-hashed unconditionally during reconciliation; anything a shell command
-   * touched is covered by the full pass instead.
-   */
-  private observedWritePaths(): string[] {
-    const root = this.activeJob?.workspaceRoot ?? getState().cwd;
-    const candidates = new Set<string>();
-    for (const entry of this.fileJournal.list()) candidates.add(entry.filePath);
-    for (const file of this.modifiedFiles) candidates.add(file);
-    const relative: string[] = [];
-    for (const candidate of candidates) {
-      const rel = path.relative(root, path.resolve(root, candidate));
-      if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
-      relative.push(rel.split(path.sep).join('/'));
-    }
-    return relative;
+    return this.budget.recordUnknownUsage(source, requestId);
   }
 
   /**
@@ -1107,130 +624,6 @@ export class QueryEngine {
   }
 
   /**
-   * Run the contract's required checks when the agent signals exit.
-   *
-   * @returns `'retry'` when a required check failed and the retry budget allows
-   * another attempt (a steering message was injected and the loop continues),
-   * otherwise `'proceed'` — the finalizer then decides between unverified and
-   * unresolved from the recorded evidence.
-   */
-  private async runRequiredChecksAtExit(): Promise<'retry' | 'proceed'> {
-    const runtime = this.jobRuntime;
-    if (!runtime || !runtime.hasRequiredChecks) return 'proceed';
-
-    const maxRetries = this.config.patchGuarantee?.maxVerificationRetries ?? 2;
-    if (runtime.verificationAttemptCount >= maxRetries) return 'proceed';
-
-    const result = await runtime.runRequiredChecks(this.abortController.signal);
-    if (!result) return 'proceed'; // unresolved plan → blocked via needs_input
-
-    const failureMessage = runtime.getVerificationFailureMessage();
-    if (!failureMessage) return 'proceed';
-
-    const attempt = runtime.verificationAttemptCount;
-    const canRetry = attempt < maxRetries && !result.cancelled;
-    if (!canRetry) {
-      logger.query.warn(
-        `[QueryEngine] Required checks still failing after ${attempt} attempt(s) — completing unverified`,
-      );
-      return 'proceed';
-    }
-
-    const steering = `${failureMessage}\n\nAttempt ${attempt}/${maxRetries}. Fix the failure, then exit again.`;
-    logger.query.warn(`[QueryEngine] Required check failed — retry ${attempt}/${maxRetries}`);
-    this.conversation.addMessage({
-      id: `required_check_failed_${Date.now()}`,
-      role: 'user',
-      content: steering,
-      timestamp: Date.now(),
-    });
-    this.stateMachine.forceTransitionTo('streaming');
-    return 'retry';
-  }
-
-  /**
-   * Map a thrown error to the job's terminal reason. Only the error code
-   * decides: an aborted query is a cancellation, a provider failure is not an
-   * execution error, and budget exhaustion keeps its own reason.
-   */
-  private stopReasonForError(error: unknown): JobStopReason {
-    if (this._aborted) return 'cancelled';
-    if (error instanceof KCError) {
-      switch (error.code) {
-        case 'budget_exceeded':
-          return 'budget_exceeded';
-        case 'api_rate_limit':
-        case 'api_auth_failed':
-        case 'api_bad_request':
-        case 'api_server_error':
-        case 'api_timeout':
-          return 'provider_error';
-        case 'sandbox_unavailable':
-        case 'sandbox_denied':
-          return 'sandbox_unavailable';
-        case 'tool_permission_denied':
-          return 'permission_denied';
-        case 'tool_timeout':
-        case 'tool_not_found':
-        case 'tool_execution_failed':
-          return 'execution_error';
-        default:
-          return 'execution_error';
-      }
-    }
-    return 'execution_error';
-  }
-
-  /**
-   * Compute the terminal outcome once (idempotent in JobRuntime) using the
-   * session's normalized usage facts. Never throws: a missing outcome event is
-   * better than a crash during teardown, and the error path logs it.
-   */
-  private async finalizeJob(stopReason: JobStopReason): Promise<JobOutcome | null> {
-    const runtime = this.jobRuntime;
-    if (!runtime) return null;
-
-    // JT-13 finalization order: first close any still-open provider request
-    // observation. `settle(null)` keeps the reservation outstanding (a failed
-    // or cancelled request may already be billed) but clears the active handle
-    // so it cannot be accidentally settled after the outcome is computed.
-    if (this.activeLeaseRequestId !== null) {
-      const requestId = this.activeLeaseRequestId;
-      this.settleActiveLease(null, requestId);
-      logger.query.warn(
-        `[QueryEngine] Provider request ${requestId} ended without usage observation; ` +
-          'reservation remains outstanding',
-      );
-    }
-
-    const totals = this.usageAccounting.getTotals();
-    try {
-      const outcome = await runtime.finalize(stopReason, {
-        usageQuality: totals.quality,
-        actualCostUsd: totals.actualCostUsd,
-        reservedCostUsd: this.budgetLeases?.snapshot().reservedUsd ?? 0,
-      });
-      logger.query.info(
-        `[QueryEngine] Job ${outcome.jobId} → ${outcome.status} (${outcome.stopReason}); ` +
-          `assurance=${outcome.assurance} modified=${outcome.modifiedFiles.length}`,
-      );
-      return outcome;
-    } catch (error) {
-      logger.query.error(
-        `[QueryEngine] Job finalization failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return null;
-    }
-  }
-
-  /** Emit the versioned outcome at most once per job. */
-  private *emitJobOutcomeEvent(outcome: JobOutcome | null): Generator<AgentEvent> {
-    if (!outcome || this.jobOutcomeEmitted) return;
-    this.jobOutcomeEmitted = true;
-    yield { type: 'agent:job_outcome', outcome, timestamp: Date.now() };
-  }
-
-  /**
    * Main query entry point - uses state machine to manage lifecycle
    */
   async *submitMessage(userMessage: string): AsyncGenerator<StreamEvent | AgentEvent> {
@@ -1243,10 +636,8 @@ export class QueryEngine {
     this.activeQueryConversational = isConversationalMessage(userMessage);
 
     // JT-02: create the job contract for this submit before any model call.
-    const activeContract = this.createActiveJob(userMessage);
-    // JT-05: capture the baseline before the first turn, so the job's net
-    // change is attributed from observed content, not tool metadata.
-    await this.initializeJobRuntime(activeContract);
+    const contract = await this.job.start(userMessage);
+    this.runtimeControl.setContractContext(contract.intent, contract.patchExpectation);
 
     // Add user message
     const userMsg: ChatMessage = {
@@ -1294,7 +685,7 @@ export class QueryEngine {
         if (this._aborted) {
           this.stateMachine.forceTransitionTo('error');
           yield { type: 'agent:error', error: new Error('Query aborted'), recoverable: false, timestamp: Date.now() } as AgentEvent;
-          yield* this.emitJobOutcomeEvent(await this.finalizeJob('cancelled'));
+          yield* this.job.emitOutcome(await this.job.finalize('cancelled'));
           return;
         }
 
@@ -1361,7 +752,7 @@ export class QueryEngine {
                 this.conversation.addMessage({
                   id: `planning_findings_${Date.now()}`,
                   role: 'system',
-                  content: `${planningCompletionMessage(this.activeJob?.intent ?? 'inspect')}\n\nKey findings:\n\n${summary}`,
+                  content: `${planningCompletionMessage(this.job.contract?.intent ?? 'inspect')}\n\nKey findings:\n\n${summary}`,
                   timestamp: Date.now(),
                 });
               }
@@ -1436,7 +827,7 @@ export class QueryEngine {
                 modifiedFiles: this.modifiedFiles,
                 progress: this.progress,
                 conversational: this.activeQueryConversational,
-                patchExpectation: this.activeJob?.patchExpectation,
+                patchExpectation: this.job.contract?.patchExpectation,
                 importanceTagging: this.config.contextEfficiency?.importanceTagging ?? true,
                 minTurns: this.config.minTurns || 0,
                 cwd: getState().cwd,
@@ -1458,7 +849,7 @@ export class QueryEngine {
             if (turnCount >= maxTurns) {
               // JT-06: the turn budget ended the job, not the task. Record the
               // reason so the outcome can never be reported as succeeded.
-              this.terminalStopReason = 'max_turns';
+              this.job.terminalStopReason = 'max_turns';
               yield {
                 type: 'agent:text_delta',
                 text: '\n[Turn limit reached — completing]\n',
@@ -1476,7 +867,7 @@ export class QueryEngine {
             // (T24 phase 1: block extracted to zeroPatchExhaustedEvent().)
             const zeroPatchError = this.zeroPatchExhaustedEvent(hasTools);
             if (zeroPatchError) {
-              this.terminalStopReason = 'verification_missing';
+              this.job.terminalStopReason = 'verification_missing';
               yield zeroPatchError;
             }
 
@@ -1490,9 +881,18 @@ export class QueryEngine {
               // JT-05: the contract's required checks are the authoritative
               // gate. A failing check can force another turn (bounded), and its
               // evidence is bound to the delivered workspace digest.
-              if (this.terminalStopReason === null) {
-                const gate = await this.runRequiredChecksAtExit();
-                if (gate === 'retry') break;
+              if (this.job.terminalStopReason === null) {
+                const retryMessage = await this.job.verificationRetryMessage(this.abortController.signal);
+                if (retryMessage) {
+                  this.conversation.addMessage({
+                    id: `required_check_failed_${Date.now()}`,
+                    role: 'user',
+                    content: retryMessage,
+                    timestamp: Date.now(),
+                  });
+                  this.stateMachine.forceTransitionTo('streaming');
+                  break;
+                }
               }
 
               this.stateMachine.transitionTo('completed');
@@ -1503,12 +903,12 @@ export class QueryEngine {
               this.dispatchPostTurnHooks();
               // JT-06: finalize before announcing completion so the complete
               // event never arrives without its versioned outcome.
-              const outcome = await this.finalizeJob(this.terminalStopReason ?? 'task_satisfied');
+              const outcome = await this.job.finalize(this.job.terminalStopReason ?? 'task_satisfied');
               // T11: best-effort canary telemetry also on the normal completion
               // path (the outer loop exits before visiting the `completed` case).
               void this.recordExperimentOutcomePlaceholder(true);
               yield this.createCompleteEvent(turnCount, outcome);
-              yield* this.emitJobOutcomeEvent(outcome);
+              yield* this.job.emitOutcome(outcome);
             }
             break;
 
@@ -1529,10 +929,10 @@ export class QueryEngine {
             // JT-06: every terminal state (including ones forced by budget in a
             // sub-phase) reaches the same finalizer exactly once.
             const reason =
-              this.terminalStopReason ??
+              this.job.terminalStopReason ??
               (currentState === 'completed' ? 'task_satisfied' : 'execution_error');
-            const outcome = await this.finalizeJob(reason);
-            yield* this.emitJobOutcomeEvent(outcome);
+            const outcome = await this.job.finalize(reason);
+            yield* this.job.emitOutcome(outcome);
             return;
           }
 
@@ -1545,12 +945,12 @@ export class QueryEngine {
       // exhaustion in `streaming`) and leave the loop without ever entering the
       // 'completed'/'error' case. Finalize here so no job can end unrecorded;
       // the runtime is idempotent and the outcome event is emitted at most once.
-      if (this.jobRuntime?.getOutcome() === null || !this.jobOutcomeEmitted) {
-        const outcome = await this.finalizeJob(
-          this.terminalStopReason ??
+      if (this.job.needsFinalization) {
+        const outcome = await this.job.finalize(
+          this.job.terminalStopReason ??
             (this.stateMachine.currentState === 'error' ? 'execution_error' : 'task_satisfied'),
         );
-        yield* this.emitJobOutcomeEvent(outcome);
+        yield* this.job.emitOutcome(outcome);
       }
     } catch (error) {
       this.stateMachine.forceTransitionTo('error');
@@ -1558,7 +958,7 @@ export class QueryEngine {
       // JT-06: exceptions are terminal jobs too; the outcome carries the
       // classified stop reason so a provider/budget/sandbox failure is not
       // flattened into "execution error".
-      yield* this.emitJobOutcomeEvent(await this.finalizeJob(this.stopReasonForError(error)));
+      yield* this.job.emitOutcome(await this.job.finalize(this.job.stopReasonForError(error, this._aborted)));
     }
   }
 
@@ -1645,10 +1045,11 @@ export class QueryEngine {
     const steered = this.drainSteerQueue();
     for (const msg of steered) {
       this.conversation.addMessage(msg);
+      const contract = this.job.contract;
       yield {
         type: 'agent:steered',
         message: msg,
-        ...(this.activeJob ? { jobContractRevision: this.activeJob.revision } : {}),
+        ...(contract ? { jobContractRevision: contract.revision } : {}),
         timestamp: Date.now(),
       };
     }
@@ -1712,7 +1113,7 @@ export class QueryEngine {
         timestamp: Date.now(),
       } as AgentEvent;
       // JT-06: budget exhaustion is an unresolved job, never a success.
-      this.terminalStopReason = 'budget_exceeded';
+      this.job.terminalStopReason = 'budget_exceeded';
       this.stateMachine.forceTransitionTo('completed');
       return;
     }
@@ -1813,11 +1214,11 @@ export class QueryEngine {
           remaining: this.budgetEnforcer.getRemaining(),
           timestamp: Date.now(),
         } as AgentEvent;
-        this.terminalStopReason = 'budget_exceeded';
+        this.job.terminalStopReason = 'budget_exceeded';
         this.stateMachine.forceTransitionTo('completed');
         return;
       }
-      this.activeLeaseRequestId = leaseRequestId;
+      this.budget.setActiveRequest(leaseRequestId);
 
       let usageRecorded = false;
       try {
@@ -1937,8 +1338,8 @@ export class QueryEngine {
       turnCount,
       minTurns,
       conversational: this.activeQueryConversational,
-      intent: this.activeJob?.intent,
-      patchExpectation: this.activeJob?.patchExpectation,
+      intent: this.job.contract?.intent,
+      patchExpectation: this.job.contract?.patchExpectation,
       cwd: getState().cwd,
       modifiedFilesCount: this.modifiedFiles.size,
       patchGuarantee: this.config.patchGuarantee,
@@ -1957,8 +1358,9 @@ export class QueryEngine {
     // JT-05: capture the baseline immediately before the first operation that
     // can modify the workspace, so net-change attribution is correct without
     // scanning the tree for read-only work.
-    if (this.jobRuntime && !this.jobRuntime.hasBaseline && this.toolCallsMayMutate()) {
-      await this.jobRuntime.ensureBaseline();
+    if (this.toolCallsMayMutate()) {
+      await this.job.ensureGitBaseline();
+      if (this.job.needsBaseline) await this.job.ensureBaseline();
     }
     yield* executeToolCalls({
       conversation: this.conversation,
@@ -1992,6 +1394,7 @@ export class QueryEngine {
   // buildApiMessages moved to QueryEngineStreaming.ts (4e).
 
   private createToolContext(): ToolUseContext {
+    const gitBaseline = this.job.deliveryBaseline;
     return {
       cwd: getState().cwd,
       abortController: this.abortController,
@@ -1999,16 +1402,14 @@ export class QueryEngine {
       sandbox: this.toolExecutor.getSandboxManager(),
       env: this.toolExecutor.getExecutionEnv(),
       journal: this.fileJournal,
-      ...(this.activeJob ? { jobContract: this.activeJob } : {}),
+      ...(this.job.contract ? { jobContract: this.job.contract } : {}),
       jobModifiedFiles: [...this.modifiedFiles],
-      ...(this.jobGitBaseline
-        ? {
-            jobPreexistingStagedFiles: [...this.jobGitBaseline.stagedFiles],
-            jobBaselineCommit: this.jobGitBaseline.head,
-          }
-        : {}),
-      ...(this.budgetLeases ? { budgetLeaseLedger: this.budgetLeases } : {}),
-      ...(this.leasePriceProfile ? { budgetPriceProfile: this.leasePriceProfile } : {}),
+      ...(gitBaseline ? {
+        jobPreexistingStagedFiles: [...gitBaseline.stagedFiles],
+        jobBaselineCommit: gitBaseline.head,
+      } : {}),
+      ...(this.budget.ledger ? { budgetLeaseLedger: this.budget.ledger } : {}),
+      ...(this.budget.priceProfile ? { budgetPriceProfile: this.budget.priceProfile } : {}),
     };
   }
 
@@ -2103,17 +1504,7 @@ export class QueryEngine {
     this.progress.lastProgressTurn = 0;
     this.decision.reset();
     this.planningHandler.reset();
-    this.activeJob = null;
-    // A cleared/restored session starts a new lineage; do not attach a parent
-    // job from the previous conversation.
-    this.lastJobId = null;
-    this.jobGitBaseline = null;
-    // JT-05/JT-06: a cleared or restored session must not reuse another job's
-    // baseline, evidence or terminal outcome.
-    this.jobRuntime = null;
-    this.jobLedger = null;
-    this.terminalStopReason = null;
-    this.jobOutcomeEmitted = false;
+    this.job.reset(true);
     this.fileContentCache.invalidateAll();
     this.readHistory.clear();
     this.editHistory.clear();
@@ -2162,81 +1553,23 @@ export class QueryEngine {
   // ── Dual-Queue Steering System ──
 
   /**
-   * Enqueue a user steer message. Steer messages are injected into the
-   * conversation between tool execution phases, redirecting the agent mid-turn.
-   * A user steer that changes intent/patch expectation advances the active
-   * JobContract revision and invalidates prior verification evidence.
+   * Enqueue a steer message. Steer messages are injected into the conversation
+   * between tool execution phases, redirecting the agent mid-turn.
    * Thread-safe: messages are queued and drained at controlled points in the loop.
    */
   steer(message: string): void {
-    this.reviseActiveJobForUserSteer(message);
+    const contract = this.job.reviseForUserSteer(message);
+    if (contract) this.runtimeControl.setContractContext(contract.intent, contract.patchExpectation);
     this.enqueueSteer(message);
   }
 
-  /** Queue an internal gate/policy instruction without changing the contract. */
+  /** Queue an internal instruction without revising the user's contract. */
   private enqueueSteer(message: string): void {
     this.steerQueue.push({
       role: 'user',
       content: message,
       timestamp: Date.now(),
     } as ChatMessage);
-  }
-
-  /**
-   * Infer whether a user steer changes the job's authorization envelope. The
-   * host owns the revision: model/tool text cannot call this path. An explicit
-   * read-only steer always narrows; a widening steer can promote an inferred
-   * contract to `confirmed`, but cannot override an operator pin to read-only.
-   */
-  private reviseActiveJobForUserSteer(message: string): void {
-    const current = this.activeJob;
-    if (!current) return;
-
-    const inference = inferJobIntent(message);
-    if (inference.ambiguous) return;
-
-    const operatorPinnedReadOnly =
-      this.config.jobMode === 'inspect' ||
-      this.config.jobMode === 'validate' ||
-      this.config.jobContractSuggestion?.intent === 'inspect' ||
-      this.config.jobContractSuggestion?.intent === 'validate' ||
-      this.config.jobContractSuggestion?.patchExpectation === 'must_not_change';
-
-    let changes: import('./JobContract.js').JobContractRevision | null = null;
-    if (inference.explicitReadOnly) {
-      changes = { intent: 'inspect', patchExpectation: 'must_not_change', writablePaths: [] };
-    } else if (inference.intent === 'modify' && !operatorPinnedReadOnly) {
-      changes = {
-        intent: 'modify',
-        patchExpectation: inference.patchExpectation,
-      };
-    } else if (inference.intent === 'validate' && !operatorPinnedReadOnly) {
-      changes = { intent: 'validate', patchExpectation: 'must_not_change', writablePaths: [] };
-    }
-    if (!changes) return;
-
-    try {
-      const next = reviseJobContract(current, changes, {
-        approvedCommandIds: new Set(
-          (this.config.jobCommands ?? []).map((spec) => spec.commandId),
-        ),
-        allowSourcePromotion: true,
-      });
-      if (next === current) return;
-      this.activeJob = next;
-      this.runtimeControl.setContractContext(next.intent, next.patchExpectation);
-      this.jobRuntime?.reviseContract(next);
-      logger.query.info(
-        `[QueryEngine] User steer advanced job ${next.jobId} to contract revision ${next.revision}: ` +
-          `intent=${next.intent} patchExpectation=${next.patchExpectation} source=${next.source}`,
-      );
-    } catch (error) {
-      // Never widen on malformed/inconsistent steering; keep the old contract.
-      logger.query.warn(
-        `[QueryEngine] Steer contract revision rejected; keeping revision ${current.revision}: ` +
-          `${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
   }
 
   /**

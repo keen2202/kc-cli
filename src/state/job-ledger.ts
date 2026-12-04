@@ -24,8 +24,8 @@
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import type { JobContract, JobOutcome } from '../query/protocol.js';
-import { parseJobContract } from '../query/JobContract.js';
+import type { JobContract, JobOutcome } from '../core/job.js';
+import { parseJobContract } from '../core/job-contract.js';
 import type { CheckpointRecord, OperationRecord } from './protocol.js';
 import { logger } from '../services/logger.js';
 

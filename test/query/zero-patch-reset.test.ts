@@ -93,7 +93,7 @@ vi.mock('../../src/services/sandbox-images', () => ({
 }));
 
 import { initializeState } from '../../src/bootstrap/state';
-import type { LLMProvider } from '../../src/api';
+import type { LLMProvider } from '../../src/api/capabilities.js';
 import type { LLMStreamEvent } from '../../src/api/BaseApiClient';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { createAPIClient } from '../../src/api';

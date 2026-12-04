@@ -1,7 +1,7 @@
 // Tiered Compaction Engine types
 // Defines the interface for pluggable compaction strategies.
 
-import type { ChatMessage } from '../../query/protocol.js';
+import type { ChatMessage } from '../../core/conversation.js';
 
 /**
  * Context passed to each compaction engine.

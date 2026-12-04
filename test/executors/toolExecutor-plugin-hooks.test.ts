@@ -11,8 +11,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ToolExecutor } from '../../src/executors/toolExecutor';
-import type { ToolDefinition, ToolUseContext, ToolResult } from '../../src/types/tools';
-import type { ToolCall } from '../../src/types/message';
+import type { ToolDefinition, ToolUseContext, ToolResult } from '../../src/tools/protocol';
+import type { ToolCall } from '../../src/core/conversation';
 
 vi.mock('../../src/permissions/engine', () => ({
   hasPermissionsToUseTool: vi.fn().mockResolvedValue({ behavior: 'allow' }),
