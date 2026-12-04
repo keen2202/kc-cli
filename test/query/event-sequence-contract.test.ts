@@ -10,8 +10,9 @@
 //   UPDATE_EVENT_SNAPSHOTS=1 npx vitest run test/query/event-sequence-contract.test.ts
 // then review the fixture diff — every change here is a behaviour change.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KCError } from '../../src/utils/errors.js';
@@ -163,9 +164,16 @@ function assertSnapshot(name: string, sequence: Array<Record<string, unknown>>):
 }
 
 describe('event sequence contract', () => {
+  let workspace: string;
+
   beforeEach(() => {
-    resetHarness();
+    workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-event-sequence-'));
+    resetHarness(workspace);
     setTokenEstimate(100);
+  });
+
+  afterEach(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
   });
 
   it('text-only turn: deltas, turn_complete, complete, one job outcome', async () => {

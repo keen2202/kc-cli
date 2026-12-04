@@ -204,12 +204,12 @@ let savedBypassEnv: string | undefined;
  * engine honors the bypassPermissions mode (S3 gate); individual tests may
  * delete the env var to prove the gate denies without it.
  */
-export function resetHarness(): void {
+export function resetHarness(cwd = '/tmp'): void {
   if (savedBypassEnv === undefined) {
     savedBypassEnv = process.env.KC_ALLOW_BYPASS;
   }
   process.env.KC_ALLOW_BYPASS = '1';
-  initializeState({ cwd: '/tmp', permissionMode: 'bypassPermissions' as any });
+  initializeState({ cwd, permissionMode: 'bypassPermissions' as any });
   vi.clearAllMocks();
   resetHarnessState();
 }
