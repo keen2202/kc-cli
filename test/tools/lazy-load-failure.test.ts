@@ -1,13 +1,13 @@
 // Behavior tests for tool lazy-load failure visibility.
 // Verifies that load failures are logged instead of being silently swallowed
 // at both layers: src/tools/registry.ts loadToolModule (import/extract failure)
-// and src/tools.ts ensureTool (load returned undefined).
+// and src/tools/registry-store.ts ensureTool (load returned undefined).
 //
 // Built-ins are all eager after Task 1.8, so ensureTool's lazy path is
 // exercised through a synthetic non-eager manifest entry.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 import { ToolPriority, type ToolManifestEntry } from '../../src/tools/registry';
 
 const loadToolModuleMock = vi.hoisted(() => vi.fn());

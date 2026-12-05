@@ -1,7 +1,7 @@
 // Tests for SandboxMonitor
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { SandboxMonitor } from '../../src/services/sandbox-monitor';
+import { SandboxMonitor } from '../../src/services/sandbox/sandbox-monitor';
 
 vi.mock('child_process', () => ({
   execSync: vi.fn(),

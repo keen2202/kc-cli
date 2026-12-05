@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SandboxManager } from '../../src/services/sandbox';
-import type { SandboxProbe } from '../../src/services/sandbox-probe';
-import type { SandboxMonitor } from '../../src/services/sandbox-monitor';
-import type { ImageManager } from '../../src/services/sandbox-images';
+import { SandboxManager } from '../../src/services/sandbox/index';
+import type { SandboxProbe } from '../../src/services/sandbox/sandbox-probe';
+import type { SandboxMonitor } from '../../src/services/sandbox/sandbox-monitor';
+import type { ImageManager } from '../../src/services/sandbox/sandbox-images';
 
 /**
  * Full sandbox integration tests.

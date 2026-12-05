@@ -5,6 +5,16 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
+const servicePackages = ['budget', 'infra', 'observability', 'sandbox', 'session'];
+const servicePrivateImports = servicePackages.map(name => ({
+  name,
+  pattern: {
+    regex: String.raw`(?:^|/)services/${name}/(?!index(?:\.js)?$)|^(?:\.\.?/)+${name}/(?!index(?:\.js)?$)`,
+    message: `Import from services/${name}/index.js to use the ${name} public API.`,
+  },
+}));
+const outsideServiceImports = servicePrivateImports.map(({ pattern }) => pattern);
+
 export default tseslint.config(
   {
     ignores: ['dist/**', 'node_modules/**', '.history/**', 'coverage/**'],
@@ -38,6 +48,22 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: [...servicePackages.map(name => `src/services/${name}/**`), 'src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: outsideServiceImports }],
+    },
+  },
+  ...servicePackages.map(name => ({
+    files: [`src/services/${name}/**/*.{ts,tsx}`],
+    ignores: ['src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: servicePrivateImports.filter(service => service.name !== name).map(({ pattern }) => pattern),
+      }],
+    },
+  })),
+  {
     // Architecture boundary: tools must never depend on UI or the query loop.
     files: ['src/tools/**/*.{ts,tsx}'],
     rules: {
@@ -45,6 +71,7 @@ export default tseslint.config(
         'error',
         {
           patterns: [
+            ...outsideServiceImports,
             {
               group: ['**/ui/**', '**/ui'],
               message: 'src/tools must not depend on src/ui (architecture boundary).',
@@ -63,7 +90,7 @@ export default tseslint.config(
     // post-turn hooks (src/memory) and query/executors code writing to stdout
     // tear the live render. Route diagnostics through the structured logger
     // (stderr JSON lines) instead: logger.query / logger.memory from
-    // src/services/logger.ts. main.ts and src/commands are legitimate
+    // src/services/infra/index.ts. main.ts and src/commands are legitimate
     // REPL/CLI output and are intentionally outside this override.
     files: [
       'src/query/**/*.{ts,tsx}',
@@ -76,7 +103,7 @@ export default tseslint.config(
         {
           selector: "CallExpression[callee.object.name='console'][callee.property.name='log']",
           message:
-            'console.log is banned under src/query|src/memory|src/executors (ink TUI corruption risk on stdout) — use logger.query/logger.memory from src/services/logger.',
+            'console.log is banned under src/query|src/memory|src/executors (ink TUI corruption risk on stdout) — use logger.query/logger.memory from src/services/infra/index.js.',
         },
       ],
     },

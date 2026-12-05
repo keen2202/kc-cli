@@ -6,7 +6,7 @@ import { classifyLspError, LSPClientManager } from '../../src/lsp/client';
 import { ToolExecutor } from '../../src/executors/toolExecutor';
 import { spyOnLogger, type LoggerSpy } from '../helpers/logger-spy';
 import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
-import type { ToolCall } from '../../src/query/protocol';
+import type { ToolCall } from '../../src/core/conversation.js';
 
 // Environment probe for the soft-skip: the one-time ENOENT hint can only be
 // exercised when the language server binary is genuinely absent. Skipped cases
@@ -52,8 +52,8 @@ describe('O6: LSP connect triage', () => {
 
 // ── Audit write failures ─────────────────────────────────────────────────────
 
-vi.mock('../../src/services/operation-audit-log', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/services/operation-audit-log')>();
+vi.mock('../../src/services/observability/operation-audit-log', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/observability/operation-audit-log')>();
   return {
     ...actual,
     getOperationAuditLog: () => {

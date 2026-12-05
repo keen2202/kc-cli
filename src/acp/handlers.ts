@@ -6,7 +6,7 @@ import { toolRegistry, registerBuiltInTools } from '../tools.js';
 import { initializeState, getState } from '../bootstrap/state.js';
 import type { GlobalState } from '../bootstrap/state.js';
 import { loadConfig } from '../bootstrap/config.js';
-import { VERSION } from '../bootstrap/cli-config.js';
+import { VERSION } from '../utils/version.js';
 import type { AgentEvent } from '../state/types.js';
 import type { StreamEvent } from '../core/events.js';
 import type { LLMProvider } from '../api/capabilities.js';
@@ -65,7 +65,7 @@ export async function handleAgentRun(request: ACPRequest, state: ACPHandlerState
   }
 
   // Use connection-scoped state when available,
-  // falling back to global getState() for backward compatibility
+  // @global-state Older ACP callers omit a connection scope and use the active CLI session.
   const currentState = state.connectionState ?? getState();
 
   const { config } = await loadConfig(currentState.cwd);

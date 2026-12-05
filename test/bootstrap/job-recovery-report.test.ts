@@ -6,10 +6,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { reportJobRecovery } from '../../src/bootstrap/job-recovery-report';
 import { JobLedger } from '../../src/state/job-ledger';
-import { FileBudgetLeaseLedger } from '../../src/services/budget-ledger-file';
+import { FileBudgetLeaseLedger } from '../../src/services/budget/budget-ledger-file';
 import { createJobContract } from '../../src/query/JobContract';
 import { computeJobOutcome } from '../../src/query/JobOutcome';
-import type { JobContract } from '../../src/query/protocol';
+import type { JobContract } from '../../src/core/job.js';
 
 let workspace: string;
 let ledgerRoot: string;

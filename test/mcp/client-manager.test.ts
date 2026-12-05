@@ -1,6 +1,7 @@
 // Tests for MCP Client Manager - tests the real MCPClientManager class
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
+import { version } from '../../package.json';
 
 // Track the most recently spawned process
 let mockChildProcess: any;
@@ -173,6 +174,9 @@ describe('MCPClientManager', () => {
       await new Promise(r => setTimeout(r, 50));
       await connectPromise;
 
+      const [[initializeFrame]] = mockChildProcess.stdin.write.mock.calls;
+      const initialize = JSON.parse(initializeFrame.slice(initializeFrame.indexOf('\r\n\r\n') + 4));
+      expect(initialize).toMatchObject({ method: 'initialize', params: { clientInfo: { name: 'kc-cli', version } } });
       expect(manager.getStatus('s1')).toBe('connected');
       expect(manager.getServerTools('s1')).toHaveLength(2);
       expect(manager.getServerTools('s1')[0].name).toBe('tool1');

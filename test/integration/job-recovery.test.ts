@@ -21,8 +21,8 @@ import {
 import { createJobContract } from '../../src/query/JobContract';
 import { computeJobOutcome } from '../../src/query/JobOutcome';
 import { hashContent } from '../../src/services/workspace-snapshot';
-import { FileBudgetLeaseLedger } from '../../src/services/budget-ledger-file';
-import type { JobContract, JobOutcome } from '../../src/query/protocol';
+import { FileBudgetLeaseLedger } from '../../src/services/budget/budget-ledger-file';
+import type { JobContract, JobOutcome } from '../../src/core/job.js';
 import type { OperationRecord } from '../../src/state/protocol';
 
 let workspace: string;
@@ -229,6 +229,7 @@ describe('job recovery (JT-09)', () => {
     const report = await recoverJob({ ledger: store, jobId: job.jobId, workspaceRoot: workspace });
     expect(report.pendingReservationIds).toEqual(['req-a', 'req-b']);
     expect(report.notes.join('\n')).toContain('no free reset');
+    expect(formatRecoveryLine(report)).toContain('unsettled_reservations=2');
   });
 
   it('refuses to reconcile a ledger from another workspace', async () => {
@@ -275,6 +276,34 @@ describe('job recovery (JT-09)', () => {
     expect(reports.map((report) => report.jobId)).toEqual(['job-b', 'job-c']);
     expect(jobsRequiringAttention(reports)).toEqual([]);
     expect(formatRecoveryLine(reports[0]!)).toContain('job-b');
+  });
+
+  it('distinguishes a recorded deletion from a creation that never happened', async () => {
+    const store = ledger();
+    await runningOperation(store, 'job-delete', {
+      operationId: 'delete-file',
+      fileHashes: { 'deleted.ts': { before: hashOf('previous file'), after: null } },
+    });
+    await runningOperation(store, 'job-create', {
+      operationId: 'create-file',
+      fileHashes: { 'missing.ts': { before: null, after: hashOf('new file') } },
+    });
+    const removed = await recoverJob({ ledger: store, jobId: 'job-delete', workspaceRoot: workspace });
+    const absent = await recoverJob({ ledger: store, jobId: 'job-create', workspaceRoot: workspace });
+    expect(removed.operations).toMatchObject([{ decision: 'applied', matchedAfter: ['deleted.ts'] }]);
+    expect(absent.operations).toMatchObject([{ decision: 'not_executed', matchedBefore: ['missing.ts'] }]);
+  });
+
+  it('filters old and missing ledgers when a recovery timestamp is supplied', async () => {
+    const store = ledger();
+    await store.open(contract('job-old'));
+    await store.open(contract('job-recent'));
+    fs.mkdirSync(store.jobDirectory('job-missing'));
+    const oldTime = new Date('2020-01-01T00:00:00Z');
+    fs.utimesSync(path.join(store.jobDirectory('job-old'), 'ledger.jsonl'), oldTime, oldTime);
+
+    const reports = await recoverWorkspaceJobs({ ledger: store, workspaceRoot: workspace, since: oldTime.getTime() + 60_000 });
+    expect(reports.map(report => report.jobId)).toEqual(['job-recent']);
   });
 
   it('surfaces an incomplete tail as a crash during append without failing recovery', async () => {

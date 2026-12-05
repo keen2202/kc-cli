@@ -88,11 +88,6 @@ export function formatMemoryManifest(entries: MemoryManifestEntry[]): string {
 }
 
 /**
- * Get human-readable age text for a memory file
- */
-export { getAgeText } from '../utils/format.js';
-
-/**
  * Load the MEMORY.md entrypoint file
  */
 export async function loadMemoryEntrypoint(projectHash: string): Promise<string | null> {

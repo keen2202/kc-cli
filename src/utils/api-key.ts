@@ -47,11 +47,3 @@ export function validateApiKey(key: string, provider: LLMProvider): string | nul
 
   return null;
 }
-
-/**
- * Check if an API key appears to be set (non-empty, reasonable length).
- * Does NOT validate provider-specific format — use validateApiKey for that.
- */
-export function hasApiKey(key: string | undefined): boolean {
-  return !!(key && key.trim().length >= 8);
-}

@@ -1,38 +1,16 @@
 {
-  "generatedAt": "2026-12-01T16:30:03.529Z",
-  "sourceFiles": 289,
-  "sourceLines": 61310,
+  "generatedAt": "2026-12-05T08:41:46.011Z",
+  "sourceFiles": 335,
+  "sourceLines": 62006,
   "cycles": {
-    "count": 16,
-    "list": [
-      "acp/handlers.ts -> tools.ts -> tools/WebFetchTool/index.ts -> bootstrap/cli-config.ts -> acp/index.ts -> acp/server.ts",
-      "api/prompts/instruction-surfaces.ts -> api/prompts/prompt-builder.ts",
-      "lsp/tool-impl.ts -> lsp/tool.ts",
-      "memory/integration.ts -> memory/memoryExtraction.ts -> state/types.ts -> state/protocol.ts -> state/events.ts -> orchestrator/protocol.ts -> query/protocol.ts",
-      "orchestrator/protocol.ts -> state/events.ts",
-      "orchestrator/protocol.ts -> state/types.ts -> state/protocol.ts -> state/events.ts",
-      "orchestrator/team-create-impl.ts -> orchestrator/team-create-tool.ts",
-      "services/sandbox-docker.ts -> services/sandbox.ts",
-      "services/sandbox-probe.ts -> services/sandbox.ts",
-      "services/sandbox-profiles.ts -> services/sandbox.ts",
-      "services/sandbox-windows.ts -> services/sandbox.ts",
-      "state/events.ts -> state/protocol.ts",
-      "tools.ts -> tools/AgentTool/index.ts -> tools/AgentTool/impl.ts",
-      "tools/AgentTool/impl.ts -> tools/AgentTool/index.ts",
-      "tools/SqlTool/impl.ts -> tools/SqlTool/index.ts",
-      "tools/protocol.ts -> tools/registry.ts"
-    ]
+    "count": 0,
+    "list": []
   },
-  "layeringViolations": [
-    {
-      "edge": "state -> orchestrator",
-      "count": 1
-    }
-  ],
+  "layeringViolations": [],
   "fanInTop": [
     {
-      "file": "services/logger.ts",
-      "importers": 65
+      "file": "services/infra/index.ts",
+      "importers": 72
     },
     {
       "file": "tools/protocol.ts",
@@ -40,15 +18,19 @@
     },
     {
       "file": "permissions/protocol.ts",
-      "importers": 44
-    },
-    {
-      "file": "utils/errors.ts",
-      "importers": 29
+      "importers": 49
     },
     {
       "file": "core/conversation.ts",
-      "importers": 29
+      "importers": 41
+    },
+    {
+      "file": "utils/errors.ts",
+      "importers": 33
+    },
+    {
+      "file": "core/job.ts",
+      "importers": 28
     },
     {
       "file": "Tool.ts",
@@ -56,63 +38,113 @@
     },
     {
       "file": "state/types.ts",
-      "importers": 27
+      "importers": 25
     },
     {
-      "file": "query/protocol.ts",
-      "importers": 19
+      "file": "ui/view-protocol.ts",
+      "importers": 23
     },
     {
       "file": "bootstrap/state.ts",
-      "importers": 16
+      "importers": 20
     },
     {
       "file": "api/capabilities.ts",
-      "importers": 14
+      "importers": 17
     },
     {
-      "file": "core/job.ts",
-      "importers": 11
+      "file": "permissions/decisions.ts",
+      "importers": 16
     },
     {
-      "file": "ui/hooks/useTheme.tsx",
-      "importers": 11
-    },
-    {
-      "file": "ui/theme.ts",
-      "importers": 11
+      "file": "services/budget/index.ts",
+      "importers": 15
     },
     {
       "file": "query/QueryEngine.ts",
-      "importers": 10
+      "importers": 13
     },
     {
-      "file": "services/cache/index.ts",
-      "importers": 10
+      "file": "services/execution-env.ts",
+      "importers": 13
+    }
+  ],
+  "fanOutTop": [
+    {
+      "file": "query/QueryEngine.ts",
+      "dependencies": 37
+    },
+    {
+      "file": "ui/components/AppRoot.tsx",
+      "dependencies": 32
+    },
+    {
+      "file": "tools.ts",
+      "dependencies": 25
+    },
+    {
+      "file": "bootstrap/Bootstrap.ts",
+      "dependencies": 24
+    },
+    {
+      "file": "query/QueryEngineStreaming.ts",
+      "dependencies": 23
+    },
+    {
+      "file": "executors/toolExecutor.ts",
+      "dependencies": 21
+    },
+    {
+      "file": "main.ts",
+      "dependencies": 21
+    },
+    {
+      "file": "orchestrator/agent-orchestrator.ts",
+      "dependencies": 17
+    },
+    {
+      "file": "query/JobLifecycle.ts",
+      "dependencies": 16
+    },
+    {
+      "file": "memory/memoryExtraction.ts",
+      "dependencies": 15
+    },
+    {
+      "file": "orchestrator/backends/in-process.ts",
+      "dependencies": 15
+    },
+    {
+      "file": "query/QueryEngineExecution.ts",
+      "dependencies": 14
+    },
+    {
+      "file": "ui/hooks/useCommandRouter.ts",
+      "dependencies": 14
+    },
+    {
+      "file": "bootstrap/init-sequence.ts",
+      "dependencies": 13
+    },
+    {
+      "file": "query/QueryEngineCompaction.ts",
+      "dependencies": 12
     }
   ],
   "largeFiles": {
-    "count": 29,
+    "count": 24,
     "top": [
       {
-        "file": "query/QueryEngine.ts",
-        "lines": 2110
-      },
-      {
-        "file": "ui/components/AppRoot.tsx",
-        "lines": 1406
-      },
-      {
         "file": "executors/toolExecutor.ts",
-        "lines": 1137
+        "lines": 890
       },
       {
-        "file": "bootstrap/job-readiness.ts",
-        "lines": 963
+        "file": "query/QueryEngine.ts",
+        "lines": 862
       },
       {
         "file": "memory/memoryExtraction.ts",
-        "lines": 859
+        "lines": 858
       },
       {
         "file": "api/capabilities.ts",
@@ -120,112 +152,125 @@
       },
       {
         "file": "orchestrator/agent-orchestrator.ts",
-        "lines": 815
-      },
-      {
-        "file": "bootstrap/Bootstrap.ts",
-        "lines": 748
-      },
-      {
-        "file": "bootstrap/config.ts",
-        "lines": 740
+        "lines": 818
       },
       {
         "file": "orchestrator/backends/in-process.ts",
-        "lines": 654
+        "lines": 655
       },
       {
         "file": "main.ts",
-        "lines": 640
+        "lines": 645
       },
       {
         "file": "orchestrator/workspace-lease.ts",
         "lines": 588
+      },
+      {
+        "file": "permissions/engine.ts",
+        "lines": 579
+      },
+      {
+        "file": "core/job-contract.ts",
+        "lines": 566
+      },
+      {
+        "file": "api/BaseApiClient.ts",
+        "lines": 552
+      },
+      {
+        "file": "bootstrap/Bootstrap.ts",
+        "lines": 532
       }
     ]
   },
   "longFunctions": {
-    "count": 28,
+    "count": 22,
     "top": [
       {
         "file": "ui/components/AppRoot.tsx",
         "name": "AppOpenCode",
-        "start": 241,
-        "lines": 1135
-      },
-      {
-        "file": "bootstrap/Bootstrap.ts",
-        "name": "compose",
-        "start": 267,
-        "lines": 479
-      },
-      {
-        "file": "bootstrap/job-readiness.ts",
-        "name": "evaluateJobReadiness",
-        "start": 245,
-        "lines": 433
-      },
-      {
-        "file": "ui/hooks/useStreamingEvents.ts",
-        "name": "useStreamingEvents",
-        "start": 55,
-        "lines": 416
-      },
-      {
-        "file": "query/QueryEngine.ts",
-        "name": "submitMessage",
-        "start": 1051,
-        "lines": 326
-      },
-      {
-        "file": "bootstrap/config.ts",
-        "name": "loadEnvConfig",
-        "start": 450,
-        "lines": 253
-      },
-      {
-        "file": "executors/controlledCommand.ts",
-        "name": "executeControlledCommand",
-        "start": 268,
-        "lines": 187
-      },
-      {
-        "file": "query/QueryEngine.ts",
-        "name": "constructor",
-        "start": 272,
-        "lines": 177
-      },
-      {
-        "file": "bootstrap/init-sequence.ts",
-        "name": "runAgent",
-        "start": 60,
-        "lines": 170
-      },
-      {
-        "file": "query/QueryEngineDecision.ts",
-        "name": "decide",
-        "start": 73,
-        "lines": 169
+        "start": 49,
+        "lines": 166
       },
       {
         "file": "main.ts",
         "name": "handleCommand",
-        "start": 390,
-        "lines": 155
+        "start": 393,
+        "lines": 157
       },
       {
         "file": "memory/memoryExtraction.ts",
         "name": "extractMemoriesHybrid",
-        "start": 677,
+        "start": 676,
         "lines": 143
+      },
+      {
+        "file": "query/QueryEngineExecution.ts",
+        "name": "executeToolCalls",
+        "start": 81,
+        "lines": 141
+      },
+      {
+        "file": "orchestrator/team-create-impl.ts",
+        "name": "executeTeamCreate",
+        "start": 18,
+        "lines": 136
+      },
+      {
+        "file": "query/QueryEngine.ts",
+        "name": "constructor",
+        "start": 153,
+        "lines": 135
+      },
+      {
+        "file": "query/QueryEngineStreaming.ts",
+        "name": "run",
+        "start": 151,
+        "lines": 124
+      },
+      {
+        "file": "api/capabilities.ts",
+        "name": "resolveProviderModelSelection",
+        "start": 732,
+        "lines": 120
+      },
+      {
+        "file": "query/QueryEngineTurnControl.ts",
+        "name": "afterStreamingTurn",
+        "start": 87,
+        "lines": 119
+      },
+      {
+        "file": "memory/relevanceSearch.ts",
+        "name": "calculateRelevanceScoreInner",
+        "start": 151,
+        "lines": 117
+      },
+      {
+        "file": "tools/SqlTool/impl.ts",
+        "name": "executeSql",
+        "start": 234,
+        "lines": 117
+      },
+      {
+        "file": "state/job-retention.ts",
+        "name": "pruneJobLedgers",
+        "start": 116,
+        "lines": 111
       }
     ]
   },
   "clone": {
     "windowLines": 6,
-    "groups": 124,
-    "coveredLines": 990,
-    "totalNormalisedLines": 32707,
-    "ratioPct": 3
+    "groups": 101,
+    "coveredLines": 793,
+    "totalNormalisedLines": 33586,
+    "ratioPct": 2.4
+  },
+  "knip": {
+    "unusedFiles": 0,
+    "unusedValueExports": 2,
+    "unresolvedImports": 0
   }
 }

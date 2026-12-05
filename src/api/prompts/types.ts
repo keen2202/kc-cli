@@ -2,6 +2,19 @@
 
 export type TaskType = 'code-gen' | 'debugging' | 'refactoring' | 'documentation' | 'creative' | 'general';
 
+export interface ConversationContext {
+  taskType?: TaskType;
+  workspaceContext?: string;
+  additionalInstructions?: string;
+  /** Language-specific build/test command info */
+  languageInfo?: {
+    language: string;
+    buildCommands: string[];
+    testCommands: string[];
+    lintCommands: string[];
+  };
+}
+
 export interface PromptTemplate {
   /** Base system prompt for this provider */
   system: string;

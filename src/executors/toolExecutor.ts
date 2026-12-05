@@ -2,7 +2,6 @@
 
 import { randomBytes, createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import type { ToolCall, ToolResult } from '../core/conversation.js';
 import type { ToolDefinition, ToolUseContext, UserInteractionHandler } from '../tools/protocol.js';
 import type {
@@ -10,7 +9,6 @@ import type {
   PermissionAskDecision,
   UIPermissionRequest,
   UIPermissionRequestHandler,
-  FilePatchPreview,
 } from '../permissions/protocol.js';
 import type { ToolExecutionState } from '../state/types.js';
 import type { PluginHooks } from '../plugins/types.js';
@@ -18,20 +16,18 @@ import { hasPermissionsToUseTool } from '../permissions/engine.js';
 import { isReadOnlyBashCommand } from '../permissions/readonlyCommands.js';
 import { getState } from '../bootstrap/state.js';
 import type { AgentToolRestriction } from '../orchestrator/protocol.js';
-import { SandboxManager } from '../services/sandbox.js';
-import { mergeSandboxPolicy } from '../services/sandbox-policy.js';
+import { mergeSandboxPolicy, SandboxManager } from '../services/sandbox/index.js';
 import { createLocalExecutionEnv } from '../services/execution-env-local.js';
 import type { ExecutionEnv } from '../services/execution-env.js';
 import { Semaphore } from '../utils/semaphore.js';
 import { DEFAULT_TOOL_TIMEOUT_MS } from '../constants.js';
 import { getErrorMessage } from '../utils/errors.js';
-import { redactTruncated } from '../utils/redact.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { classifyToolError } from '../services/error-classifier.js';
-import { getOperationAuditLog } from '../services/operation-audit-log.js';
 import { evaluateJobToolScope } from '../utils/jobScope.js';
 import { executeOperation } from './operationExecutor.js';
-import { applyTextEdits, type TextEdit } from '../tools/shared/file-edits.js';
+import { ToolOperationAudit } from './toolOperationAudit.js';
+import { buildDiffPreview, describeToolInputDetails, extractContentForPermission } from './toolPermissionInput.js';
 
 /**
  * Key used to mark tool input that has already had its command
@@ -127,105 +123,6 @@ const DEFAULT_GLOBAL_TOOL_CONCURRENCY = Math.max(4, os.cpus().length);
 export const GLOBAL_TOOL_SEMAPHORE = new Semaphore(DEFAULT_GLOBAL_TOOL_CONCURRENCY);
 
 /**
- * T6 (M1): high-risk tools whose executions are recorded to the unified
- * operation audit log (writes/deletes, command and network tools). Read-only
- * tools (FileRead/Grep/Glob/…) are intentionally excluded to avoid noise.
- */
-const AUDITED_TOOLS = new Set<string>([
-  'FileWrite', 'FileEdit', 'FileRestore', 'Bash', 'Run', 'Sql', 'WebFetch', 'Git',
-]);
-
-/**
- * Build a short, content-free summary of a tool's input for the audit log.
- * Only the operation target (path/command/url/args) is surfaced — never file
- * content — and the caller redacts + length-caps the result.
- */
-function summarizeToolInput(toolName: string, input: Record<string, unknown>): string {
-  switch (toolName) {
-    case 'Bash':
-    case 'Run':
-      return String(input.command ?? '');
-    case 'FileWrite':
-      return String(input.path ?? '');
-    case 'FileEdit':
-      return String(input.file_path ?? '');
-    case 'FileRestore':
-      return `${String(input.action ?? '')} ${String(input.file ?? '')}`.trim();
-    case 'Sql':
-      return String(input.query ?? '');
-    case 'WebFetch':
-      return String(input.url ?? '');
-    case 'Git':
-      return String(input.args ?? '');
-    default:
-      return '';
-  }
-}
-
-/** Longest operation detail surfaced to the confirmation dialog. */
-const PERMISSION_DETAILS_MAX = 4000;
-
-/**
- * Build the full, untruncated operation detail shown when the user expands a
- * pending authorization to review exactly what will run. Unlike
- * `summarizeToolInput` (a one-line, length-capped target), this surfaces the
- * complete command / query / argument list plus any other scalar inputs, so
- * the user can make an informed decision. File content is intentionally left
- * to the diff preview; only operation targets/arguments appear here.
- */
-function describeToolInputDetails(toolName: string, input: Record<string, unknown>): string | undefined {
-  const lines: string[] = [];
-  const add = (label: string, value: unknown): void => {
-    if (value === undefined || value === null) return;
-    const text = typeof value === 'string' ? value : JSON.stringify(value);
-    if (text.trim() === '') return;
-    lines.push(`${label}: ${text}`);
-  };
-
-  switch (toolName) {
-    case 'Bash':
-    case 'Run':
-      if (String(input.command ?? '').trim()) lines.push(`Command:\n${String(input.command)}`);
-      add('Working dir', input.cwd);
-      add('Timeout (ms)', input.timeout);
-      break;
-    case 'FileWrite':
-      add('File', input.path);
-      add('Append', input.append);
-      break;
-    case 'FileEdit':
-      add('File', input.file_path);
-      if (Array.isArray(input.edits)) add('Edits', input.edits.length);
-      break;
-    case 'FileRestore':
-      add('Action', input.action);
-      add('File', input.file);
-      break;
-    case 'Sql':
-      if (String(input.query ?? '').trim()) lines.push(`Query:\n${String(input.query)}`);
-      break;
-    case 'WebFetch':
-      add('URL', input.url);
-      break;
-    case 'Git':
-      add('Args', input.args);
-      break;
-    default: {
-      // Unknown tool: surface every scalar argument so nothing is hidden.
-      for (const [key, value] of Object.entries(input)) {
-        if (typeof value !== 'object' || value === null) add(key, value);
-      }
-    }
-  }
-
-  if (lines.length === 0) return undefined;
-  const text = lines.join('\n');
-  return text.length > PERMISSION_DETAILS_MAX
-    ? text.slice(0, PERMISSION_DETAILS_MAX) + '\n… (truncated)'
-    : text;
-}
-
-/**
  * T23: live tool lookup for tools registered AFTER executor construction
  * (e.g. background MCP connections registering into the shared tool registry).
  * Injected rather than imported so executors keep no dependency on tools/.
@@ -264,6 +161,7 @@ export class ToolExecutor {
   private concurrencySemaphore: Semaphore;
   private executionEnv: ExecutionEnv;
   private readonly defaultTimeoutMs = DEFAULT_TOOL_TIMEOUT_MS;
+  private readonly audit = new ToolOperationAudit();
 
   // Optional tool block check for defense-in-depth phase restrictions
   private toolBlockCheck: ((toolName: string) => string | null) | null = null;
@@ -350,7 +248,7 @@ export class ToolExecutor {
   ): Promise<ToolResult> {
     const startTime = Date.now();
     const result = await this.executeSingleImpl(toolCall, context);
-    this.recordOperationAudit(toolCall, result, startTime);
+    this.audit.record(toolCall, result, startTime);
     return result;
   }
 
@@ -450,79 +348,9 @@ export class ToolExecutor {
         }
       }
 
-      // 3. Permission check on the FINAL input (after plugin preToolUse), not
-      // the original toolCall. Previously a hook could swap the target and the
-      // permission engine still saw the old path/command.
-      const permissionResult = await this.checkPermission(
-        { ...toolCall, input: effectiveInput },
-        tool,
-        context,
-      );
-      if (permissionResult.behavior === 'deny') {
-        return {
-          toolCallId: toolCall.id,
-          output: `Permission denied: ${permissionResult.message}`,
-          isError: true,
-        };
-      }
-
-      // A permission grant may not rewrite the operation input after review.
-      // Plugin preToolUse is the supported mutation point (already re-checked
-      // above); a rewritten grant is rejected rather than executed unchecked.
-      if (
-        permissionResult.behavior === 'allow'
-        && permissionResult.updatedInput
-        && JSON.stringify(permissionResult.updatedInput) !== JSON.stringify(effectiveInput)
-      ) {
-        return {
-          toolCallId: toolCall.id,
-          output: `Permission grant for '${toolCall.toolName}' attempted to rewrite the reviewed input; rejected.`,
-          isError: true,
-        };
-      }
-
-      // 3a. Interactive authorization for 'ask' decisions.
-      // When a UI handler is registered, the user explicitly approves or denies
-      // each 'ask'. Without a handler (headless: ACP/IM/programmatic), T1's
-      // fail-safe policy applies — default 'deny' so we never silently proceed.
-      if (permissionResult.behavior === 'ask') {
-        const isEditTool = toolCall.toolName === 'FileWrite' || toolCall.toolName === 'FileEdit';
-        // acceptEdits mode approves file writes/edits without prompting (kept
-        // for both interactive and headless paths).
-        const autoAcceptEdits = isEditTool && this.getPermissionMode() === 'acceptEdits';
-        if (!autoAcceptEdits) {
-          if (this.permissionRequestHandler) {
-            const request: UIPermissionRequest = {
-              toolName: toolCall.toolName,
-              inputSummary: permissionResult.message,
-              details: describeToolInputDetails(
-                toolCall.toolName,
-                effectiveInput as Record<string, unknown>,
-              ),
-              diffs: await this.buildDiffPreview(toolCall.toolName, effectiveInput, context),
-            };
-            const decision = await this.permissionRequestHandler(request);
-            if (decision === 'deny') {
-              return {
-                toolCallId: toolCall.id,
-                output: `Permission denied by user: ${toolCall.toolName}`,
-                isError: true,
-              };
-            }
-            if (decision === 'allow_always') {
-              this.addSessionAllowRule(toolCall.toolName);
-            }
-            // 'allow' / 'allow_always' fall through to execution.
-          } else {
-            // T1 (H1): no interactive handler → fail-safe by policy.
-            const failSafe = this.resolveNoninteractiveAsk(toolCall, permissionResult);
-            if (failSafe) {
-              return failSafe;
-            }
-            // 'allow' / 'proceed' fall through to execution (explicit opt-in).
-          }
-        }
-      }
+      // Authorize the final input after the plugin hook and scope re-check.
+      const denied = await this.authorizeToolCall({ ...toolCall, input: effectiveInput }, tool, context);
+      if (denied) return denied;
 
       // 3b. Check sandbox requirement for command-based tools
       const sandboxDecision = this.sandboxManager.shouldSandboxTool(toolCall.toolName);
@@ -622,78 +450,10 @@ export class ToolExecutor {
     }
   }
 
-  /**
-   * T6 (M1): record a high-risk tool operation to the unified audit log.
-   * Best-effort and never throws — but failures are counted and logged (O6):
-   * a silently missing audit trail cannot be reconstructed after the fact.
-   */
-  private auditFailureCount = 0;
-
   /** Number of failed audit writes since executor creation (diagnostics). */
   getAuditFailureCount(): number {
-    return this.auditFailureCount;
+    return this.audit.failureCount;
   }
-
-  private recordOperationAudit(toolCall: ToolCall, result: ToolResult, startTime: number): void {
-    if (!AUDITED_TOOLS.has(toolCall.toolName)) return;
-    try {
-      const metadata = (result.metadata ?? {}) as Record<string, unknown>;
-      getOperationAuditLog().record({
-        sessionId: this.getSessionIdSafe(),
-        tool: toolCall.toolName,
-        inputSummary: summarizeToolInput(
-          toolCall.toolName,
-          toolCall.input as Record<string, unknown>,
-        ),
-        permissionDecision: this.classifyAuditDecision(result),
-        sandboxed: metadata.sandboxed === true,
-        isError: result.isError === true,
-        durationMs: Date.now() - startTime,
-        backupPath: typeof metadata.backupPath === 'string' ? metadata.backupPath : undefined,
-        timedOut: result.timedOut === true ? true : undefined,
-      });
-    } catch (error) {
-      // Auditing is best-effort; swallow the error but leave a trace.
-      this.auditFailureCount++;
-      logger.audit.warn('operation audit record failed', {
-        toolName: toolCall.toolName,
-        sessionId: this.getSessionIdSafe(),
-        failureCount: this.auditFailureCount,
-        reason: redactTruncated(getErrorMessage(error)),
-      });
-    }
-  }
-
-  /** Classify the permission-gate outcome from the tool result output. */
-  private classifyAuditDecision(result: ToolResult): 'allow' | 'deny' {
-    const out = typeof result.output === 'string' ? result.output : '';
-    if (
-      result.isError &&
-      (out.startsWith('Permission denied') ||
-        out.includes('requires sandbox but no sandbox backend'))
-    ) {
-      return 'deny';
-    }
-    return 'allow';
-  }
-
-  /** Read the active session ID, defaulting to 'unknown' when state is absent. */
-  private getSessionIdSafe(): string {
-    try {
-      return getState().sessionId;
-    } catch (error) {
-      // O6: the 'unknown' fallback is intentional (state can be absent in narrow
-      // harnesses) — but it must not be silent. Warn once, not per audit entry.
-      if (!this.sessionIdFallbackWarned) {
-        this.sessionIdFallbackWarned = true;
-        logger.audit.warn('audit session id unavailable — recording as "unknown"', {
-          reason: getErrorMessage(error),
-        });
-      }
-      return 'unknown';
-    }
-  }
-  private sessionIdFallbackWarned = false;
 
   /**
    * Execute tool with timeout protection using AbortSignal.
@@ -850,32 +610,12 @@ export class ToolExecutor {
   }
 
   /**
-   * Extract content string from tool input for permission matching
-   */
-  private extractContentForPermission(toolName: string, input: Record<string, unknown>): string | undefined {
-    // Extract the most relevant string for content-based permission rules
-    switch (toolName) {
-      case 'Bash':
-        return input.command as string;
-      case 'FileRead':
-      case 'FileWrite':
-      case 'Glob':
-      case 'Grep':
-        return input.path as string;
-      case 'Git':
-        return input.args as string;
-      default:
-        return undefined;
-    }
-  }
-
-  /**
    * Batch permission check for multiple tool calls
    * Returns permission results for all tools before execution
    */
   async batchPermissionCheck(
     toolCalls: ToolCall[],
-    context: ToolUseContext
+    _context: ToolUseContext
   ): Promise<PermissionResult[]> {
     const results: PermissionResult[] = [];
 
@@ -889,16 +629,81 @@ export class ToolExecutor {
         continue;
       }
 
-      const permission = await hasPermissionsToUseTool(toolCall.toolName, toolCall.input, {
-        toolCheckPermissions: createPermissionAdapter(tool),
-        content: this.extractContentForPermission(toolCall.toolName, toolCall.input),
-        config: this.permissionConfig,
-      });
-
-      results.push(permission);
+      results.push(await this.checkPermission(toolCall, tool));
     }
 
     return results;
+  }
+
+  private async authorizeToolCall(
+    toolCall: ToolCall,
+    tool: ToolDefinition,
+    context: ToolUseContext,
+  ): Promise<ToolResult | null> {
+    const permissionResult = await this.checkPermission(toolCall, tool);
+    if (permissionResult.behavior === 'deny') {
+      return {
+        toolCallId: toolCall.id,
+        output: `Permission denied: ${permissionResult.message}`,
+        isError: true,
+      };
+    }
+
+    // A permission grant may not rewrite the operation input after review.
+    // Plugin preToolUse is the supported mutation point (already re-checked
+    // above); a rewritten grant is rejected rather than executed unchecked.
+    if (
+      permissionResult.behavior === 'allow'
+      && permissionResult.updatedInput
+      && JSON.stringify(permissionResult.updatedInput) !== JSON.stringify(toolCall.input)
+    ) {
+      return {
+        toolCallId: toolCall.id,
+        output: `Permission grant for '${toolCall.toolName}' attempted to rewrite the reviewed input; rejected.`,
+        isError: true,
+      };
+    }
+
+    // 3a. Interactive authorization for 'ask' decisions.
+    // When a UI handler is registered, the user explicitly approves or denies
+    // each 'ask'. Without a handler (headless: ACP/IM/programmatic), T1's
+    // fail-safe policy applies — default 'deny' so we never silently proceed.
+    if (permissionResult.behavior === 'ask') {
+      const isEditTool = toolCall.toolName === 'FileWrite' || toolCall.toolName === 'FileEdit';
+      // acceptEdits mode approves file writes/edits without prompting (kept
+      // for both interactive and headless paths).
+      const autoAcceptEdits = isEditTool && this.getPermissionMode() === 'acceptEdits';
+      if (!autoAcceptEdits) {
+        if (this.permissionRequestHandler) {
+          const request: UIPermissionRequest = {
+            toolName: toolCall.toolName,
+            inputSummary: permissionResult.message,
+            details: describeToolInputDetails(toolCall.toolName, toolCall.input),
+            diffs: await buildDiffPreview(toolCall.toolName, toolCall.input, context, this.executionEnv),
+          };
+          const decision = await this.permissionRequestHandler(request);
+          if (decision === 'deny') {
+            return {
+              toolCallId: toolCall.id,
+              output: `Permission denied by user: ${toolCall.toolName}`,
+              isError: true,
+            };
+          }
+          if (decision === 'allow_always') {
+            this.addSessionAllowRule(toolCall.toolName);
+          }
+          // 'allow' / 'allow_always' fall through to execution.
+        } else {
+          // T1 (H1): no interactive handler → fail-safe by policy.
+          const failSafe = this.resolveNoninteractiveAsk(toolCall, permissionResult);
+          if (failSafe) {
+            return failSafe;
+          }
+          // 'allow' / 'proceed' fall through to execution (explicit opt-in).
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -907,11 +712,10 @@ export class ToolExecutor {
   private async checkPermission(
     toolCall: ToolCall,
     tool: ToolDefinition,
-    context: ToolUseContext
   ): Promise<PermissionResult> {
     return await hasPermissionsToUseTool(toolCall.toolName, toolCall.input, {
       toolCheckPermissions: createPermissionAdapter(tool),
-      content: this.extractContentForPermission(toolCall.toolName, toolCall.input),
+      content: extractContentForPermission(toolCall.toolName, toolCall.input),
       config: this.permissionConfig,
     });
   }
@@ -1030,6 +834,7 @@ export class ToolExecutor {
   /** Current permission mode from global state (defaults to 'default'). */
   private getPermissionMode(): string {
     try {
+      // @global-state Approval handling observes the current operator-selected mode.
       return getState().permissionMode;
     } catch {
       return 'default';
@@ -1045,49 +850,6 @@ export class ToolExecutor {
     if (!this.permissionConfig.alwaysAllowRules) this.permissionConfig.alwaysAllowRules = [];
     if (!this.permissionConfig.alwaysAllowRules.includes(toolName)) {
       this.permissionConfig.alwaysAllowRules.push(toolName);
-    }
-  }
-
-  /**
-   * Build a diff preview for write-capable tools (FileWrite/FileEdit) so the
-   * authorization dialog can show the user exactly what will change. Returns
-   * undefined for tools that do not produce a file diff, or on read failure.
-   */
-  private async buildDiffPreview(
-    toolName: string,
-    input: Record<string, unknown>,
-    context: ToolUseContext,
-  ): Promise<FilePatchPreview[] | undefined> {
-    try {
-      const fs = (context.env ?? this.executionEnv).fs;
-      if (toolName === 'FileWrite') {
-        const rel = input.path as string;
-        if (!rel) return undefined;
-        const filePath = path.resolve(context.cwd, rel);
-        const exists = await fs.exists(filePath);
-        const existing = exists ? await fs.readFile(filePath, 'utf-8') : null;
-        const append = input.append === true;
-        const content = String(input.content ?? '');
-        return [{
-          filePath: rel,
-          oldContent: existing,
-          newContent: append ? (existing ?? '') + content : content,
-        }];
-      }
-      if (toolName === 'FileEdit') {
-        const rel = input.file_path as string;
-        if (!rel) return undefined;
-        const filePath = path.resolve(context.cwd, rel);
-        if (!(await fs.exists(filePath))) return undefined;
-        const oldContent = await fs.readFile(filePath, 'utf-8');
-        const edited = applyTextEdits(oldContent, input.edits as TextEdit[]);
-        if ('error' in edited) return undefined;
-        return [{ filePath: rel, oldContent, newContent: edited.content }];
-      }
-      return undefined;
-    } catch {
-      // Best-effort preview: never block authorization on a read error.
-      return undefined;
     }
   }
 

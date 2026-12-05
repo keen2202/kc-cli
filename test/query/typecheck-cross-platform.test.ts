@@ -17,7 +17,7 @@
  * functions (extracted from QueryEngine); they are the security contract under
  * test and are imported directly here.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -27,7 +27,6 @@ import {
   verifyTypeCheckBeforeExit,
 } from '../../src/query/QueryEngineVerification';
 import type { PatchGuaranteeConfig } from '../../src/query/protocol';
-import { initializeState, updateState } from '../../src/bootstrap/state';
 
 function makePgConfig(overrides: Partial<PatchGuaranteeConfig> = {}): PatchGuaranteeConfig {
   return {
@@ -50,11 +49,6 @@ function makeTempDir(): string {
   tempDirs.push(dir);
   return dir;
 }
-
-beforeEach(() => {
-  // Default cwd = the real project root, so `npx tsc` resolves its local binary.
-  initializeState();
-});
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
@@ -95,20 +89,18 @@ describe('T5: isStaticCommandSafe (runner allowlist + injection guard)', () => {
 describe('T5: resolveTypeCheckCommand', () => {
   it('prefers an explicit config command and trims whitespace', () => {
     expect(
-      resolveTypeCheckCommand(makePgConfig({ typeCheckCommand: '  npx tsc --noEmit  ' })),
+      resolveTypeCheckCommand(makePgConfig({ typeCheckCommand: '  npx tsc --noEmit  ' }), process.cwd()),
     ).toBe('npx tsc --noEmit');
   });
 
   it('returns empty string when no command resolves (no project markers)', () => {
-    updateState({ cwd: makeTempDir() }); // empty dir → no language detected
-    expect(resolveTypeCheckCommand(makePgConfig())).toBe('');
+    expect(resolveTypeCheckCommand(makePgConfig(), makeTempDir())).toBe('');
   });
 });
 
 describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('returns typecheck_not_found (gives way) when no command resolves', async () => {
-    updateState({ cwd: makeTempDir() });
-    const result = await verifyTypeCheckBeforeExit(makePgConfig());
+    const result = await verifyTypeCheckBeforeExit(makePgConfig(), makeTempDir());
     expect(result.canExit).toBe(true);
     expect(result.reason).toBe('typecheck_not_found');
   });
@@ -116,6 +108,7 @@ describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('rejects an unsafe command as typecheck_not_found (never executed)', async () => {
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'tsc; echo pwned' }),
+      process.cwd(),
     );
     expect(result.canExit).toBe(true);
     expect(result.reason).toBe('typecheck_not_found');
@@ -124,6 +117,7 @@ describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('runs the command on this platform and passes on exit 0 (cross-platform proof)', async () => {
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'npx tsc --version' }),
+      process.cwd(),
     );
     expect(result.reason).toBe('typecheck_pass');
     expect(result.canExit).toBe(true);
@@ -132,6 +126,7 @@ describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('blocks exit on non-zero exit and returns failure details', async () => {
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'npx tsc -p tsconfig.doesnotexist.json' }),
+      process.cwd(),
     );
     expect(result.reason).toBe('typecheck_fail');
     expect(result.canExit).toBe(false);
@@ -142,6 +137,7 @@ describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('gives way on timeout without misreporting pass/fail', async () => {
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'npx tsc --noEmit', verificationTimeout: 0.1 }),
+      process.cwd(),
     );
     expect(result.reason).toBe('timeout');
     expect(result.canExit).toBe(true);
@@ -150,18 +146,20 @@ describe('T5: verifyTypeCheckBeforeExit classification', () => {
   it('gives way on spawn/infra failure by default (typecheck_infra_error)', async () => {
     // A non-existent cwd makes spawn emit ENOENT (an infrastructure failure),
     // distinct from a genuine type error.
-    updateState({ cwd: path.join(os.tmpdir(), 'kc-nonexistent-' + Date.now()) });
+    const cwd = path.join(makeTempDir(), 'missing');
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'tsc' }),
+      cwd,
     );
     expect(result.reason).toBe('typecheck_infra_error');
     expect(result.canExit).toBe(true);
   });
 
   it('blocks exit on spawn/infra failure when typeCheckStrict is set', async () => {
-    updateState({ cwd: path.join(os.tmpdir(), 'kc-nonexistent-' + Date.now()) });
+    const cwd = path.join(makeTempDir(), 'missing');
     const result = await verifyTypeCheckBeforeExit(
       makePgConfig({ typeCheckCommand: 'tsc', typeCheckStrict: true }),
+      cwd,
     );
     expect(result.reason).toBe('typecheck_infra_error');
     expect(result.canExit).toBe(false);

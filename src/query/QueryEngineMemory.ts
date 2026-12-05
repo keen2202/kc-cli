@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // QueryEngine memory integration module
 
 import { MemoryIntegration, createMemoryIntegration } from '../memory/integration.js';

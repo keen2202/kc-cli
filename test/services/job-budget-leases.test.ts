@@ -10,7 +10,7 @@ import {
   fromMicroUsd,
   supportsStrictDollar,
   toMicroUsd,
-} from '../../src/services/budget-leases';
+} from '../../src/services/budget/budget-leases';
 
 describe('micro-USD arithmetic', () => {
   it('rounds conservatively upward and round-trips', () => {

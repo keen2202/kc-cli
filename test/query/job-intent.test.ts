@@ -15,10 +15,10 @@ import {
   parseJobContractSuggestion,
   type JobScopeDraft,
 } from '../../src/query/JobContract';
-import type { JobContract } from '../../src/query/protocol';
+import type { JobContract } from '../../src/core/job.js';
 import { inferJobIntent } from '../../src/api/prompts/task-prompts';
 import { DecisionGates, type DecisionContext } from '../../src/query/QueryEngineDecision';
-import type { AssistantMessage } from '../../src/query/protocol';
+import type { AssistantMessage } from '../../src/core/conversation.js';
 import { createLocalExecutionEnv } from '../../src/services/execution-env-local';
 import { tool as FileWriteTool } from '../../src/tools/FileWriteTool/index';
 

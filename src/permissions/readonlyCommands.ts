@@ -58,7 +58,7 @@ function stripDoubleQuotedStrings(input: string): string {
  * Read-only bash command patterns
  * These commands do not modify the filesystem and are safe to auto-allow
  */
-export const READONLY_BASH_PATTERNS: RegExp[] = [
+const READONLY_BASH_PATTERNS: RegExp[] = [
   /^ls\b/,
   /^cat\b/,
   /^head\b/,
@@ -84,7 +84,7 @@ export const READONLY_BASH_PATTERNS: RegExp[] = [
  * Read-only Git subcommands
  * These commands only read repository state
  */
-export const READONLY_GIT_COMMANDS: Set<string> = new Set([
+const READONLY_GIT_COMMANDS: Set<string> = new Set([
   'status', 'log', 'diff', 'branch', 'remote', 'show',
   'ls-files', 'ls-tree', 'cat-file', 'describe', 'tag',
   'shortlog', 'name-rev', 'rev-parse', 'rev-list',

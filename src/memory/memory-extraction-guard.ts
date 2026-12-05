@@ -16,15 +16,15 @@
 import { z } from 'zod';
 import type { MemoryEntry, MemoryType } from './types.js';
 import { containsProtectedPath } from '../permissions/protectedPaths.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 // ── Quality / size thresholds (shared with the heuristic tier) ──────────────
 export const MIN_CONTENT_LENGTH = 20;
-export const CODE_BLOCK_RATIO_THRESHOLD = 0.5;
+const CODE_BLOCK_RATIO_THRESHOLD = 0.5;
 /** Per-entry content byte cap. Content above this is truncated (GR3). */
 export const MAX_CONTENT_BYTES = 2048;
 /** Default max number of validated entries returned per run (GR3). */
-export const DEFAULT_MAX_ENTRIES = 50;
+const DEFAULT_MAX_ENTRIES = 50;
 /** Placeholder used when a protected path is redacted (GR2). */
 export const PATH_PLACEHOLDER = '[redacted-path]';
 

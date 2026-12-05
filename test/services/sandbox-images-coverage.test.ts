@@ -17,7 +17,7 @@ vi.mock('fs', async () => {
   };
 });
 
-import { ImageManager } from '../../src/services/sandbox-images';
+import { ImageManager } from '../../src/services/sandbox/sandbox-images';
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 

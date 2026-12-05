@@ -2,7 +2,7 @@
 
 import type { ToolName } from '../tools/protocol.js';
 import type { PermissionMode } from '../permissions/protocol.js';
-import type { AgentEvent } from '../state/types.js';
+import type { AgentEvent, ReportFinding, SubAgentResult } from '../state/protocol.js';
 import type { StreamEvent } from '../core/events.js';
 import type { LLMProvider } from '../api/capabilities.js';
 
@@ -70,26 +70,6 @@ export interface SubAgentSpawnConfig {
 
 // ─── Agent Report Integrity (RI-SPEC v1.0) ──────────────────────────────
 
-/** A completed command reported by a sub-agent, with optional verbatim evidence. */
-export interface CommandRunClaim {
-  command: string;
-  exitCode: number;
-  /** Exact output line used as evidence for numeric claims. */
-  evidenceLine?: string;
-}
-
-/**
- * Structured completion claim. Numeric conclusions must cite an
- * `evidenceLine`; process obligations must cite where they came from.
- */
-export interface CompletionClaim {
-  filesCreated: string[];
-  filesModified: string[];
-  commands: CommandRunClaim[];
-  /** Each process obligation → source (message index / section id). */
-  obligationCitations: string[];
-}
-
 /** Sections the validator must find in a completion report. */
 export interface RequiredSections {
   /** Canonical required section names. */
@@ -102,61 +82,12 @@ export interface RequiredSections {
   checkpoints?: string[];
 }
 
-/** Report validation rule identifiers (R1–R5 in RI-SPEC §3). */
-export type ReportFindingRule = 'R1' | 'R2' | 'R3' | 'R4' | 'R5';
-
-export type ReportFindingSeverity = 'blocker' | 'warning';
-
-/** A deterministic finding produced by `validateReport()`. */
-export interface ReportFinding {
-  rule: ReportFindingRule;
-  severity: ReportFindingSeverity;
-  /** Stable machine-readable code, e.g. `missing_section`. */
-  code: string;
-  /** Human-readable summary shown to the controller. */
-  message: string;
-  /** Present for R1/R2 findings about a specific required section. */
-  section?: string;
-  /** Raw detail (claimed value, evidence excerpt, path, …). */
-  detail?: string;
-  /** R2 sets this when a numeric claim lacks verifiable evidence. */
-  unsubstantiated?: boolean;
-}
-
 /** Runtime gate policy for a sub-agent completion report. */
 export interface ReportPolicy {
   /** Required section names (R1). */
   requiredSections: string[];
   /** Follow-up budget; default 1, hard-capped at 2 by the orchestrator. */
   maxFollowUps?: number;
-}
-
-/**
- * Optional metadata attached to `SubAgentResult`. All fields are optional so
- * legacy consumers and producers keep compiling.
- */
-export interface SubAgentReportMeta {
-  /** In-memory execution trace captured in the sub-agent's AsyncLocalStorage scope. */
-  executionTrace?: import('../services/execution-env.js').ExecutionTrace;
-  /** Alias for callers that carry the trace as `meta.trace`. */
-  trace?: import('../services/execution-env.js').ExecutionTrace;
-  /** Findings produced by `validateReport()` for this result. */
-  reportFindings?: ReportFinding[];
-  /** True when blocker findings survived the follow-up budget. */
-  unresolved?: boolean;
-  /** Number of report follow-up turns already consumed. */
-  followUpsUsed?: number;
-  /**
-   * JT-06: the child engine's terminal job outcome, when it emitted one. The
-   * parent must not treat a child as completed just because its loop ended.
-   */
-  jobOutcome?: import('../query/protocol.js').JobOutcome;
-  /** JT-10: provider-reported usage aggregated inside a subprocess worker. */
-  usage?: {
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-  };
 }
 
 /**
@@ -187,10 +118,16 @@ export interface SubAgentRuntime {
   error?: Error;
 }
 
-export type { SubAgentResult, MultiAgentEvent } from '../state/events.js';
-
-// Re-import for local use
-import type { SubAgentResult } from '../state/events.js';
+export type {
+  CommandRunClaim,
+  CompletionClaim,
+  MultiAgentEvent,
+  ReportFinding,
+  ReportFindingRule,
+  ReportFindingSeverity,
+  SubAgentReportMeta,
+  SubAgentResult,
+} from '../state/protocol.js';
 
 /**
  * Aggregated result from multiple sub-agents

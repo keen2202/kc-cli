@@ -4,17 +4,11 @@
 // unit tests — the live editor is drawn by ink components, not this function.
 import chalk from 'chalk';
 import type { Theme } from '../theme.js';
+import type { InputState } from '../view-protocol.js';
 import { moveCursorVisualDown, moveCursorVisualUp, cursorVisualRow, locateCursor, toVisualLines } from '../visual-lines.js';
 
 const MIN_VISIBLE_LINES = 3;
 const MAX_VISIBLE_LINES = 15;
-
-export interface InputState {
-  text: string;
-  cursorPos: number;
-  historyIndex: number;
-  steerMode?: boolean;
-}
 
 export function createInputState(): InputState {
   return { text: '', cursorPos: 0, historyIndex: -1, steerMode: false };
@@ -90,12 +84,6 @@ export function deleteBefore(state: InputState): InputState {
   if (state.cursorPos <= 0) return state;
   const text = state.text.slice(0, state.cursorPos - 1) + state.text.slice(state.cursorPos);
   return { ...state, text, cursorPos: state.cursorPos - 1 };
-}
-
-export function deleteAfter(state: InputState): InputState {
-  if (state.cursorPos >= state.text.length) return state;
-  const text = state.text.slice(0, state.cursorPos) + state.text.slice(state.cursorPos + 1);
-  return { ...state, text };
 }
 
 export function insertNewline(state: InputState): InputState {
@@ -186,11 +174,6 @@ export function moveToLineStart(state: InputState): InputState {
   return { ...state, cursorPos: lineStartOffset(state.text, line) };
 }
 
-export function moveToLineEnd(state: InputState): InputState {
-  const { line } = getCursorLineCol(state);
-  return { ...state, cursorPos: lineEndOffset(state.text, line) };
-}
-
 export function deleteWordBefore(state: InputState): InputState {
   let pos = state.cursorPos;
   while (pos > 0 && state.text[pos - 1] === ' ') pos--;
@@ -204,13 +187,6 @@ export function deleteToLineStart(state: InputState): InputState {
   const start = lineStartOffset(state.text, line);
   const text = state.text.slice(0, start) + state.text.slice(state.cursorPos);
   return { ...state, text, cursorPos: start };
-}
-
-export function deleteToLineEnd(state: InputState): InputState {
-  const { line } = getCursorLineCol(state);
-  const end = lineEndOffset(state.text, line);
-  const text = state.text.slice(0, state.cursorPos) + state.text.slice(end);
-  return { ...state, text };
 }
 
 // ── Rendering ──

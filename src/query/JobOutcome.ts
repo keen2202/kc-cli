@@ -22,7 +22,7 @@ import {
   type RequiredCheck,
   type UsageQuality,
   type VerificationEvidence,
-} from './protocol.js';
+} from '../core/job.js';
 import type { RunOutcome as LegacyRunOutcome } from '../utils/exit-codes.js';
 
 const STOP_REASON_SET: ReadonlySet<string> = new Set(JOB_STOP_REASONS);
@@ -32,7 +32,7 @@ const STOP_REASON_SET: ReadonlySet<string> = new Set(JOB_STOP_REASONS);
  * scope violation → tampering → execution/provider error; cancellation keeps
  * the existing 130/143 distinction.
  */
-export const JOB_STOP_REASON_PRIORITY: readonly JobStopReason[] = [
+const JOB_STOP_REASON_PRIORITY: readonly JobStopReason[] = [
   'scope_violation',
   'evidence_tampered',
   'execution_error',

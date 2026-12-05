@@ -37,6 +37,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The first parent of the PR merge commit carries the existing ratchet.
+          fetch-depth: 2
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -76,7 +79,15 @@ jobs:
       # ratio may only shrink against docs/specs/refactor-baseline.json.
       # Regressions fail here instead of being discovered months later.
       - name: Refactor metrics ratchet
-        run: npm run refactor:check
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base="$RUNNER_TEMP/refactor-base.json"
+            git show HEAD^1:docs/specs/refactor-baseline.json > "$base"
+            npm run refactor:check -- --base-baseline="$base"
+          else
+            npm run refactor:check
+          fi
 
       # NOTE: test/release/native-esm.test.ts bulk-deletes dist/. Hosts that
       # install a safe-delete shim (count > threshold) fail it for environmental
@@ -87,7 +98,7 @@ jobs:
       # Coverage thresholds in vitest.config.ts act as the gate:
       # vitest exits non-zero when any threshold is not met.
       - name: Coverage gate
-        run: npx vitest run --coverage
+        run: npx vitest run --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary
         if: matrix.node-version == '22.x'
 
       # Audit round3 (T20/M7): ratchet mechanism — any module below its
@@ -95,10 +106,16 @@ jobs:
       # ≥1pp auto-raise it (the updated scripts/coverage-baseline.json must be
       # committed with the change).
       - name: Coverage ratchet
+        shell: bash
         run: |
-          npx vitest run --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary
-          node scripts/coverage-ratchet.mjs
-        if: matrix.node-version == '22.x' && github.ref == 'refs/heads/main'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base="$RUNNER_TEMP/coverage-base.json"
+            git show HEAD^1:scripts/coverage-baseline.json > "$base"
+            npm run coverage:ratchet -- --base-baseline="$base"
+          else
+            npm run coverage:ratchet
+          fi
+        if: matrix.node-version == '22.x'
         continue-on-error: false
 
   # JT-23: performance measurements + per-platform ratchet. Only a platform with
@@ -123,7 +140,7 @@ jobs:
         run: |
           npm run bench:startup
           npm run bench:turn
-          npm run bench:long
+          npm run bench:long:gc
 
       - name: Performance ratchet
         run: node scripts/perf-ratchet.mjs

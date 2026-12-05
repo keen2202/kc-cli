@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { HealthCheckService } from '../../src/services/healthCheck';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 
 describe('HealthCheckService.startPeriodicChecks', () => {
   afterEach(() => {

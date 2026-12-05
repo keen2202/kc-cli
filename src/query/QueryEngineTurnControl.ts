@@ -3,9 +3,12 @@
 // progress checkpoints, periodic git auto-commit, anti-abandonment and
 // turn-budget extension. Pure move — event semantics preserved.
 
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
+import { estimateTaskComplexity } from '../api/prompts/task-prompts.js';
 import type { AgentEvent } from '../state/types.js';
-import type { AssistantMessage, PatchExpectation } from './protocol.js';
+import type { AssistantMessage } from '../core/conversation.js';
+import type { PatchExpectation } from '../core/job.js';
+import type { QueryEngineConfig } from './protocol.js';
 import type { ConversationState } from './QueryEngineState.js';
 import type { FileContentCache } from '../services/cache/FileContentCache.js';
 import type { ImportanceTagger } from './QueryEngineImportance.js';
@@ -25,6 +28,31 @@ export interface TurnBudget {
   maxTurns: number;
   readonly maxTurnsCeiling: number;
   readonly autoExtend: boolean;
+}
+
+export function createTurnBudget(
+  config: Pick<QueryEngineConfig, 'maxTurns' | 'maxTurnsCeiling' | 'autoExtendTurns'>,
+  userMessage: string,
+  conversational: boolean,
+  hasMaxTurnsOverride: boolean,
+): TurnBudget {
+  let maxTurns = config.maxTurns;
+  const ceiling = config.maxTurnsCeiling ?? 100;
+  const maxTurnsCeiling = ceiling <= 0 ? Number.POSITIVE_INFINITY : ceiling;
+  const autoExtend = config.autoExtendTurns || false;
+
+  if (!hasMaxTurnsOverride) {
+    const estimate = estimateTaskComplexity(userMessage);
+    if (estimate.suggestedTurns > maxTurns) {
+      const adjusted = Math.min(estimate.suggestedTurns, maxTurnsCeiling);
+      logger.query.info(`[QueryEngine] Task complexity: ${estimate.complexity}, adjusting maxTurns ${maxTurns} → ${adjusted}`);
+      maxTurns = adjusted;
+    } else if (conversational && estimate.suggestedTurns < maxTurns) {
+      logger.query.info(`[QueryEngine] Conversational query: reducing maxTurns ${maxTurns} → ${estimate.suggestedTurns}`);
+      maxTurns = estimate.suggestedTurns;
+    }
+  }
+  return { maxTurns, maxTurnsCeiling, autoExtend };
 }
 
 /** Everything the turn controller needs from the engine, passed per call. */

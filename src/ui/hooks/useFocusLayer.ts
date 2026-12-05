@@ -18,7 +18,7 @@ const FocusStackContext = createContext<FocusStack | null>(null);
 export const FocusStackProvider = FocusStackContext.Provider;
 
 /** Access the app-wide FocusStack; throws outside a provider. */
-export function useFocusStack(): FocusStack {
+function useFocusStack(): FocusStack {
   const stack = useContext(FocusStackContext);
   if (!stack) throw new Error('useFocusStack must be used within a FocusStackProvider');
   return stack;

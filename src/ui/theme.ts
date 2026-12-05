@@ -388,20 +388,6 @@ export function setTheme(name: string): Theme {
 }
 
 /**
- * Get the currently active runtime theme.
- */
-export function getCurrentTheme(): Theme {
-  return _currentTheme;
-}
-
-/**
- * Resolve a hex color string to a chalk function.
- */
-export function resolveColor(hex: string): typeof chalk {
-  return chalk.hex(hex);
-}
-
-/**
  * Get a themed chalk color by path (e.g., 'colors.primary').
  */
 export function themeColor(theme: Theme, path: string): typeof chalk {

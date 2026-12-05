@@ -11,7 +11,7 @@ const SECRET_PATTERN = /(sk-|Bearer |token=|KC_[A-Z_]+=)[^\s"']+/gi;
  * Replace secret-bearing substrings with `[REDACTED]`.
  * Safe to call on any string; non-string input is stringified first.
  */
-export function redact(text: unknown): string {
+function redact(text: unknown): string {
   const str = typeof text === 'string' ? text : String(text ?? '');
   return str.replace(SECRET_PATTERN, '[REDACTED]');
 }

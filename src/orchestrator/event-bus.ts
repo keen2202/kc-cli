@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // In-memory event bus for multi-agent communication
 
 import type { AgentEvent } from '../state/types.js';

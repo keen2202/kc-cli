@@ -143,7 +143,7 @@ export const tool = buildTool<WebSearchInput, string>({
         return toolError(`Rate limited. Please wait ${waitSec} seconds before searching again.`);
       }
 
-      // Get search config from state/config, fall back to env for backwards compatibility
+      // @global-state The active session supplies provider credentials, with environment fallback.
       const state = getState();
       const searchProvider = state.config?.searchProvider || process.env.KC_SEARCH_PROVIDER || 'tavily';
       const searchApiKey = state.config?.searchApiKey || process.env.KC_SEARCH_API_KEY;

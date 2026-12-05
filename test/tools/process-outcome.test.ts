@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import * as os from 'node:os';
 import type { ToolUseContext } from '../../src/tools/protocol';
-import { createMockExecutionEnv } from '../../src/services/execution-env-mock';
+import { createMockExecutionEnv, type MockShell } from '../../src/services/execution-env-mock';
 import { createLocalExecutionEnv } from '../../src/services/execution-env-local';
 import { tool as BashTool } from '../../src/tools/BashTool/index';
 import { tool as RunTool } from '../../src/tools/RunTool/index';
@@ -18,6 +18,19 @@ function context(env: ToolUseContext['env']): ToolUseContext {
 }
 
 describe('structured shell outcomes', () => {
+  it.each([
+    [0, 'fixture stdout', '', false],
+    [7, '', 'fixture stderr', true],
+  ])('returns a completed Run result with exit code %d preserved', async (exitCode, stdout, stderr, isError) => {
+    const env = createMockExecutionEnv('/mock');
+    (env.shell as MockShell).setDefault({ stdout, stderr, exitCode });
+    const input = RunTool.inputSchema.parse({ command: 'node fixture.cjs', timeout: 1 });
+    const result = await RunTool.call(input, context(env));
+    expect(result.isError).toBe(isError);
+    expect(result.metadata).toMatchObject({ exitCode });
+    expect(isError ? result.message : result.output).toContain(stdout || stderr);
+  });
+
   it('reports a timed-out command without labeling it exit-1 failure', async () => {
     const env = createMockExecutionEnv('/mock');
     (env.shell as any).setDefault({

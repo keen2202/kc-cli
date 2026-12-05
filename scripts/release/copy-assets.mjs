@@ -2,7 +2,7 @@
 // JT-18: copy the non-TypeScript assets the emitted runtime needs.
 //
 // The source tree contains exactly one runtime asset today:
-//   src/services/seccomp-profile.json → dist/services/seccomp-profile.json
+//   src/services/sandbox/seccomp-profile.json → dist/services/sandbox/seccomp-profile.json
 // `sandbox-profiles.ts` resolves it via `new URL('./seccomp-profile.json',
 // import.meta.url)`, so it must sit next to the compiled module.
 //
@@ -18,8 +18,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 /** @type {Array<{ from: string; to: string }>} */
 const ASSETS = [
   {
-    from: 'src/services/seccomp-profile.json',
-    to: 'dist/services/seccomp-profile.json',
+    from: 'src/services/sandbox/seccomp-profile.json',
+    to: 'dist/services/sandbox/seccomp-profile.json',
   },
 ];
 

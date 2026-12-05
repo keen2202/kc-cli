@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { hasPermissionsToUseTool } from '../../src/permissions/engine';
 import { initializeState } from '../../src/bootstrap/state';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 
 beforeEach(() => {
   initializeState();

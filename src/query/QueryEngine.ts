@@ -1,90 +1,45 @@
-import { logger } from '../services/logger.js';
-import * as path from 'node:path';
-// Query Engine - Refactored with state machine pattern
-// Inspired by OpenHarness's query loop architecture
-// Sub-modules (State, Compaction, Memory, Error, Planning, Importance,
-// RuntimeControl, Decision, TurnControl, Streaming, Execution) handle
-// specific phases to keep QueryEngine as a facade.
-
-import type {
-  ChatMessage,
-  StreamEvent,
-  AssistantMessage,
-  QueryEngineConfig,
-  JobContract,
-  JobOutcome,
-} from '../query/protocol.js';
+import { logger } from '../services/infra/index.js';
+import type { ChatMessage } from '../core/conversation.js';
+import type { QueryEngineConfig, QueryEngineEvent } from './protocol.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
-import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
+import type { ToolDefinition } from '../tools/protocol.js';
 import { AgentStateMachine } from '../state/machine.js';
 import { ObservableStateStore, createInitialState } from '../state/store.js';
 import { ToolExecutor } from '../executors/toolExecutor.js';
 import { FileOperationJournal } from '../state/file-operation-journal.js';
 import type { AgentEvent } from '../state/types.js';
-import { buildPermissionContext } from '../permissions/engine.js';
-import { getState } from '../bootstrap/state.js';
-import { executePostTurnHooks } from '../hooks/postTurnHooks.js';
+import { getState, type GlobalState } from '../bootstrap/state.js';
 import { createAPIClient } from '../api/index.js';
-import type { BaseApiClient, LLMRequestConfig, TokenUsage } from '../api/BaseApiClient.js';
+import type { BaseApiClient, TokenUsage } from '../api/BaseApiClient.js';
 import { UserProfileService } from '../services/userProfile.js';
-import { getSystemPromptAdaptation } from '../services/behavioralAdapter.js';
-import { PromptCacheMetrics } from '../services/promptCacheMetrics.js';
+import { PromptCacheMetrics } from '../services/observability/index.js';
 import { CachePrefixService, buildCacheStrategy } from '../services/cachePrefix.js';
-import { estimateTaskComplexity, isConversationalMessage, planningCompletionMessage } from '../api/prompts/task-prompts.js';
+import { isConversationalMessage } from '../api/prompts/task-prompts.js';
 import { JobLifecycle } from './JobLifecycle.js';
-import { JobBudgetGovernor } from './JobBudgetGovernor.js';
-import { KCError } from '../utils/errors.js';
+import { createQueryBudget, type JobBudgetGovernor } from './JobBudgetGovernor.js';
 import { validateApiKey } from '../utils/api-key.js';
-import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG, type BudgetConfig } from '../services/budget.js';
-import {
-  UsageAccounting,
-  resolvePriceProfile,
-  type PriceProfile,
-  type UsageRecord,
-  type UsageSource,
-} from '../services/usage-accounting.js';
-import { BudgetLeaseLedger } from '../services/budget-leases.js';
-import { FileBudgetLeaseLedger } from '../services/budget-ledger-file.js';
-import { queryOperationAudit } from '../services/operation-audit-log.js';
-import {
-  buildAcceptanceReport,
-  writeAcceptanceReport,
-  skippedGate,
-} from './completion-report.js';
-
-// Sub-modules
+import type { BudgetEnforcer, BudgetLeaseLedger, PriceProfile, UsageAccounting } from '../services/budget/index.js';
+import { QueryEngineReporting } from './QueryEngineReporting.js';
 import { ConversationState } from './QueryEngineState.js';
-import { CompactionHandler } from './QueryEngineCompaction.js';
-import { forceTruncate, estimateTokensAfterCompaction } from '../services/compaction/functional.js';
-import { isContextOverflowError } from '../services/error-classifier.js';
+import { CompactionHandler, applyPendingCompaction } from './QueryEngineCompaction.js';
 import { MemoryHandler } from './QueryEngineMemory.js';
 import { ErrorHandler } from './QueryEngineError.js';
-import { DecisionGates } from './QueryEngineDecision.js';
-import { afterStreamingTurn, type ProgressTracker } from './QueryEngineTurnControl.js';
-import { executeToolCalls } from './QueryEngineExecution.js';
-import { streamLLMTurn, buildApiMessages } from './QueryEngineStreaming.js';
-import { textDeltaEvent } from './QueryEngineEvents.js';
+import { DecisionGates, decideAfterStreaming } from './QueryEngineDecision.js';
+import { afterStreamingTurn, createTurnBudget, type ProgressTracker, type TurnBudget } from './QueryEngineTurnControl.js';
+import { executeTurn } from './QueryEngineExecution.js';
+import { StreamingHandler } from './QueryEngineStreaming.js';
 
-import { PlanningPhaseHandler, planningToolBlockMessage } from './QueryEnginePlanning.js';
-
-import { v4 as uuidv4 } from 'uuid';
+import { PlanningPhaseHandler, planningToolBlockMessage, runPlanningTurn } from './QueryEnginePlanning.js';
 
 import { FileContentCache } from '../services/cache/FileContentCache.js';
 import { ImportanceTagger } from './QueryEngineImportance.js';
-import { RuntimeControlHandler } from './QueryEngineRuntimeControl.js';
-import { computeSurfaceRuntime, buildConditionalInjection, CONDITIONAL_SURFACES } from '../api/prompts/instruction-surfaces.js';
+import { RuntimeControlHandler, initializeExperimentRuntime, resolveRuntimeControlPolicy } from './QueryEngineRuntimeControl.js';
 import type { ExperimentRuntime } from '../experiments/protocol.js';
 
 // QueryEngineConfig moved to protocol.ts (4e); re-exported for API stability.
 export type { QueryEngineConfig } from './protocol.js';
 
-/**
- * T24 phase 1: optional dependency-injection surface for QueryEngine.
- * Every collaborator previously hard-instantiated (`new X(...)`) can be
- * substituted by tests; each parameter defaults to exactly the instantiation
- * the constructor performed before this change, so the no-deps construction
- * path is behavior-identical.
- */
+/** Overrides for the engine’s default collaborators. */
 export interface QueryEngineDeps {
   stateStore: ObservableStateStore;
   stateMachine: AgentStateMachine;
@@ -133,17 +88,7 @@ export interface QueryEngineDeps {
   experimentRuntime?: ExperimentRuntime;
 }
 
-/**
- * Query Engine with explicit state machine pattern.
- * Manages the full query lifecycle through distinct phases:
- * idle → compacting → streaming → deciding → executing → (loop or complete)
- *
- * Sub-modules handle specific concerns:
- * - ConversationState: message storage, token caching, trimming
- * - CompactionHandler: auto-compaction with micro/full/force strategies
- * - MemoryHandler: memory integration for context loading
- * - ErrorHandler: circuit breaker, retry, error classification
- */
+/** Runs jobs through planning, compaction, streaming, decision and execution. */
 export class QueryEngine {
   // State management
   private stateStore: ObservableStateStore;
@@ -167,11 +112,7 @@ export class QueryEngine {
   // Cache metrics tracking (T24 phase 1: injectable, defaults preserved)
   private cacheMetrics: PromptCacheMetrics;
 
-  // Cache prefix service for byte-stable prompt prefixes
-  private cachePrefix: CachePrefixService;
-
-  /** Cached buildApiMessages output, keyed by conversation version. */
-  private apiMessagesCache: { version: number; messages: ChatMessage[] } | null = null;
+  private readonly streaming: StreamingHandler;
 
   // Dual-queue steering system
   private steerQueue: ChatMessage[] = [];
@@ -193,13 +134,7 @@ export class QueryEngine {
   private readHistory = new Map<string, number>();
   private editHistory = new Map<string, number>();
 
-  // Area 1: Planning phase handler
   private planningHandler: PlanningPhaseHandler;
-
-  // Area 2: Patch Guarantee — exit gates (zero-patch / verification /
-  // type-check retry budgets + T7/M2 gate reports) live in the DecisionGates
-  // sub-module (QueryEngineDecision.ts).
-  // (T24 phase 1: injectable, defaults preserved)
   private decision: DecisionGates;
 
   // Conversational-query exemption: greetings/small talk skip the SWE-bench
@@ -209,36 +144,17 @@ export class QueryEngine {
 
   private readonly job: JobLifecycle;
 
-  /**
-   * JT-12: reservation ledger for hard-dollar enforcement. Present only when a
-   * budget and a versioned price profile exist; `null` means the run cannot
-   * promise strict dollar bounds.
-   *
-   * P3/T21: the ledger, its price profile and the active reservation now live
-   * in JobBudgetGovernor — money arithmetic is no longer interleaved with the
-   * turn state machine.
-   */
-  private budget: JobBudgetGovernor;
-
-  // T3: Budget enforcement
-  private budgetEnforcer: BudgetEnforcer;
-
-  // JT-11: normalized usage accounting (one record per provider observation).
-  private usageAccounting: UsageAccounting;
-
-  // harness-evolution T2 (H2): cross-turn runtime control policy handler
-  private runtimeControl: RuntimeControlHandler;
-
-  // T9: locked experiment assignments (session-scoped; never re-reads catalog)
-  private experimentRuntime: ExperimentRuntime | null;
+  private readonly budget: JobBudgetGovernor;
+  private readonly budgetEnforcer: BudgetEnforcer;
+  private readonly usageAccounting: UsageAccounting;
+  private readonly runtimeControl: RuntimeControlHandler;
+  private readonly reporting: QueryEngineReporting;
 
   constructor(config: QueryEngineConfig, tools: ToolDefinition[], deps?: Partial<QueryEngineDeps>) {
     const d = deps ?? {};
     this.config = config;
     this.abortController = new AbortController();
 
-    // T24 phase 1: these three were field initializers before; hoisted here
-    // verbatim (same defaults, nothing reads them earlier in construction).
     this.cacheMetrics = d.cacheMetrics ?? new PromptCacheMetrics();
     this.fileJournal = d.fileJournal ?? new FileOperationJournal();
     this.decision = d.decision ?? new DecisionGates();
@@ -251,76 +167,17 @@ export class QueryEngine {
       model: config.model,
     });
 
-    // Initialize budget enforcer. Hoisted above the sub-modules so the
-    // memory LLM-extraction tier can share this same enforcer (GR6).
-    this.budgetEnforcer = d.budgetEnforcer ?? new BudgetEnforcer({
-      sessionTokenLimit: config.maxBudgetUsd
-        ? Math.ceil(config.maxBudgetUsd / 0.00001) // rough token-per-dollar estimate
-        : DEFAULT_BUDGET_CONFIG.sessionTokenLimit,
-      costLimitUsd: config.maxBudgetUsd ?? null,
-    });
-
-    // JT-11: usage ledger is independent of the budget guard; a missing usage
-    // observation stays `unknown` instead of being folded into zero.
-    this.usageAccounting = d.usageAccounting ?? new UsageAccounting({
-      priceProfiles: config.usagePriceProfiles ?? [],
-      ...(d.leasePriceProfile !== undefined ? { profileOverride: d.leasePriceProfile } : {}),
-    });
-
-    // JT-12: a hard dollar promise needs both a limit and versioned prices.
-    // Without a profile the engine keeps the estimate-based guard only. A
-    // sub-agent receives the parent's ledger/profile through deps so spend is
-    // shared rather than duplicated.
-    const injectedLedger = d.budgetLeaseLedger;
-    const leasePriceProfile =
-      d.leasePriceProfile !== undefined
-        ? d.leasePriceProfile
-        : config.usagePriceProfiles?.length
-          ? resolvePriceProfile(config.usagePriceProfiles, config.provider, config.model) ?? null
-          : null;
-    let budgetLeases: BudgetLeaseLedger | null = null;
-    if (injectedLedger !== undefined) {
-      budgetLeases = injectedLedger;
-    } else if (config.maxBudgetUsd !== null && leasePriceProfile) {
-      try {
-        const sharedPath = config.budgetLedgerPath ?? process.env.KC_BUDGET_LEDGER_FILE;
-        budgetLeases = sharedPath
-          ? new FileBudgetLeaseLedger({ filePath: sharedPath, limitUsd: config.maxBudgetUsd })
-          : new BudgetLeaseLedger({ limitUsd: config.maxBudgetUsd });
-      } catch (error) {
-        logger.query.warn(
-          `[QueryEngine] Budget lease ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        budgetLeases = null;
-      }
-    }
-
-    // P3/T21: one owner for the reservation lifecycle.
-    this.budget = new JobBudgetGovernor({
-      budgetLeases,
-      leasePriceProfile,
-      usageAccounting: this.usageAccounting,
-      budgetEnforcer: this.budgetEnforcer,
-      provider: config.provider,
-      model: config.model,
-      ...(config.maxOutputTokensPerRequest !== undefined
-        ? { maxOutputTokensPerRequest: config.maxOutputTokensPerRequest }
-        : {}),
-    });
+    const { enforcer, usage, governor } = createQueryBudget(config, d);
+    this.budgetEnforcer = enforcer;
+    this.usageAccounting = usage;
+    this.budget = governor;
 
     // Initialize sub-modules
     this.conversation = d.conversation ?? new ConversationState({
       maxMessages: config.maxMessages,
     });
     this.compaction = d.compaction ?? new CompactionHandler();
-    // Memory integration: default-inject the engine's own API client and
-    // budget enforcer so the hybrid LLM-extraction tier (spec:
-    // memory-llm-extraction-hardening) can actually fire when
-    // `llmExtraction.enabled` is turned on. The extraction call still goes
-    // through the isolated path in memoryExtraction.ts (no QueryEngine, no
-    // post-turn hooks — GR5 recursion isolation is preserved). Explicitly
-    // provided values in config.memory (including an explicit null) win
-    // over these defaults.
+    // Share the client and budget with memory extraction unless overridden.
     this.memory = d.memory ?? new MemoryHandler({
       llmClient: this.apiClient,
       budget: this.budgetEnforcer,
@@ -342,6 +199,7 @@ export class QueryEngine {
 
     // Initialize tool executor with permission config from user settings
     const rules = config.permissionRules || {};
+    // @global-state Default executors are bound to the workspace of the engine's construction scope.
     this.toolExecutor = d.toolExecutor ?? new ToolExecutor(tools, getState().cwd, {
       alwaysDenyRules: rules.deny || [],
       alwaysAskRules: rules.ask || [],
@@ -369,7 +227,7 @@ export class QueryEngine {
     this.userProfile = d.userProfile ?? new UserProfileService();
 
     // Initialize cache prefix service
-    this.cachePrefix = d.cachePrefix ?? new CachePrefixService(
+    const cachePrefix = d.cachePrefix ?? new CachePrefixService(
       config.provider,
       buildCacheStrategy(config.provider),
     );
@@ -383,47 +241,40 @@ export class QueryEngine {
     // Initialize planning phase handler
     this.planningHandler = d.planningHandler ?? new PlanningPhaseHandler(config.planningPhase || {});
 
-    // T9/T10: lock experiment overlay assignments once at construction.
-    // Must run BEFORE RuntimeControlHandler so the policy overlay is applied.
-    this.experimentRuntime = d.experimentRuntime ?? null;
-    if (this.experimentRuntime) {
-      try {
-        this.experimentRuntime.initialize();
-      } catch (err) {
-        logger.query.warn('experiment runtime initialize failed; using baseline surfaces', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        this.experimentRuntime = null;
-      }
-    }
-
-    // harness-evolution T2 (H2): runtime control policy (default disabled).
-    // T10: when experiment runtime is live, apply the locked bounded policy overlay.
-    // enabled stays frozen (never taken from overlay). Dual gate: experiments off
-    // or runtimeControl.enabled false → identical to baseline.
-    let runtimePolicy = config.runtimeControl;
-    if (this.experimentRuntime && runtimePolicy !== undefined) {
-      const resolved = this.experimentRuntime.resolveRuntimePolicy({
-        maxSameCallRetries: runtimePolicy.maxSameCallRetries ?? 2,
-        retryIntervention: runtimePolicy.retryIntervention ?? 'soft',
-        maxReadOnlyStreak: runtimePolicy.maxReadOnlyStreak ?? 5,
-        maxTotalToolMessages: runtimePolicy.maxTotalToolMessages ?? 0,
-        ...(runtimePolicy.redirectInstruction !== undefined
-          ? { redirectInstruction: runtimePolicy.redirectInstruction }
-          : {}),
-      });
-      if (resolved.source === 'experiment') {
-        runtimePolicy = {
-          ...runtimePolicy,
-          maxSameCallRetries: resolved.value.maxSameCallRetries,
-          retryIntervention: resolved.value.retryIntervention,
-          maxReadOnlyStreak: resolved.value.maxReadOnlyStreak,
-          maxTotalToolMessages: resolved.value.maxTotalToolMessages,
-          redirectInstruction: resolved.value.redirectInstruction,
-        };
-      }
-    }
+    const experimentRuntime = initializeExperimentRuntime(d.experimentRuntime);
+    const runtimePolicy = resolveRuntimeControlPolicy(config.runtimeControl, experimentRuntime);
     this.runtimeControl = d.runtimeControl ?? new RuntimeControlHandler(runtimePolicy);
+
+    this.streaming = new StreamingHandler({
+      config,
+      conversation: this.conversation,
+      cachePrefix,
+      budget: this.budget,
+      budgetEnforcer: this.budgetEnforcer,
+      errorHandler: this.errorHandler,
+      memory: this.memory,
+      runtimeControl: this.runtimeControl,
+      experimentRuntime,
+      userProfile: this.userProfile,
+      toolExecutor: this.toolExecutor,
+      getApiClient: () => this.apiClient,
+      getAbortSignal: () => this.abortController.signal,
+      isAborted: () => this._aborted,
+      abort: (reason) => this.abort(reason),
+    });
+
+    this.reporting = new QueryEngineReporting({
+      conversation: this.conversation,
+      stateStore: this.stateStore,
+      modifiedFiles: this.modifiedFiles,
+      fileJournal: this.fileJournal,
+      decision: this.decision,
+      budgetEnforcer: this.budgetEnforcer,
+      usageAccounting: this.usageAccounting,
+      experimentRuntime,
+      getSessionContext: getState,
+      systemPrompt: () => this.config.systemPrompt,
+    });
 
     // Link planning handler to tool executor for defense-in-depth filtering.
     // The gate is state-scoped: it must never outlive the planning phase.
@@ -439,50 +290,6 @@ export class QueryEngine {
   /** Get the current API key (for startup validation). */
   getApiKey(): string {
     return this.config.apiKey || '';
-  }
-
-  /**
-   * T11: persist RunOutcome for experiment canary metrics. Never throws.
-   * Fields stay summary-only (no messages, tool dumps, or secrets).
-   */
-  private async recordExperimentOutcomePlaceholder(success: boolean): Promise<void> {
-    if (!this.experimentRuntime) return;
-    try {
-      const usage = this.budgetEnforcer.getSessionUsage();
-      const patchFiles = [...this.modifiedFiles].map(p => {
-        try {
-          return path.relative(getState().cwd, p);
-        } catch {
-          return p;
-        }
-      });
-      await this.experimentRuntime.recordRunOutcome({
-        runId: uuidv4(),
-        sessionId: this.getReportSessionId(),
-        taskId: process.env.KC_EXPERIMENT_TASK_ID || this.getReportSessionId(),
-        artifactAssignments: [...this.experimentRuntime.getAssignments()],
-        success,
-        verified:
-          success &&
-          this.decision.lastTypeCheckGate?.result === 'pass' &&
-          this.decision.lastTestGate?.result !== 'fail',
-        patchFiles,
-        verificationCommand: this.decision.lastTypeCheckGate?.command ?? undefined,
-        verificationExitCode:
-          this.decision.lastTypeCheckGate?.result === 'pass'
-            ? 0
-            : this.decision.lastTypeCheckGate?.ran
-              ? 1
-              : undefined,
-        turns: this.conversation.getMessages().filter(m => m.role === 'assistant').length,
-        noPatch: patchFiles.length === 0,
-        costUsd: usage.costUsd,
-        errorCode: success ? undefined : 'query_error',
-        timestamp: Date.now(),
-      });
-    } catch {
-      /* best-effort; never block completion */
-    }
   }
 
   /**
@@ -565,7 +372,7 @@ export class QueryEngine {
   }
 
   /** The contract for the current submit (null when idle). */
-  getActiveJobContract(): JobContract | null {
+  getActiveJobContract() {
     return this.job.contract;
   }
 
@@ -579,206 +386,47 @@ export class QueryEngine {
     return this.budget.ledger;
   }
 
-  // ── Budget delegation (P3/T21) ──────────────────────────────────────
-  // The reservation lifecycle moved to JobBudgetGovernor. These thin
-  // wrappers keep the call sites (and their ordering) untouched.
-
-  private reserveProviderRequest(estimatedInputTokens: number): string | 'denied' | null {
-    return this.budget.reserve(estimatedInputTokens);
-  }
-
-  private settleActiveLease(costUsd: number | null, requestId: string | null = this.budget.activeRequestId): void {
-    this.budget.settle(costUsd, requestId);
-  }
-
-  private recordProviderUsage(
-    source: UsageSource,
-    usage: TokenUsage | null | undefined,
-    requestId?: string | null,
-  ): UsageRecord {
-    return this.budget.recordProviderUsage(source, usage, requestId);
-  }
-
-  private recordEstimatedUsage(source: UsageSource, tokens: number, requestId?: string | null): UsageRecord {
-    return this.budget.recordEstimatedUsage(source, tokens, requestId);
-  }
-
-  private recordUnknownUsage(source: UsageSource, requestId?: string | null): UsageRecord {
-    return this.budget.recordUnknownUsage(source, requestId);
-  }
-
-  /**
-   * Whether the pending tool calls can change the workspace. Read-only tools
-   * (annotated via `isReadOnly`) do not force a baseline scan; unknown tools are
-   * treated as mutating (fail-safe).
-   */
-  private toolCallsMayMutate(): boolean {
-    const last = this.conversation.getLastMessage();
-    if (!last || last.role !== 'assistant') return false;
-    const toolCalls = (last as AssistantMessage).toolCalls ?? [];
-    return toolCalls.some((call) => {
-      const tool = this.toolExecutor.getTool(call.toolName);
-      if (tool?.isReadOnly) return !tool.isReadOnly(call.input as never);
-      return true;
-    });
-  }
-
-  /**
-   * Main query entry point - uses state machine to manage lifecycle
-   */
-  async *submitMessage(userMessage: string): AsyncGenerator<StreamEvent | AgentEvent> {
-    // Reset per-query control state (state machine + abort) before starting a
-    // new loop. Conversation history is preserved.
+  /** Submit a user message and publish the events from each query phase. */
+  async *submitMessage(userMessage: string): AsyncGenerator<QueryEngineEvent> {
     this.resetForNewQuery();
-
-    // Classify once per query: conversational messages (greetings, small talk,
-    // simple Q&A) are exempt from the SWE-bench task machinery below.
     this.activeQueryConversational = isConversationalMessage(userMessage);
 
-    // JT-02: create the job contract for this submit before any model call.
-    const contract = await this.job.start(userMessage);
+    // @global-state A submit starts in the caller's session, including its latest resume or mode change.
+    const scope = getState();
+    const contract = await this.job.start(userMessage, scope);
     this.runtimeControl.setContractContext(contract.intent, contract.patchExpectation);
+    this.conversation.addUserMessage(userMessage);
 
-    // Add user message
-    const userMsg: ChatMessage = {
-      id: uuidv4(),
-      role: 'user',
-      content: userMessage,
-      timestamp: Date.now(),
-    };
-    this.conversation.addMessage(userMsg);
-
-    // Enforce message limit to prevent unbounded memory growth
     const trimmed = this.conversation.trimIfNeeded();
-    if (trimmed > 0) {
-      logger.query.warn(`[QueryEngine] Message history exceeded limit, trimmed ${trimmed} messages`);
-    }
+    if (trimmed > 0) logger.query.warn(`[QueryEngine] Message history exceeded limit, trimmed ${trimmed} messages`);
 
-    // State machine loop
     try {
       let turnCount = 0;
-      let maxTurns = this.config.maxTurns;
-      // Ceiling semantics: 0 or negative = unbounded — an actively-progressing
-      // long task is never cut off by the ceiling (stall detection below still
-      // stops a stagnant agent at the current budget).
-      const ceilingRaw = this.config.maxTurnsCeiling ?? 100;
-      const maxTurnsCeiling = ceilingRaw <= 0 ? Number.POSITIVE_INFINITY : ceilingRaw;
-      const autoExtend = this.config.autoExtendTurns || false;
-
-      // Complexity-aware turn adjustment (only if no explicit CLI override)
-      if (!getState().maxTurns) {
-        const estimate = estimateTaskComplexity(userMessage);
-        if (estimate.suggestedTurns > maxTurns) {
-          const adjusted = Math.min(estimate.suggestedTurns, maxTurnsCeiling);
-          logger.query.info(`[QueryEngine] Task complexity: ${estimate.complexity}, adjusting maxTurns ${maxTurns} → ${adjusted}`);
-          maxTurns = adjusted;
-        } else if (this.activeQueryConversational && estimate.suggestedTurns < maxTurns) {
-          // Conversational queries converge to the small suggested budget
-          // instead of inheriting the task-sized default.
-          logger.query.info(`[QueryEngine] Conversational query: reducing maxTurns ${maxTurns} → ${estimate.suggestedTurns}`);
-          maxTurns = estimate.suggestedTurns;
-        }
-      }
-
+      const budget = createTurnBudget(this.config, userMessage, this.activeQueryConversational, !!scope.maxTurns);
       while (!this.stateMachine.isTerminal()) {
-        // Check aborted at each turn start — yield error and stop
         if (this._aborted) {
           this.stateMachine.forceTransitionTo('error');
-          yield { type: 'agent:error', error: new Error('Query aborted'), recoverable: false, timestamp: Date.now() } as AgentEvent;
+          yield { type: 'agent:error', error: new Error('Query aborted'), recoverable: false, timestamp: Date.now() };
           yield* this.job.emitOutcome(await this.job.finalize('cancelled'));
           return;
         }
 
-        const currentState = this.stateMachine.currentState;
-
-        switch (currentState) {
-          case 'planning': {
-            // Inject planning system prompt on first planning turn
-            if (this.planningHandler.currentTurn === 0) {
-              this.conversation.addMessage({
-                id: `planning_system_${Date.now()}`,
-                role: 'system',
-                content: this.planningHandler.getSystemPrompt(),
-                timestamp: Date.now(),
-              });
-              yield {
-                type: 'agent:planning_started',
-                timestamp: Date.now(),
-              } as AgentEvent;
-            }
-
-            // Run one streaming turn (read/search tools only)
-            yield* this.streamingPhase();
-
-            // Check if agent signaled completion
-            const lastMsg = this.conversation.getLastMessage();
-            const lastAssistantMsg = lastMsg && lastMsg.role === 'assistant'
-              ? lastMsg as AssistantMessage
-              : undefined;
-            const isComplete = lastAssistantMsg
-              ? this.planningHandler.evaluateComplete(lastAssistantMsg)
-              : false;
-
-            const hasMoreBudget = this.planningHandler.recordTurn();
-
-            yield {
-              type: 'agent:planning_turn',
-              turn: this.planningHandler.currentTurn,
-              timestamp: Date.now(),
-            } as AgentEvent;
-
-            if (isComplete || !hasMoreBudget) {
-              // Extract findings from planning phase assistant messages
-              const allMsgs = this.conversation.getMessages();
-              const planMsgs: AssistantMessage[] = [];
-              for (let i = allMsgs.length - 1; i >= 0 && planMsgs.length < this.planningHandler.currentTurn; i--) {
-                if (allMsgs[i].role === 'assistant') {
-                  planMsgs.unshift(allMsgs[i] as AssistantMessage);
-                }
-              }
-              const findings = this.planningHandler.extractFindings(planMsgs);
-
-              yield {
-                type: 'agent:planning_complete',
-                findings,
-                timestamp: Date.now(),
-              } as AgentEvent;
-
-              // Add findings summary to conversation for the main phase
-              if (findings.length > 0) {
-                const summary = findings.map(f =>
-                  `- Hypothesis: ${f.hypothesis}\n  Files: ${f.relevantFiles.join(', ')}\n  Confidence: ${f.confidence}`
-                ).join('\n\n');
-                this.conversation.addMessage({
-                  id: `planning_findings_${Date.now()}`,
-                  role: 'system',
-                  content: `${planningCompletionMessage(this.job.contract?.intent ?? 'inspect')}\n\nKey findings:\n\n${summary}`,
-                  timestamp: Date.now(),
-                });
-              }
-
-              if (isComplete && !this.planningHandler.isExemptFromBudget) {
-                turnCount += this.planningHandler.currentTurn;
-              }
-
-              this.stateMachine.transitionTo('streaming');
-            }
-            // else: continue planning loop (state stays 'planning')
+        const state = this.stateMachine.currentState;
+        switch (state) {
+          case 'idle': {
+            const lastUser = this.conversation.findLastUserMessage();
+            const conversational = lastUser?.content ? isConversationalMessage(lastUser.content) : false;
+            this.stateMachine.transitionTo(this.planningHandler.isEnabled && !conversational ? 'planning' : 'compacting');
             break;
           }
 
-          case 'idle': {
-            // Skip planning phase for conversational messages (greetings, small
-            // talk, simple questions) — they don't need code exploration.
-            const lastUserMsg = this.conversation.findLastUserMessage();
-            const isConversational = lastUserMsg?.content
-              ? isConversationalMessage(lastUserMsg.content)
-              : false;
-
-            if (this.planningHandler.isEnabled && !isConversational) {
-              this.stateMachine.transitionTo('planning');
-            } else {
-              this.stateMachine.transitionTo('compacting');
+          case 'planning': {
+            const turns = yield* runPlanningTurn(
+              this.planningHandler, this.conversation, () => this.streamingPhase(), () => this.job.contract?.intent,
+            );
+            if (turns !== undefined) {
+              turnCount += turns;
+              this.stateMachine.transitionTo('streaming');
             }
             break;
           }
@@ -789,252 +437,82 @@ export class QueryEngine {
             break;
 
           case 'streaming':
-            // Apply any completed async compaction result before streaming.
-            // This picks up the result of a fire-and-forget triggerFullCompactAsync()
-            // call that finished during the previous executing / deciding phases.
-            // We pass the current messages so that any messages added after the
-            // compaction was triggered are preserved in the merge.
-            const asyncCompactResult = this.compaction.drainPendingCompactResult(
-              this.conversation.getMessages()
-            );
-            if (asyncCompactResult) {
-              // knownTotal: the running estimate already includes any messages
-              // added while compaction ran; subtracting the compaction's
-              // savings yields the merged total without a full re-estimate.
-              this.conversation.setMessages(
-                asyncCompactResult.messages,
-                estimateTokensAfterCompaction(this.conversation.getTokenEstimate(), asyncCompactResult),
-              );
-            }
-
+            applyPendingCompaction(this.compaction, this.conversation);
             yield* this.streamingPhase();
-            // T3: If budget exceeded (or other terminal event) during streaming,
-            // stop the loop immediately to avoid re-entering deciding.
             if (this.stateMachine.isTerminal()) break;
-            turnCount++;
-
-            // Post-streaming turn orchestration (QueryEngineTurnControl):
-            // progress tracking, importance tagging, phase steers, periodic
-            // auto-commit, anti-abandonment and turn-budget extension.
-            const budget = { maxTurns, maxTurnsCeiling, autoExtend };
-            yield* afterStreamingTurn(
-              {
-                conversation: this.conversation,
-                fileContentCache: this.fileContentCache,
-                importanceTagger: this.importanceTagger,
-                readHistory: this.readHistory,
-                editHistory: this.editHistory,
-                modifiedFiles: this.modifiedFiles,
-                progress: this.progress,
-                conversational: this.activeQueryConversational,
-                patchExpectation: this.job.contract?.patchExpectation,
-                importanceTagging: this.config.contextEfficiency?.importanceTagging ?? true,
-                minTurns: this.config.minTurns || 0,
-                cwd: getState().cwd,
-                steer: (m) => this.enqueueSteer(m),
-              },
-              turnCount,
-              budget,
-            );
-            maxTurns = budget.maxTurns;
+            yield* this.afterStreaming(++turnCount, budget, scope.cwd);
             this.stateMachine.transitionTo('deciding');
             break;
 
-          case 'deciding':
-            const minTurnsEnforced = this.config.minTurns || 0;
-            let hasTools: boolean;
-
-            // FUN-13: Emit warning event on final turn instead of silently
-            // setting hasTools=false (for better observability).
-            if (turnCount >= maxTurns) {
-              // JT-06: the turn budget ended the job, not the task. Record the
-              // reason so the outcome can never be reported as succeeded.
-              this.job.terminalStopReason = 'max_turns';
-              yield {
-                type: 'agent:text_delta',
-                text: '\n[Turn limit reached — completing]\n',
-                timestamp: Date.now(),
-              } as AgentEvent;
-              hasTools = false;
+          case 'deciding': {
+            const next = yield* this.decidingPhase(turnCount, budget.maxTurns, scope);
+            if (next === 'streaming') {
+              this.stateMachine.forceTransitionTo(next);
             } else {
-              hasTools = await this.decidingPhase(turnCount, minTurnsEnforced);
-            }
-
-            // Area 2: Zero-patch exhaustion error (strict mode only). By
-            // default the query completes normally with the model's text
-            // answer; SWE-bench runs opt into the hard failure via
-            // patchGuarantee.failOnZeroPatch.
-            // (T24 phase 1: block extracted to zeroPatchExhaustedEvent().)
-            const zeroPatchError = this.zeroPatchExhaustedEvent(hasTools);
-            if (zeroPatchError) {
-              this.job.terminalStopReason = 'verification_missing';
-              yield zeroPatchError;
-            }
-
-            if (hasTools) {
-              this.stateMachine.transitionTo('executing');
-            } else {
-              // Turn complete — drain followUpQueue before finishing
-              // (T24 phase 1: block extracted to drainFollowUpsIntoConversation().)
-              if (this.drainFollowUpsIntoConversation()) break;
-
-              // JT-05: the contract's required checks are the authoritative
-              // gate. A failing check can force another turn (bounded), and its
-              // evidence is bound to the delivered workspace digest.
-              if (this.job.terminalStopReason === null) {
-                const retryMessage = await this.job.verificationRetryMessage(this.abortController.signal);
-                if (retryMessage) {
-                  this.conversation.addMessage({
-                    id: `required_check_failed_${Date.now()}`,
-                    role: 'user',
-                    content: retryMessage,
-                    timestamp: Date.now(),
-                  });
-                  this.stateMachine.forceTransitionTo('streaming');
-                  break;
-                }
-              }
-
-              this.stateMachine.transitionTo('completed');
-              // Dispatch post-turn hooks (fire-and-forget): plugin postTurn
-              // hooks and the T8 failure-signature → memory bridging hook run
-              // off this path; hook errors never affect query completion.
-              // (T24 phase 1: dispatch extracted to dispatchPostTurnHooks().)
-              this.dispatchPostTurnHooks();
-              // JT-06: finalize before announcing completion so the complete
-              // event never arrives without its versioned outcome.
-              const outcome = await this.job.finalize(this.job.terminalStopReason ?? 'task_satisfied');
-              // T11: best-effort canary telemetry also on the normal completion
-              // path (the outer loop exits before visiting the `completed` case).
-              void this.recordExperimentOutcomePlaceholder(true);
-              yield this.createCompleteEvent(turnCount, outcome);
-              yield* this.job.emitOutcome(outcome);
+              this.stateMachine.transitionTo(next);
+              if (next === 'completed') yield* this.completeQuery(turnCount);
             }
             break;
+          }
 
           case 'executing':
-            yield* this.executingPhase();
+            yield* this.executingPhase(scope);
             if (!this.stateMachine.isTerminal()) {
-              // Drain steerQueue after execution before going back to streaming
-              // (T24 phase 1: block extracted to drainSteersIntoConversation().)
               yield* this.drainSteersIntoConversation();
               this.stateMachine.transitionTo('streaming');
             }
             break;
 
           case 'completed':
-          case 'error': {
-            // T9 placeholder: T11 fills full RunOutcome fields. Best-effort only.
-            void this.recordExperimentOutcomePlaceholder(currentState === 'completed');
-            // JT-06: every terminal state (including ones forced by budget in a
-            // sub-phase) reaches the same finalizer exactly once.
-            const reason =
-              this.job.terminalStopReason ??
-              (currentState === 'completed' ? 'task_satisfied' : 'execution_error');
-            const outcome = await this.job.finalize(reason);
-            yield* this.job.emitOutcome(outcome);
+          case 'error':
+            void this.reporting.recordExperimentOutcome(state === 'completed');
+            yield* this.finalizeTerminalQuery();
             return;
-          }
 
           default:
-            throw new Error(`Unknown state: ${currentState}`);
+            throw new Error(`Unknown state: ${state}`);
         }
       }
 
-      // JT-06/JT-13: a sub-phase can force the state machine terminal (budget
-      // exhaustion in `streaming`) and leave the loop without ever entering the
-      // 'completed'/'error' case. Finalize here so no job can end unrecorded;
-      // the runtime is idempotent and the outcome event is emitted at most once.
-      if (this.job.needsFinalization) {
-        const outcome = await this.job.finalize(
-          this.job.terminalStopReason ??
-            (this.stateMachine.currentState === 'error' ? 'execution_error' : 'task_satisfied'),
-        );
-        yield* this.job.emitOutcome(outcome);
-      }
+      // Streaming may force a terminal state before the loop visits it.
+      if (this.job.needsFinalization) yield* this.finalizeTerminalQuery();
     } catch (error) {
       this.stateMachine.forceTransitionTo('error');
       yield this.errorHandler.createErrorEvent(error);
-      // JT-06: exceptions are terminal jobs too; the outcome carries the
-      // classified stop reason so a provider/budget/sandbox failure is not
-      // flattened into "execution error".
       yield* this.job.emitOutcome(await this.job.finalize(this.job.stopReasonForError(error, this._aborted)));
     }
   }
 
-  // ── Extracted state-machine business blocks (T24 phase 1) ──
-  // These were inline bodies inside the submitMessage() switch; extracted
-  // verbatim (same conditions, same ordering, same side effects) to slim the
-  // state machine without changing observable behavior.
-
-  /**
-   * Area 2: Zero-patch exhaustion gate (deciding-phase exit check).
-   *
-   * Zero-patch exhaustion error (strict mode only). By default the query
-   * completes normally with the model's text answer; SWE-bench runs opt into
-   * the hard failure via patchGuarantee.failOnZeroPatch.
-   *
-   * @returns the terminal `agent:error` event to emit when zero-patch retries
-   * are exhausted under failOnZeroPatch, otherwise null. The soft-path warn
-   * log fires exactly where it did inline.
-   */
-  private zeroPatchExhaustedEvent(hasTools: boolean): AgentEvent | null {
-    if (!(!hasTools && this.decision.zeroPatchRetries > 0 && this.modifiedFiles.size === 0)) {
-      return null;
-    }
-    const maxRetries = this.config.patchGuarantee?.maxZeroPatchRetries ?? 3;
-    if (this.decision.zeroPatchRetries < maxRetries) {
-      return null;
-    }
-    if (this.config.patchGuarantee?.failOnZeroPatch) {
-      const err = new KCError(
-        'model_no_patch',
-        'Agent exited without modifying any files after exhausting zero-patch retries',
-        { zeroPatchRetries: this.decision.zeroPatchRetries }
-      );
-      return {
-        type: 'agent:error',
-        error: err,
-        recoverable: false,
-        timestamp: Date.now(),
-      } as AgentEvent;
-    }
-    logger.query.warn(
-      `[QueryEngine] Zero-patch retries exhausted (${this.decision.zeroPatchRetries}) — completing without patch (failOnZeroPatch disabled)`
-    );
-    return null;
+  private async *completeQuery(turnCount: number): AsyncGenerator<AgentEvent> {
+    this.reporting.dispatchPostTurnHooks();
+    const outcome = await this.job.finalize(this.job.terminalStopReason ?? 'task_satisfied');
+    void this.reporting.recordExperimentOutcome(true);
+    yield this.reporting.createCompleteEvent(turnCount, outcome);
+    yield* this.job.emitOutcome(outcome);
   }
 
-  /**
-   * Dispatch post-turn hooks (fire-and-forget): plugin postTurn hooks and the
-   * T8 failure-signature → memory bridging hook run off this path; hook errors
-   * never affect query completion.
-   */
-  private dispatchPostTurnHooks(): void {
-    void executePostTurnHooks({
-      messages: this.conversation.getMessages(),
-      systemPrompt: this.config.systemPrompt ?? '',
-      state: this.stateStore.get(),
-      querySource: 'query-engine',
-    });
+  private async *finalizeTerminalQuery(): AsyncGenerator<AgentEvent> {
+    const reason = this.job.terminalStopReason ??
+      (this.stateMachine.currentState === 'error' ? 'execution_error' : 'task_satisfied');
+    yield* this.job.emitOutcome(await this.job.finalize(reason));
   }
 
-  /**
-   * Turn complete — drain followUpQueue into the conversation and reset the
-   * state machine so the queued messages start a new implicit turn.
-   *
-   * @returns true when follow-ups were drained (caller must `break` to re-enter
-   * the loop at 'streaming'), false when the queue was empty.
-   */
-  private drainFollowUpsIntoConversation(): boolean {
-    const followUps = this.drainFollowUpQueue();
-    if (followUps.length === 0) return false;
-    for (const msg of followUps) {
-      this.conversation.addMessage(msg);
-    }
-    // Reset state machine to continue processing
-    this.stateMachine.forceTransitionTo('streaming');
-    return true;
+  private afterStreaming(turnCount: number, budget: TurnBudget, cwd: string): AsyncGenerator<AgentEvent> {
+    return afterStreamingTurn({
+      conversation: this.conversation,
+      fileContentCache: this.fileContentCache,
+      importanceTagger: this.importanceTagger,
+      readHistory: this.readHistory,
+      editHistory: this.editHistory,
+      modifiedFiles: this.modifiedFiles,
+      progress: this.progress,
+      conversational: this.activeQueryConversational,
+      patchExpectation: this.job.contract?.patchExpectation,
+      importanceTagging: this.config.contextEfficiency?.importanceTagging ?? true,
+      minTurns: this.config.minTurns || 0,
+      cwd,
+      steer: (message) => this.enqueueSteer(message),
+    }, turnCount, budget);
   }
 
   /**
@@ -1064,13 +542,13 @@ export class QueryEngine {
    * drain check in the main state-machine loop.  Only the cheap synchronous
    * compaction steps (force truncation, microcompact) run inline here.
    */
-  private async *compactingPhase(): AsyncGenerator<StreamEvent | AgentEvent> {
+  private async *compactingPhase(): AsyncGenerator<QueryEngineEvent> {
     const config = {
       contextWindow: this.config.contextWindow || 200_000,
       model: this.config.model,
       systemPrompt: this.config.systemPrompt,
       modifiedFiles: Array.from(this.modifiedFiles),
-      onUsage: (usage: TokenUsage) => this.recordProviderUsage('compaction', usage),
+      onUsage: (usage: TokenUsage) => this.budget.recordProviderUsage('compaction', usage),
     };
 
     if (!this.compaction.shouldAttemptCompaction(this.conversation.getMessages(), config)) {
@@ -1088,281 +566,31 @@ export class QueryEngine {
     // Return immediately — no LLM call is awaited.
   }
 
-  /**
-   * Phase 2: Stream response from LLM
-   * Uses ErrorHandler for retry/circuit-breaker logic.
-   * Uses MemoryHandler for context loading.
-   */
-  private async *streamingPhase(): AsyncGenerator<StreamEvent | AgentEvent> {
-    const maxRetries = 10;
-    // Context-overflow self-recovery happens at most once per turn: a second
-    // overflow after force truncation means the transcript cannot fit the
-    // window even halved (e.g. tiny window) — fail cleanly instead of looping.
-    let overflowRecoveryAttempted = false;
-    let changedAfterOverflow = false;
-
-    // T3: Budget check before provider call
-    const estimatedTokens = this.conversation.getTokenEstimate();
-    const budgetCheck = this.budgetEnforcer.checkTurnBudget(estimatedTokens);
-    if (!budgetCheck.allowed) {
-      logger.query.warn(`[QueryEngine] Budget exceeded: ${budgetCheck.reason}`);
-      yield {
-        type: 'agent:budget_exceeded',
-        reason: budgetCheck.reason,
-        remaining: budgetCheck.remaining,
-        timestamp: Date.now(),
-      } as AgentEvent;
-      // JT-06: budget exhaustion is an unresolved job, never a success.
+  private async *streamingPhase(): AsyncGenerator<QueryEngineEvent> {
+    if ((yield* this.streaming.run()) === 'budget_exceeded') {
       this.job.terminalStopReason = 'budget_exceeded';
       this.stateMachine.forceTransitionTo('completed');
-      return;
-    }
-
-    // Cache tool definitions outside retry loop
-    const toolsDef = this.toolExecutor.getRegisteredTools().map(toolName => {
-      const tool = this.toolExecutor.getTool(toolName);
-      return tool;
-    }).filter((t): t is ToolDefinition => t !== undefined);
-
-    // Load relevant memories via MemoryHandler
-    const lastUserMsg = this.conversation.findLastUserMessage();
-    let memoryContext = '';
-    if (lastUserMsg && this.memory.isEnabled()) {
-      const recentTools = toolsDef.slice(0, 5).map(t => t.name);
-      memoryContext = await this.memory.loadRelevantMemories(
-        lastUserMsg.content || '',
-        recentTools
-      );
-    }
-
-    // Build system prompt with stable/ephemeral separation for cache optimization
-    const level = this.userProfile.getLevel();
-    const levelAdaptation = getSystemPromptAdaptation(level, toolsDef);
-
-    if (!this.cachePrefix.isFrozen()) {
-      this.cachePrefix.freezePrefix(this.config.systemPrompt || '', toolsDef);
-    }
-
-    const stableSystemPrompt = this.cachePrefix.getStableSystemPrompt();
-    const ephemeral = this.cachePrefix.getEphemeralAugmentations(memoryContext, levelAdaptation);
-
-    // harness-evolution T1 (H1): conditional instruction surfaces, appended as
-    // the LAST system segment via the ephemeral zone (KV prefix-cache safe).
-    // Gated by promptSurfaces.conditionalInjection (default off).
-    let conditionalInjection = '';
-    if (this.config.promptSurfaces?.conditionalInjection) {
-      const runtime = computeSurfaceRuntime(this.conversation.getMessages());
-      const resolveSurface = this.experimentRuntime
-        ? (name: string, base: string) =>
-            this.experimentRuntime!.resolvePromptSurface(name, base).value
-        : undefined;
-      conditionalInjection = buildConditionalInjection(
-        runtime,
-        CONDITIONAL_SURFACES,
-        resolveSurface
-      );
-    }
-    // harness-evolution T2 (H2): drain queued runtime-control interventions
-    // (empty string when the policy switch is off).
-    const runtimeInjection = this.runtimeControl.drainPendingInjections();
-
-    const ephemeralParts = [
-      ...(ephemeral ? [ephemeral.levelAdaptation, ephemeral.memoryContext] : []),
-      conditionalInjection,
-      runtimeInjection,
-    ].filter(Boolean);
-    const ephemeralContent = ephemeralParts.length > 0 ? ephemeralParts.join('\n\n') : undefined;
-
-    for (let retryAttempt = 0; retryAttempt <= maxRetries; retryAttempt++) {
-      // If aborted, break to error state instead of continuing
-      if (this._aborted) {
-        throw new Error('Query aborted during streaming');
-      }
-      // Version-cached: retries within a turn reuse the built array; any
-      // conversation mutation (addMessage/setMessages/trim/branch/checkout)
-      // bumps the version and forces a rebuild. The cached array is treated
-      // as read-only downstream (API clients only serialize it).
-      const conversationVersion = this.conversation.version;
-      let apiMessages: ChatMessage[];
-      if (this.apiMessagesCache !== null && this.apiMessagesCache.version === conversationVersion) {
-        apiMessages = this.apiMessagesCache.messages;
-      } else {
-        apiMessages = buildApiMessages(this.conversation.getMessages());
-        this.apiMessagesCache = { version: conversationVersion, messages: apiMessages };
-      }
-
-      const requestConfig: LLMRequestConfig = {
-        model: this.config.model,
-        messages: apiMessages,
-        tools: toolsDef,
-        systemPrompt: stableSystemPrompt,
-        ephemeralContent,
-        abortSignal: this.abortController.signal,
-        // JT-12: the provider-side output cap is the same bound the budget
-        // reservation priced, so "worst case" is actually enforceable.
-        maxTokens: this.config.maxOutputTokensPerRequest ?? 4096,
-      };
-
-      // JT-12: reserve the worst-case cost of this attempt before the request
-      // leaves the process. A denied reservation stops the turn without a
-      // provider call and is reported as budget_exceeded.
-      const leaseRequestId = this.reserveProviderRequest(estimatedTokens);
-      if (leaseRequestId === 'denied') {
-        yield {
-          type: 'agent:budget_exceeded',
-          reason: 'Provider request denied by budget reservation (worst-case cost exceeds remaining budget)',
-          remaining: this.budgetEnforcer.getRemaining(),
-          timestamp: Date.now(),
-        } as AgentEvent;
-        this.job.terminalStopReason = 'budget_exceeded';
-        this.stateMachine.forceTransitionTo('completed');
-        return;
-      }
-      this.budget.setActiveRequest(leaseRequestId);
-
-      let usageRecorded = false;
-      try {
-        yield* streamLLMTurn(
-          {
-            apiClient: this.apiClient,
-            isAborted: () => this._aborted,
-            abort: (reason) => this.abort(reason),
-            addMessage: (m) => this.conversation.addMessage(m),
-            // JT-11: the provider's own usage is the single source of truth
-            // for this request. Fall back to the pre-call estimate only when
-            // the provider reported nothing.
-            onUsage: (usage) => {
-              usageRecorded = true;
-              this.recordProviderUsage('stream', usage, leaseRequestId);
-            },
-          },
-          requestConfig,
-        );
-        this.errorHandler.recordApiSuccess();
-        if (!usageRecorded) {
-          this.recordEstimatedUsage('stream', estimatedTokens, leaseRequestId);
-        }
-        return;
-      } catch (error) {
-        // A failed/cancelled request may already have been billed; keep an
-        // explicit unknown observation instead of dropping it. The reservation
-        // stays outstanding (settle with null) because the bill is unknown.
-        if (!usageRecorded) {
-          this.recordUnknownUsage('stream', leaseRequestId);
-        }
-        const err = error instanceof Error ? error : new Error(String(error));
-
-        // Context-window overflow self-recovery: the token estimator can
-        // under-count relative to the provider's real accounting, and an
-        // overflow is otherwise a permanent (turn-killing) error. Shrink the
-        // transcript once and let the loop rebuild the request.
-        if (!overflowRecoveryAttempted && isContextOverflowError(err)) {
-          overflowRecoveryAttempted = true;
-          logger.query.warn(`[QueryEngine] Context overflow — force-truncating transcript and retrying: ${err.message}`);
-          yield { type: 'agent:error', error: err, recoverable: true, timestamp: Date.now() };
-          yield textDeltaEvent('\n[Context window exceeded — truncating older messages and retrying]\n');
-          const messages = this.conversation.getMessagesCopy();
-          const truncated = forceTruncate(messages);
-          if (truncated.wasCompacted) {
-            // knownTotal: running estimate minus what force-truncate dropped.
-            this.conversation.setMessages(
-              truncated.messages,
-              estimateTokensAfterCompaction(this.conversation.getTokenEstimate(), truncated),
-            );
-            changedAfterOverflow = true;
-            logger.query.info(`[QueryEngine] Overflow recovery dropped ${truncated.tokensSaved} estimated tokens`);
-          } else if (messages.length > 1) {
-            // The estimator thinks the transcript is tiny — that mismatch is
-            // exactly why the overflow happened. Shrink by message count
-            // instead so the retry actually changes the request.
-            this.conversation.setMessages(messages.slice(Math.ceil(messages.length / 2)));
-            changedAfterOverflow = true;
-            logger.query.info(`[QueryEngine] Overflow recovery halved the transcript (${messages.length} -> ${Math.ceil(messages.length / 2)} messages)`);
-          }
-          if (changedAfterOverflow) {
-            continue;
-          }
-          // Nothing to drop (transcript already minimal — the window itself is
-          // smaller than one turn); fall through to the normal error path.
-        }
-
-        // Check if retry is possible
-        const retryInfo = this.errorHandler.shouldRetry(err, retryAttempt);
-        if (retryInfo) {
-          logger.query.warn(`Streaming retry ${retryAttempt + 1}/${maxRetries} after ${retryInfo.delay}ms: ${err.message}`);
-          yield { type: 'agent:error', error: err, recoverable: true, timestamp: Date.now() };
-          await new Promise(resolve => setTimeout(resolve, retryInfo.delay));
-          continue;
-        }
-
-        // Non-retryable - check if degraded (non-fatal)
-        if (this.errorHandler.isDegradedError(err)) {
-          logger.query.warn(`Degraded error in streaming: ${err.message}`);
-          yield { type: 'agent:error', error: err, recoverable: true, timestamp: Date.now() };
-          yield textDeltaEvent('\n[Response degraded — continuing with partial result]\n');
-          return;
-        }
-
-        this.errorHandler.recordApiFailure(err);
-
-        // Check circuit breaker
-        if (!this.errorHandler.canExecuteApi()) {
-          logger.query.warn('API circuit breaker is open, skipping request');
-          // Surface a real error event (not just inline text) so the UI error
-          // bar and non-UI consumers are notified instead of failing silently.
-          const cbError = new KCError(
-            'api_server_error',
-            'API circuit breaker is open — too many consecutive API failures',
-            { lastError: err.message },
-            err,
-          );
-          yield { type: 'agent:error', error: cbError, recoverable: false, timestamp: Date.now() };
-          yield textDeltaEvent('\n[API temporarily unavailable — please retry later]\n');
-          return;
-        }
-
-        throw err;
-      }
     }
   }
 
-  // streamLLMResponse moved to QueryEngineStreaming.ts (streamLLMTurn, 4e).
-
-  /**
-   * Phase 3: Exit-gate decisions — delegates to the DecisionGates sub-module
-   * (anti-abandonment, forced commit on exit, zero-patch detection B1,
-   * pre-exit type-check/test verification B2/B3).
-   */
-  private decidingPhase(turnCount: number = 0, minTurns: number = 0): Promise<boolean> {
-    return this.decision.decide({
-      turnCount,
-      minTurns,
+  private decidingPhase(turnCount: number, maxTurns: number, scope: Pick<GlobalState, 'cwd' | 'failToPass'>) {
+    return decideAfterStreaming({
+      config: this.config,
+      job: this.job,
+      decision: this.decision,
+      conversation: this.conversation,
       conversational: this.activeQueryConversational,
-      intent: this.job.contract?.intent,
-      patchExpectation: this.job.contract?.patchExpectation,
-      cwd: getState().cwd,
-      modifiedFilesCount: this.modifiedFiles.size,
-      patchGuarantee: this.config.patchGuarantee,
-      getLastMessage: () => this.conversation.getLastMessage(),
-      getMessages: () => this.conversation.getMessages(),
-      steer: (m) => this.enqueueSteer(m),
-      addMessage: (m) => this.conversation.addMessage(m),
-    });
+      modifiedFiles: this.modifiedFiles,
+      cwd: scope.cwd,
+      failToPass: scope.failToPass,
+      getAbortSignal: () => this.abortController.signal,
+      steer: (message) => this.enqueueSteer(message),
+      drainFollowUps: () => this.drainFollowUpQueue(),
+    }, turnCount, maxTurns);
   }
 
-  /**
-   * Phase 4: Tool execution — delegates to the execution sub-module
-   * (parallel execution, journal/auto-stage tracking, runtime control).
-   */
-  private async *executingPhase(): AsyncGenerator<StreamEvent | AgentEvent> {
-    // JT-05: capture the baseline immediately before the first operation that
-    // can modify the workspace, so net-change attribution is correct without
-    // scanning the tree for read-only work.
-    if (this.toolCallsMayMutate()) {
-      await this.job.ensureGitBaseline();
-      if (this.job.needsBaseline) await this.job.ensureBaseline();
-    }
-    yield* executeToolCalls({
+  private executingPhase(scope: Pick<GlobalState, 'cwd' | 'permissionMode'>): AsyncGenerator<QueryEngineEvent> {
+    return executeTurn({
       conversation: this.conversation,
       toolExecutor: this.toolExecutor,
       runtimeControl: this.runtimeControl,
@@ -1370,14 +598,12 @@ export class QueryEngine {
       modifiedFiles: this.modifiedFiles,
       progress: this.progress,
       getTurnCount: () => this.stateStore.get().turnCount,
-      toolContext: this.createToolContext(),
-    });
+    }, this.job, this.budget, () => ({
+      cwd: scope.cwd,
+      abortController: this.abortController,
+      permissionMode: scope.permissionMode,
+    }));
   }
-
-  // ── Pre-Exit Verification ──
-  // Extracted to QueryEngineVerification.ts (verifyBeforeExit,
-  // verifyTypeCheckBeforeExit, safety validators, gate-report mappers).
-  // Tool execution moved to QueryEngineExecution.ts (executeToolCalls, 4e).
 
   /**
    * Check if a file read would be redundant (content unchanged since last read).
@@ -1389,80 +615,6 @@ export class QueryEngine {
       return `[File unchanged since turn ${cacheResult.cachedSince}: ${filePath} — use existing context.]`;
     }
     return null;
-  }
-
-  // buildApiMessages moved to QueryEngineStreaming.ts (4e).
-
-  private createToolContext(): ToolUseContext {
-    const gitBaseline = this.job.deliveryBaseline;
-    return {
-      cwd: getState().cwd,
-      abortController: this.abortController,
-      permissions: buildPermissionContext(),
-      sandbox: this.toolExecutor.getSandboxManager(),
-      env: this.toolExecutor.getExecutionEnv(),
-      journal: this.fileJournal,
-      ...(this.job.contract ? { jobContract: this.job.contract } : {}),
-      jobModifiedFiles: [...this.modifiedFiles],
-      ...(gitBaseline ? {
-        jobPreexistingStagedFiles: [...gitBaseline.stagedFiles],
-        jobBaselineCommit: gitBaseline.head,
-      } : {}),
-      ...(this.budget.ledger ? { budgetLeaseLedger: this.budget.ledger } : {}),
-      ...(this.budget.priceProfile ? { budgetPriceProfile: this.budget.priceProfile } : {}),
-    };
-  }
-
-  // Event factories moved to QueryEngineEvents.ts (4e).
-
-  /**
-   * T7 (M2): build the task-completion acceptance report from already-tracked
-   * signals (no extra LLM call) and attach it to the `agent:complete` event.
-   * Best-effort disk persistence to `.kc-cli/reports/` is fire-and-forget.
-   */
-  private createCompleteEvent(turnCount: number, outcome?: JobOutcome | null): AgentEvent {
-    let report: ReturnType<typeof buildAcceptanceReport> | undefined;
-    try {
-      const sessionId = this.getReportSessionId();
-      const usage = this.budgetEnforcer.getSessionUsage();
-      const usageTotals = this.usageAccounting.getTotals();
-      report = buildAcceptanceReport({
-        sessionId,
-        turnCount,
-        modifiedFiles: Array.from(this.modifiedFiles),
-        journalEntries: this.fileJournal.list(),
-        typeCheck: this.decision.lastTypeCheckGate ?? skippedGate(),
-        tests: this.decision.lastTestGate ?? skippedGate(),
-        auditEntries: queryOperationAudit({ sessionId }),
-        tokens: {
-          inputTokens: usageTotals.records > 0 ? usageTotals.inputTokens : 0,
-          outputTokens: usageTotals.records > 0 ? usageTotals.outputTokens : 0,
-          totalTokens: usageTotals.records > 0 ? usageTotals.totalTokens : usage.tokens,
-        },
-        assignments: this.experimentRuntime
-          ? [...this.experimentRuntime.getAssignments()]
-          : undefined,
-      });
-      // Optional persistence — never blocks or fails completion.
-      void writeAcceptanceReport(report, getState().cwd);
-    } catch {
-      report = undefined;
-    }
-    return {
-      type: 'agent:complete',
-      timestamp: Date.now(),
-      ...(report ? { report } : {}),
-      ...(outcome ? { outcome } : {}),
-    };
-  }
-
-  /** Resolve the session ID for the report, defaulting when state is absent. */
-  private getReportSessionId(): string {
-    try {
-      return getState().sessionId;
-    } catch {
-      return this.stateStore.get().sessionId ?? 'unknown';
-    }
   }
 
   private _aborted = false;

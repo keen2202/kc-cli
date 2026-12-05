@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SessionManager } from '../../src/services/sessionManager';
+import { SessionManager } from '../../src/services/session/sessionManager';
 import type { FileMemoryService } from '../../src/memory/FileMemoryService';
 import type { SessionSnapshot } from '../../src/memory/types';
 

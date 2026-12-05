@@ -5,7 +5,7 @@ import {
   mergeSandboxPolicy,
   shouldSandbox,
   DEFAULT_SANDBOX_POLICY,
-} from '../../src/services/sandbox-policy';
+} from '../../src/services/sandbox/sandbox-policy';
 
 describe('sandbox-policy - coverage', () => {
   describe('matchPattern', () => {

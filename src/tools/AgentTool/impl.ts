@@ -13,7 +13,8 @@ import type { SubAgentSpawnConfig } from '../../orchestrator/types.js';
 import { getOrchestrator } from '../../orchestrator/agent-orchestrator.js';
 import { createAgentConfig, listAgentTypes } from '../../orchestrator/agent-definitions.js';
 import { secondsToMs } from '../../utils/timeout.js';
-import type { AgentInput } from './index.js';
+import { toolRegistry } from '../registry-store.js';
+import type { AgentInput } from './protocol.js';
 
 export async function executeAgent(
   input: AgentInput,
@@ -23,12 +24,6 @@ export async function executeAgent(
   _onProgress?: (progress: unknown) => void,
 ): Promise<ToolResultType<string>> {
   try {
-    // toolRegistry is imported dynamically inside the function body to keep
-    // the ESM cycle safe: src/tools.ts will later statically import this
-    // tool's entry, and this impl imports toolRegistry from src/tools.ts.
-    // Keeping the access inside the function body (not at module top level)
-    // ensures the cycle resolves correctly.
-    const { toolRegistry } = await import('../../tools.js');
     const tools = toolRegistry.getAllTools();
     const orchestrator = getOrchestrator(tools);
 

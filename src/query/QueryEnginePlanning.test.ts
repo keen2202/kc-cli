@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { PlanningPhaseHandler, planningToolBlockMessage } from './QueryEnginePlanning.js';
-import type { AssistantMessage } from './protocol.js';
+import type { AssistantMessage } from '../core/conversation.js';
 
 function makeMsg(content: string, toolCalls?: Array<{ toolName: string }>): AssistantMessage {
   return {

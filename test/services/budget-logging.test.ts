@@ -4,7 +4,7 @@
 // denials are *visible*, never that a default limit was introduced.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG } from '../../src/services/budget';
+import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG } from '../../src/services/budget/budget';
 import type { ToolResult } from '../../src/tools/protocol';
 import { spyOnLogger, type LoggerSpy } from '../helpers/logger-spy';
 

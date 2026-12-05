@@ -24,8 +24,8 @@ import { Bootstrap } from '../../src/bootstrap/Bootstrap.js';
 import { ConfigSchema, loadEnvConfig } from '../../src/bootstrap/config.js';
 import { resetState } from '../../src/bootstrap/state.js';
 import { resetProfile } from '../../src/bootstrap/profiler.js';
-import { JOB_STOP_REASONS, type JobStopReason } from '../../src/query/protocol.js';
-import type { PriceProfile } from '../../src/services/usage-accounting.js';
+import { JOB_STOP_REASONS, type JobStopReason } from '../../src/core/job.js';
+import type { PriceProfile } from '../../src/services/budget/usage-accounting.js';
 
 // Hermetic home directory: the readiness/Bootstrap paths must not read the
 // developer's real ~/.kc-cli settings.
@@ -146,6 +146,84 @@ function validPriceProfile(): PriceProfile {
     updatedAt: '2026-10-20',
   };
 }
+
+it('preserves the readiness report fields and diagnostic ordering', async () => {
+  const missingRunner = { available: false, command: null, source: 'missing' } as const;
+  const reports = {
+    ready: evaluate(),
+    parseFailure: evaluate({
+      config: null,
+      configError: 'Invalid sandbox backend in settings.json',
+      probes: cleanProbes({
+        testRunner: missingRunner,
+        toolRoundtrip: { authorized: true, performed: true, ok: true },
+      }),
+    }),
+    orderedBlockers: evaluate({
+      config: cleanConfig({
+        job: {
+          strictDollar: true,
+          checks: [
+            { id: 'acceptance', commandId: 'missing', required: true },
+            { id: 'acceptance', commandId: 'other', required: false },
+          ],
+        },
+      }),
+      provider: 'ollama',
+      model: 'gpt-4o',
+      modelExplicit: true,
+      probes: cleanProbes({
+        ollamaModels: null,
+        testRunner: missingRunner,
+        nativeSmoke: { sandboxCanary: 'failed' },
+        toolRoundtrip: { authorized: false, performed: true, ok: true },
+      }),
+    }),
+    modelAndRunnerBlockers: evaluate({
+      provider: 'unknown-provider',
+      model: 'custom-model',
+      modelExplicit: true,
+      strictDollar: true,
+      priceProfiles: [{ ...validPriceProfile(), provider: 'unknown-provider', modelPattern: '*', inputPer1k: -1 }],
+      probes: cleanProbes({
+        sandbox: { present: true, backend: 'docker', capability: 'unknown', canary: 'not-run' },
+        testRunner: missingRunner,
+        nativeSmoke: { sandboxCanary: 'not-run' },
+        toolRoundtrip: { authorized: true, performed: true, ok: false, detail: 'Credentials rejected' },
+      }),
+    }),
+    degradedInspect: evaluate({
+      config: cleanConfig({ sandbox: { failIfNoSandbox: false }, job: { strict: false } }),
+      provider: 'ollama',
+      model: 'custom:latest',
+      modelExplicit: true,
+      intent: 'inspect',
+      probes: cleanProbes({
+        sandbox: { present: false, backend: null, capability: 'none', canary: 'not-run' },
+        testRunner: missingRunner,
+        ollamaModels: null,
+        fixtureTested: false,
+        nativeSmoke: { sandboxCanary: 'not-run' },
+      }),
+    }),
+    approvedChecks: evaluate({
+      config: cleanConfig({
+        job: {
+          strictDollar: true,
+          commands: [{ commandId: 'tests', command: 'npm test' }],
+          checks: [{ id: 'unit', commandId: 'tests', required: true }],
+        },
+      }),
+      priceProfiles: [validPriceProfile()],
+      probes: cleanProbes({
+        testRunner: missingRunner,
+        toolRoundtrip: { authorized: true, performed: true, ok: true },
+      }),
+    }),
+  };
+  await expect(JSON.stringify(reports, null, 2) + '\n')
+    .toMatchFileSnapshot('../fixtures/job-readiness/reports.json');
+});
 
 // ── Clean configuration ─────────────────────────────────────────────────
 

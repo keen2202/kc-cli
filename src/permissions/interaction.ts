@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Permission interaction handler
 // Handles user prompts for permission decisions
 

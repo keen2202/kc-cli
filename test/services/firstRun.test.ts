@@ -6,7 +6,7 @@ import {
   completeTour,
   skipTour,
   getMarkerPath,
-} from '../../src/services/firstRun';
+} from '../../src/services/session/firstRun';
 
 // Mock fs
 vi.mock('fs/promises', () => ({

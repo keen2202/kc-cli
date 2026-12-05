@@ -1,0 +1,62 @@
+name: Rust feasibility probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'prototypes/kc-rust/**'
+      - 'test/fixtures/trusted-job/provider-server.mjs'
+      - 'src/**'
+      - 'package*.json'
+      - '.github/workflows/rust-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - name: Install and compile the TypeScript reference
+        run: |
+          npm ci
+          npm run build
+      - name: Check and build the Rust probe
+        working-directory: prototypes/kc-rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          cargo +stable fmt --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+          cargo +stable test --locked
+          cargo +stable build --locked --release
+      - name: Validate protocol and job lifecycle
+        run: node prototypes/kc-rust/verify.mjs
+      - name: Run the binary in Ubuntu without Node.js
+        env:
+          REPORT_DIR: ${{ runner.temp }}/kc-rust-probe-report
+        run: |
+          mkdir -p "$REPORT_DIR"
+          docker pull ubuntu:24.04
+          node prototypes/kc-rust/clean-linux.mjs > "$REPORT_DIR/clean-linux.json"
+      - name: Compare the installed npm package and the Rust release build
+        env:
+          REPORT_DIR: ${{ runner.temp }}/kc-rust-probe-report
+        run: |
+          package_dir=$(mktemp -d)
+          release=$(npm pack --ignore-scripts --pack-destination "$package_dir")
+          npm install --prefix "$package_dir/install" --omit=dev --no-audit --no-fund "$package_dir/$release"
+          node prototypes/kc-rust/benchmark.mjs "$package_dir/install/node_modules/kc-cli/dist/main.js" \
+            prototypes/kc-rust/target/release/kc-rust-probe > "$REPORT_DIR/benchmark.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kc-rust-probe-linux-report
+          path: ${{ runner.temp }}/kc-rust-probe-report

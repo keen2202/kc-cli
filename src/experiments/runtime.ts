@@ -4,7 +4,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { createHash } from 'crypto';
 import {
   artifactIdForPromptSurface,

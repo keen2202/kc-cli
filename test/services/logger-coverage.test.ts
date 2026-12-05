@@ -3,7 +3,7 @@
 // defaultFormatter, devFormatter, createLogger, pre-configured loggers
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { LogEntry } from '../../src/services/logger';
+import type { LogEntry } from '../../src/services/infra/logger';
 import {
   Logger,
   configureLogger,
@@ -12,7 +12,7 @@ import {
   devFormatter,
   createLogger,
   logger,
-} from '../../src/services/logger';
+} from '../../src/services/infra/logger';
 
 // ---------------------------------------------------------------------------
 // Helpers

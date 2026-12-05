@@ -1,7 +1,7 @@
 // Circuit-breaker state transition logging — round4 §4-O2
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { CircuitBreaker } from '../../src/services/circuitBreaker';
+import { CircuitBreaker } from '../../src/services/infra/circuitBreaker';
 import { spyOnLogger, type LoggerSpy } from '../helpers/logger-spy';
 
 describe('O2: circuit breaker state transitions are logged', () => {

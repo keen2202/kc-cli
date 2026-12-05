@@ -72,7 +72,7 @@ vi.mock('../../src/utils/tokenEstimation', () => ({
 
 // Only the host-spawning escape probe is replaced; the real sandbox decision
 // layer (policy/availability/wrap/fallback) stays loaded.
-vi.mock('../../src/services/sandbox-probe', () => ({
+vi.mock('../../src/services/sandbox/sandbox-probe', () => ({
   SandboxProbe: class MockSandboxProbe {
     async verifyIsolation() {
       return { passed: 4, total: 4, results: [] as unknown[], failures: [] as unknown[], overallPassed: true };

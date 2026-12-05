@@ -12,10 +12,9 @@ import { parseAndValidateWithStats } from './memory-extraction-guard.js';
 import { classifyApiError } from '../services/error-classifier.js';
 import { tokenSetSimilarity } from './relevanceSearch.js';
 import { estimateTokens } from '../utils/tokenEstimation.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import type { LLMRequestConfig, LLMResponse } from '../api/protocol.js';
-import type { BudgetEnforcer } from '../services/budget.js';
-import type { UsageAccounting } from '../services/usage-accounting.js';
+import type { BudgetEnforcer, UsageAccounting } from '../services/budget/index.js';
 import { recordLlmExtraction, recordDedupSkipped, recordCircuitBroken } from './telemetry.js';
 
 interface ExtractionState {
@@ -441,7 +440,7 @@ const llmRuntime: LlmExtractionRuntimeState = {
 };
 
 /** Reset the per-session LLM circuit-breaker / window / cost state. */
-export function resetLlmExtractionState(): void {
+function resetLlmExtractionState(): void {
   llmRuntime.consecutiveFailures = 0;
   llmRuntime.circuitBroken = false;
   llmRuntime.lastExtractedCursor = -1;

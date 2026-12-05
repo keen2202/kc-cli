@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { z } from 'zod';
 import { Bootstrap, buildSystemPrompt, type BootstrapOptions } from './Bootstrap.js';
-import { resetState, initializeState } from './state.js';
+import { resetState } from './state.js';
 import { resetProfile } from './profiler.js';
 import { toolRegistry } from '../tools.js';
 import type { ToolDefinition } from '../tools/protocol.js';
@@ -91,24 +91,19 @@ describe('Bootstrap', () => {
   });
 
   describe('buildSystemPrompt', () => {
-    beforeEach(() => {
-      // buildSystemPrompt calls getState().cwd, so state must be initialized
-      initializeState({ cwd: '/tmp' });
-    });
-
     it('returns a string containing tool names', () => {
       const tools: ToolDefinition[] = [
         { name: 'read', description: 'Read files', inputSchema: z.object({}), call: async () => ({ output: '', isError: false }), isReadOnly: () => true, isConcurrencySafe: () => true },
         { name: 'write', description: 'Write files', inputSchema: z.object({}), call: async () => ({ output: '', isError: false }), isReadOnly: () => false, isConcurrencySafe: () => false },
       ];
-      const prompt = buildSystemPrompt(tools);
+      const prompt = buildSystemPrompt(tools, '/tmp');
       expect(typeof prompt).toBe('string');
       expect(prompt).toContain('read');
       expect(prompt).toContain('write');
     });
 
     it('returns a string with the KC-CLI header', () => {
-      const prompt = buildSystemPrompt([]);
+      const prompt = buildSystemPrompt([], '/tmp');
       expect(prompt).toContain('KC-CLI');
     });
   });

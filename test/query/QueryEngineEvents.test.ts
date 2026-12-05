@@ -35,7 +35,8 @@ import { buildPermissionContext } from '../../src/permissions/engine';
 import { createMockExecutionEnv } from '../../src/services/execution-env-mock';
 import { MockLLMClient } from '../utils/mock-llm';
 import type { BaseApiClient, LLMRequestConfig } from '../../src/api/BaseApiClient';
-import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall, ToolResult } from '../../src/query/protocol';
+import type { AssistantMessage, ChatMessage, ToolCall, ToolResult } from '../../src/core/conversation.js';
+import type { StreamEvent } from '../../src/core/events.js';
 import type { AgentEvent } from '../../src/state/types';
 import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
 

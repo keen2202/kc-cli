@@ -42,7 +42,7 @@ import { QueryEngine } from '../../src/query/QueryEngine';
 import { exitCodeForJobOutcome } from '../../src/query/JobOutcome';
 import { MockShell, MockFileSystem } from '../../src/services/execution-env-mock';
 import type { ExecutionEnv } from '../../src/services/execution-env';
-import type { JobOutcome } from '../../src/query/protocol';
+import type { JobOutcome } from '../../src/core/job.js';
 import { tool as FileWriteTool } from '../../src/tools/FileWriteTool/index';
 import { JobLedger } from '../../src/state/job-ledger';
 

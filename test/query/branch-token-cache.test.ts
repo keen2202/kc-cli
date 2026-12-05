@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { ConversationState } from '../../src/query/QueryEngineState';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 function msg(content: string): ChatMessage {
   return { role: 'user', content } as ChatMessage;

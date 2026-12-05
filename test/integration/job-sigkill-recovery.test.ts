@@ -35,40 +35,12 @@ afterAll(() => {
   }
 });
 
-function failedLedgerFiles(): string[] {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.name === 'ledger.jsonl') found.push(full);
-    }
-  };
-  walk(ledgerRoot);
-  return found;
-}
-
-async function waitForLedger(timeoutMs: number): Promise<void> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (failedLedgerFiles().length > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error('timed out waiting for the CLI to write its job ledger header');
-}
-
 describe('SIGKILL recovery (JT-09)', () => {
   it('recovers an interrupted job that was killed before any side effect', async () => {
     const provider = await startProviderServer({ mode: 'hang' });
     let child: ChildProcess | null = null;
     try {
-      child = spawn(
+      const cli = spawn(
         process.execPath,
         [
           '--import', 'tsx',
@@ -95,10 +67,14 @@ describe('SIGKILL recovery (JT-09)', () => {
         },
       );
 
-      await waitForLedger(30_000);
-      child.kill('SIGKILL');
-      await new Promise<void>((resolve) => child!.once('close', () => resolve()));
-      expect(child.exitCode !== 0 || child.signalCode === 'SIGKILL').toBe(true);
+      child = cli;
+      const closed = new Promise<void>((resolve) => cli.once('close', () => resolve()));
+      // The first provider request follows the durable job header. The hanging
+      // fixture keeps the job in flight until SIGKILL.
+      await expect.poll(() => provider.requests.length, { timeout: 30_000 }).toBeGreaterThan(0);
+      cli.kill('SIGKILL');
+      await closed;
+      expect(cli.signalCode).toBe('SIGKILL');
 
       // Reconcile exactly like the startup report does.
       const ledger = new JobLedger({ workspaceRoot: workspace, rootDir: ledgerRoot });

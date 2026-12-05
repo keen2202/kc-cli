@@ -5,13 +5,18 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import type { AgentEvent } from '../state/types.js';
-import type { AssistantMessage, ChatMessage, StreamEvent, ToolResult } from './protocol.js';
+import type { AssistantMessage, ChatMessage, ToolResult } from '../core/conversation.js';
+import type { QueryEngineEvent } from './protocol.js';
 import type { ToolExecutor } from '../executors/toolExecutor.js';
 import type { ToolUseContext } from '../tools/protocol.js';
+import { buildPermissionContext } from '../permissions/engine.js';
+import type { PermissionMode } from '../permissions/protocol.js';
 import type { ConversationState } from './QueryEngineState.js';
 import type { RuntimeControlHandler } from './QueryEngineRuntimeControl.js';
 import type { FileOperationJournal } from '../state/file-operation-journal.js';
 import type { ProgressTracker } from './QueryEngineTurnControl.js';
+import type { JobLifecycle } from './JobLifecycle.js';
+import type { JobBudgetGovernor } from './JobBudgetGovernor.js';
 import { toolStartedEvent, toolCompletedEvent, toolFailedEvent } from './QueryEngineEvents.js';
 
 /** Everything the execution phase needs from the engine, passed per call. */
@@ -26,12 +31,54 @@ export interface ExecutionDeps {
   toolContext: ToolUseContext;
 }
 
+export async function* executeTurn(
+  deps: Omit<ExecutionDeps, 'toolContext'>,
+  job: JobLifecycle,
+  budget: JobBudgetGovernor,
+  getContext: () => Pick<ToolUseContext, 'cwd' | 'abortController'> & { permissionMode: PermissionMode },
+): AsyncGenerator<QueryEngineEvent> {
+  const { conversation, toolExecutor, fileJournal, modifiedFiles } = deps;
+  const last = conversation.getLastMessage();
+  const calls = last?.role === 'assistant' ? last.toolCalls ?? [] : [];
+  // Capture baselines immediately before the first operation that might write.
+  const mayMutate = calls.some(call => {
+    const tool = toolExecutor.getTool(call.toolName);
+    return !tool?.isReadOnly?.(call.input as never);
+  });
+  if (mayMutate) {
+    await job.ensureGitBaseline();
+    if (job.needsBaseline) await job.ensureBaseline();
+  }
+
+  const gitBaseline = job.deliveryBaseline;
+  const { cwd, abortController, permissionMode } = getContext();
+  yield* executeToolCalls({
+    ...deps,
+    toolContext: {
+      cwd,
+      abortController,
+      permissions: buildPermissionContext({ cwd, permissionMode }),
+      sandbox: toolExecutor.getSandboxManager(),
+      env: toolExecutor.getExecutionEnv(),
+      journal: fileJournal,
+      ...(job.contract ? { jobContract: job.contract } : {}),
+      jobModifiedFiles: [...modifiedFiles],
+      ...(gitBaseline ? {
+        jobPreexistingStagedFiles: [...gitBaseline.stagedFiles],
+        jobBaselineCommit: gitBaseline.head,
+      } : {}),
+      ...(budget.ledger ? { budgetLeaseLedger: budget.ledger } : {}),
+      ...(budget.priceProfile ? { budgetPriceProfile: budget.priceProfile } : {}),
+    },
+  });
+}
+
 /**
  * Execute the tool calls of the latest assistant message: hard-mode retry
  * rejection, parallel execution, modification/journal/auto-stage tracking,
  * and tool-result message appending.
  */
-export async function* executeToolCalls(deps: ExecutionDeps): AsyncGenerator<StreamEvent | AgentEvent> {
+export async function* executeToolCalls(deps: ExecutionDeps): AsyncGenerator<QueryEngineEvent> {
   const lastMsg = deps.conversation.getLastMessage();
   if (!lastMsg || lastMsg.role !== 'assistant') return;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SandboxManager } from '../../src/services/sandbox';
+import { SandboxManager } from '../../src/services/sandbox/index';
 import { execSync, spawnSync } from 'child_process';
 
 /**

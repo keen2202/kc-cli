@@ -118,7 +118,7 @@ function nextToolCall(body) {
 
 /**
  * Start the fixture server. Port 0 picks a free port.
- * @param {{ mode?: 'ok' | 'error' | 'write' | 'hang' | 'text'; host?: string; port?: number }} [options]
+ * @param {{ mode?: 'ok' | 'error' | 'write' | 'hang' | 'text' | 'hang-after-text' | 'truncated'; host?: string; port?: number }} [options]
  */
 export async function startProviderServer(options = {}) {
   const { mode = 'ok', host = '127.0.0.1', port = 0 } = options;
@@ -152,6 +152,13 @@ export async function startProviderServer(options = {}) {
     if (mode === 'hang') {
       // Keep the request open forever: used by the SIGKILL recovery test so the
       // child process is provably killed while a job is in flight.
+      return;
+    }
+
+    if (mode === 'hang-after-text' || mode === 'truncated') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      sendChunk(res, chunk({ role: 'assistant', content: 'Partial response.' }));
+      if (mode === 'truncated') res.end();
       return;
     }
 

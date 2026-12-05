@@ -9,7 +9,7 @@
  * Map of Chinese command aliases to their canonical English slash command.
  * Only aliases for already-implemented commands are included.
  */
-export const SLASH_COMMAND_ALIASES: Record<string, string> = {
+const SLASH_COMMAND_ALIASES: Record<string, string> = {
   '/帮助': '/help',
   '/帮助信息': '/help',
   '/密钥': '/key',

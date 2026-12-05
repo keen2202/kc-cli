@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useEffect, useState } from 'react';
 import { Box, Text, measureElement, type DOMElement } from 'ink';
 import chalk from 'chalk';
 import wrapAnsi from 'wrap-ansi';
-import type { ChatMessage, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
+import type { ChatMessage, ChatScrollHandle, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
 import type { ThemeTokens } from '../theme.js';
 import { renderThinkingChain } from './ThinkingChainView.js';
 import { renderToolCallCard } from './ToolCallCard.js';
@@ -89,14 +89,6 @@ function renderMessageLines(
 
   lines.push('');
   return lines;
-}
-
-/** Imperative scroll handle exposed to the editor base focus layer. */
-export interface ChatScrollHandle {
-  scrollLineUp: () => void;
-  scrollLineDown: () => void;
-  scrollPageUp: () => void;
-  scrollPageDown: () => void;
 }
 
 /** One pre-wrapped terminal row with a reconciliation key that is stable

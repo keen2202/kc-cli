@@ -12,7 +12,7 @@ import {
   getErrorCode,
 } from './errorHandling.js';
 import { ExecError } from '../utils/errors.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/logger.js';
 
 describe('withToolErrorHandling', () => {
   beforeEach(() => {

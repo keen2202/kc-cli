@@ -2,7 +2,7 @@ import type { Plugin, PluginHooks, PluginPermissionRule, PluginStatus } from './
 import type { ToolDefinition, ToolUseContext } from '../tools/protocol.js';
 import type { ChatMessage } from '../core/conversation.js';
 import type { IMAdapter } from '../im/protocol.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { discoverPlugins, loadPlugin } from './plugin-loader.js';
 import { registerPostTurnHook } from '../hooks/postTurnHooks.js';
 

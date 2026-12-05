@@ -11,7 +11,7 @@ export interface Breakpoint {
   headerVisible: boolean;
 }
 
-export const BREAKPOINTS: Breakpoint[] = [
+const BREAKPOINTS: Breakpoint[] = [
   { name: 'tiny', minCols: 0, density: 'compact', sidebarVisible: false, headerVisible: false },
   { name: 'compact', minCols: 60, density: 'compact', sidebarVisible: false, headerVisible: true },
   { name: 'standard', minCols: 80, density: 'normal', sidebarVisible: true, headerVisible: true },
@@ -165,4 +165,3 @@ export function computeOpenCodeLayout(
     overlayMaxWidth,
   };
 }
-

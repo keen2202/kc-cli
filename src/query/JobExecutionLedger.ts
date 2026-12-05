@@ -5,8 +5,8 @@ import {
   type ControlledCommandOutcome,
   type ExecuteControlledCommandInput,
 } from '../executors/controlledCommand.js';
-import type { BudgetLeaseLedger } from '../services/budget-leases.js';
-import { logger } from '../services/logger.js';
+import type { BudgetLeaseLedger } from '../services/budget/index.js';
+import { logger } from '../services/infra/index.js';
 import { JobLedger } from '../state/job-ledger.js';
 import type { CheckpointRecord, OperationRecord } from '../state/protocol.js';
 import type { JobRuntimeDeps } from './JobRuntime.js';

@@ -60,7 +60,7 @@ vi.mock('../../src/utils/tokenEstimation', () => ({
   estimateMessageTokens: vi.fn(() => getTokenEstimate()),
 }));
 
-vi.mock('../../src/services/sandbox-probe', () => ({
+vi.mock('../../src/services/sandbox/sandbox-probe', () => ({
   SandboxProbe: class MockSandboxProbe {
     async verifyIsolation() {
       return { passed: 4, total: 4, results: [] as unknown[], failures: [] as unknown[], overallPassed: true };

@@ -22,8 +22,8 @@ import type { MemoryIntegrationConfig } from '../../src/memory/integration';
 import { resetExtractionState } from '../../src/memory/memoryExtraction';
 import { composeMemoryFile, parseFrontmatter } from '../../src/memory/frontmatter';
 import type { MemoryManifestEntry } from '../../src/memory/types';
-import type { ChatMessage } from '../../src/query/protocol';
-import { logger } from '../../src/services/logger';
+import type { ChatMessage } from '../../src/core/conversation.js';
+import { logger } from '../../src/services/infra/logger';
 
 let tmpDir: string;
 

@@ -1,8 +1,9 @@
 // QueryEngine compaction phase logic
 
-import { logger } from '../services/logger.js';
-import type { ChatMessage, TurnTag } from '../query/protocol.js';
-import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate } from '../services/compaction/functional.js';
+import { logger } from '../services/infra/index.js';
+import type { ChatMessage } from '../core/conversation.js';
+import type { TurnTag } from './protocol.js';
+import { shouldCompact, microcompact, fullCompact, MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES, needsForceTruncation, forceTruncate, estimateTokensAfterCompaction } from '../services/compaction/functional.js';
 import { estimateMessageTokensArray } from '../utils/tokenEstimation.js';
 import type { BaseApiClient } from '../api/BaseApiClient.js';
 import type { TokenUsage } from '../api/protocol.js';
@@ -10,6 +11,18 @@ import { classifyApiError, getRetryDelay } from '../services/error-classifier.js
 import { StateValidator } from '../services/stateValidator.js';
 import { withTimeout } from '../utils/async-helpers.js';
 import { getErrorMessage } from '../utils/errors.js';
+import type { ConversationState } from './QueryEngineState.js';
+
+export function applyPendingCompaction(handler: CompactionHandler, conversation: ConversationState): void {
+  const compacted = handler.drainPendingCompactResult(conversation.getMessages());
+  if (compacted) {
+    // The current estimate includes messages added during async compaction.
+    conversation.setMessages(
+      compacted.messages,
+      estimateTokensAfterCompaction(conversation.getTokenEstimate(), compacted),
+    );
+  }
+}
 
 /**
  * Configuration for compaction phase.

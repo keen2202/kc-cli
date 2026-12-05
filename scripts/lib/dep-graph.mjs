@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
 export function walkSources(srcDir, out = []) {
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
@@ -30,6 +31,15 @@ function resolveSpecifier(fromFile, spec) {
   return null;
 }
 
+function importSpecifier(node) {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    return node.moduleReference.expression;
+  }
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return node.argument.literal;
+  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) return node.arguments[0];
+}
+
 export function buildDepGraph(srcDir) {
   const files = walkSources(srcDir);
   const sources = new Map();
@@ -43,18 +53,17 @@ export function buildDepGraph(srcDir) {
 
   const edges = new Map();
   for (const [file, text] of sources) {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
     const deps = new Set();
-    const staticRe = /(?:^|\n)\s*(?:import|export)[^;]*?from\s+['"]([^'"]+)['"]/g;
-    const inlineRe = /import\(\s*['"](\.[^'"]+)['"]\s*\)/g;
-    let m;
-    while ((m = staticRe.exec(text))) {
-      const r = resolveSpecifier(file, m[1]);
-      if (r && sources.has(r)) deps.add(r);
-    }
-    while ((m = inlineRe.exec(text))) {
-      const r = resolveSpecifier(file, m[1]);
-      if (r && sources.has(r)) deps.add(r);
-    }
+    const visit = (node) => {
+      const specifier = importSpecifier(node);
+      if (specifier && ts.isStringLiteralLike(specifier)) {
+        const target = resolveSpecifier(file, specifier.text);
+        if (target && sources.has(target)) deps.add(target);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
     edges.set(file, deps);
   }
 

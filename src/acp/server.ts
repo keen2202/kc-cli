@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // ACP JSON-RPC Server over stdio
 
 import type { ACPRequest, ACPResponse, ACPNotification, ACPSessionInfo } from './types.js';

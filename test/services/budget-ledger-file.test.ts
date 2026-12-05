@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import {
   FileBudgetLeaseLedger,
   FileBudgetLeaseError,
-} from '../../src/services/budget-ledger-file';
+} from '../../src/services/budget/budget-ledger-file';
 
 let dir: string;
 let file: string;

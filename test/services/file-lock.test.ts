@@ -1,7 +1,7 @@
 // Per-file mutual exclusion — round4 §3-R1
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { withFileLock, activeFileLockCount, clearFileLocks } from '../../src/services/file-lock';
+import { withFileLock, activeFileLockCount, clearFileLocks } from '../../src/services/infra/file-lock';
 
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 

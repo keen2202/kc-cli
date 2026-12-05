@@ -14,7 +14,7 @@ import type {
   ControlledCommandRequest,
 } from '../../src/executors/controlledCommand';
 import { captureWorkspaceSnapshot } from '../../src/services/workspace-snapshot';
-import type { JobContract, JobOutcome } from '../../src/query/protocol';
+import type { JobContract, JobOutcome } from '../../src/core/job.js';
 
 let root: string;
 

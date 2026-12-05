@@ -17,7 +17,7 @@ export const MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3;
 const PRESERVE_RECENT = 6; // Keep last N messages during full compact
 const DEFAULT_KEEP_RECENT = 5; // Keep last N tool results during microcompact
 /** Absolute token limit — force truncation when total estimated tokens exceed this */
-export const MAX_TOKEN_LIMIT = 128_000;
+const MAX_TOKEN_LIMIT = 128_000;
 /** Message count threshold for force truncation (fallback when token estimation unavailable) */
 const MAX_MESSAGE_COUNT = 500;
 
@@ -281,13 +281,6 @@ export function forceTruncate(messages: ChatMessage[]): { messages: ChatMessage[
     tokensSaved,
     wasCompacted: tokensSaved > 0,
   };
-}
-
-export function getCompactionStrategy(
-  _messageCount: number,
-  _contextWindow: number
-): 'none' | 'micro' | 'full' {
-  return _messageCount > 100 ? 'full' : _messageCount > 50 ? 'micro' : 'none';
 }
 
 export function formatCompactSummary(rawSummary: string): string {

@@ -1,4 +1,5 @@
-import type { ChatMessage, AssistantMessage, TurnImportance, TurnTag } from './protocol.js';
+import type { ChatMessage, AssistantMessage } from '../core/conversation.js';
+import type { TurnImportance, TurnTag } from './protocol.js';
 import { buildSourcePathRegex } from '../constants.js';
 
 /**

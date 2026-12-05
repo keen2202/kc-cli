@@ -5,7 +5,7 @@
 // and restored by `restoreAllMocks` in the caller (or `stop()` here).
 
 import { vi } from 'vitest';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 
 export type LoggerNamespace = keyof typeof logger;
 

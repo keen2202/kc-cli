@@ -8,7 +8,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { filterCommands, type CommandItem } from '../../src/ui/components/CommandPalette';
+import { filterCommands } from '../../src/ui/components/CommandPalette';
+import type { CommandItem } from '../../src/ui/view-protocol.js';
 
 function cmd(id: string, label: string, keywords?: string): CommandItem {
   return { id, label, keywords, run: vi.fn() };

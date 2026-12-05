@@ -60,12 +60,12 @@ KC-CLI follows a layered architecture with clear module boundaries enforced by p
 | Infrastructure | LSP | `src/lsp/` |
 | Infrastructure | MCP | `src/mcp/` |
 | Infrastructure | Cache | `src/services/cache/` |
-| Infrastructure | Budget | `src/services/budget.ts` |
+| Infrastructure | Budget | `src/services/budget/budget.ts` |
 | Foundation | State Store | `src/state/store.ts` |
 | Foundation | Error Types | `src/utils/errors.ts` |
 | Foundation | ExecutionEnv | `src/services/execution-env.ts` |
 | Foundation | Config | `src/bootstrap/config.ts` |
-| Foundation | Logging | `src/services/logger.ts` |
+| Foundation | Logging | `src/services/infra/logger.ts` |
 
 ## Initialization Sequence (main.ts)
 

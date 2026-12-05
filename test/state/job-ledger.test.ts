@@ -17,7 +17,7 @@ import {
 } from '../../src/state/job-ledger';
 import { createJobContract } from '../../src/query/JobContract';
 import { computeJobOutcome } from '../../src/query/JobOutcome';
-import type { JobContract, JobOutcome } from '../../src/query/protocol';
+import type { JobContract, JobOutcome } from '../../src/core/job.js';
 
 let workspaceRoot: string;
 let ledgerRoot: string;

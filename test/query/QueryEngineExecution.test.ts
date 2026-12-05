@@ -32,10 +32,10 @@ import type { AgentEvent } from '../../src/state/types';
 import type {
   AssistantMessage,
   ChatMessage,
-  StreamEvent,
   ToolCall,
   ToolResult,
-} from '../../src/query/protocol';
+} from '../../src/core/conversation.js';
+import type { StreamEvent } from '../../src/core/events.js';
 import type { PermissionResult } from '../../src/permissions/protocol';
 import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
 

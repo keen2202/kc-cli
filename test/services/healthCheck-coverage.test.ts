@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { HealthCheckService } from '../../src/services/healthCheck';
-import { CircuitBreakerRegistry } from '../../src/services/circuitBreaker';
+import { CircuitBreakerRegistry } from '../../src/services/infra/circuitBreaker';
 
 describe('HealthCheckService - coverage', () => {
   let service: HealthCheckService;

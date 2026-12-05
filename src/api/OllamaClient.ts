@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Ollama API Client (Local LLM Server)
 
 import { BaseApiClient } from './BaseApiClient.js';

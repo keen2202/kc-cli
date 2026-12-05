@@ -10,7 +10,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import type { BaseApiClient } from '../../../src/api/BaseApiClient';
-import type { ChatMessage } from '../../../src/query/protocol';
+import type { ChatMessage } from '../../../src/core/conversation.js';
 import { buildSummaryPrompt, buildFallbackSummary } from '../../../src/services/compaction/prompts';
 import { fullCompact } from '../../../src/services/compaction/functional';
 

@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { HttpTransport } from '../../src/mcp/transports/http';
 import { convertMCPTool } from '../../src/mcp/tool-bridge';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 import type { MCPServerConfig } from '../../src/mcp/types';
 
 // ── Mock fetch for HTTP transport tests ──

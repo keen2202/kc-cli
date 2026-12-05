@@ -1,7 +1,7 @@
 // test/query/conversation-version.test.ts
 import { describe, it, expect } from 'vitest';
 import { ConversationState } from '../../src/query/QueryEngineState';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { MockLLMClient } from '../../test/utils/mock-llm';
 import type { BaseApiClient } from '../../src/api/BaseApiClient';

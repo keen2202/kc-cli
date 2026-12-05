@@ -15,14 +15,3 @@ export function secondsToMs(seconds: number, fallbackMs: number = 30_000): numbe
   }
   return fallbackMs;
 }
-
-/**
- * Safely get a timeout in milliseconds from a value that may be
- * undefined, null, NaN, or non-finite. Falls back to `defaultSeconds * 1000`.
- */
-export function safeTimeoutMs(
-  value: number | undefined | null,
-  defaultSeconds: number = 30
-): number {
-  return secondsToMs(value ?? defaultSeconds, defaultSeconds * 1000);
-}

@@ -1,5 +1,6 @@
 // Tests for ACP request handlers - tests the real handler functions
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { version } from '../../package.json';
 import type { ACPRequest, ACPResponse, ACPSessionInfo } from '../../src/acp/types';
 import type { ACPHandlerState } from '../../src/acp/handlers';
 
@@ -28,14 +29,16 @@ vi.mock('../../src/tools', () => ({
   registerBuiltInTools: vi.fn().mockResolvedValue(undefined),
 }));
 
+const submitMessage = vi.hoisted(() => vi.fn(async function* () {
+  yield { type: 'agent:text_delta', text: 'Hello' };
+  yield { type: 'agent:complete' };
+}));
+
 // Mock QueryEngine with a class-like constructor
 vi.mock('../../src/query/QueryEngine', () => {
   return {
     QueryEngine: vi.fn().mockImplementation(function (this: any) {
-      this.submitMessage = vi.fn(async function* () {
-        yield { type: 'agent:text_delta', text: 'Hello' };
-        yield { type: 'agent:complete' };
-      });
+      this.submitMessage = submitMessage;
       this.abort = vi.fn();
     }),
   };
@@ -94,7 +97,7 @@ describe('ACP Handlers', () => {
       expect(state.results[0].id).toBe(1);
       const result = state.results[0].result as any;
       expect(result.protocolVersion).toBe('1.0');
-      expect(result.serverInfo.name).toBe('kc-cli');
+      expect(result.serverInfo).toEqual({ name: 'kc-cli', version });
       expect(result.capabilities.tools).toBe(true);
       expect(result.capabilities.streaming).toBe(true);
     });
@@ -202,6 +205,40 @@ describe('ACP Handlers', () => {
       expect(session!.info.status).toBe('running');
       expect(session!.info.model).toBe('test-model');
       expect(session!.info.provider).toBe('test-provider');
+    });
+
+    it('reports a stream failure as a terminal session error', async () => {
+      submitMessage.mockImplementationOnce(async function* () {
+        throw new Error('fixture stream failure');
+      });
+      const state = createState();
+      await handleAgentRun(createRequest('agent/run', { prompt: 'test' }), state);
+
+      await vi.waitFor(() => {
+        expect(state.sessions.get('test-uuid-1234')?.info.status).toBe('error');
+        expect(state.notifications).toEqual([{ method: 'agent/error', params: {
+          sessionId: 'test-uuid-1234', error: 'fixture stream failure',
+        } }]);
+      });
+    });
+
+    it('keeps tool failures distinct from successful calls in streamed notifications', async () => {
+      const toolCall = { toolName: 'Glob' };
+      submitMessage.mockImplementationOnce(async function* () {
+        yield { type: 'agent:tool_started', toolCall };
+        yield { type: 'agent:tool_failed', toolCall, error: new Error('fixture tool error') };
+        yield { type: 'agent:tool_completed', toolCall };
+      });
+      const state = createState();
+      await handleAgentRun(createRequest('agent/run', { prompt: 'test' }), state);
+
+      await vi.waitFor(() => expect(state.notifications.at(-1)?.method).toBe('agent/done'));
+      const events = state.notifications.filter(item => item.method === 'agent/event').map(item => item.params?.event);
+      expect(events).toEqual([
+        { type: 'tool_start', tool: 'Glob' },
+        { type: 'tool_end', tool: 'Glob', success: false, error: 'fixture tool error' },
+        { type: 'tool_end', tool: 'Glob', success: true },
+      ]);
     });
   });
 

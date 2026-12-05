@@ -156,7 +156,7 @@ fi
 
 # T3: BudgetEnforcer.reset() exists
 info "T3: Checking BudgetEnforcer.reset()..."
-if grep -q "reset(): void" src/services/budget.ts 2>/dev/null; then
+if grep -q "reset(): void" src/services/budget/budget.ts 2>/dev/null; then
   pass "T3 BudgetEnforcer.reset() method exists"
 else
   fail "T3 BudgetEnforcer.reset" "method not found"

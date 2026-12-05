@@ -4,12 +4,12 @@
 // unknown-id handling, restore failure propagation, and session rotation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ReplSessionService, type ReplEngine } from '../../src/services/replSession';
-import { SessionManager } from '../../src/services/sessionManager';
+import { ReplSessionService, type ReplEngine } from '../../src/services/session/replSession';
+import { SessionManager } from '../../src/services/session/sessionManager';
 import type { FileMemoryService } from '../../src/memory/FileMemoryService';
 import type { SessionSnapshot } from '../../src/memory/types';
 import { initializeState, resetState, getState } from '../../src/bootstrap/state';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 function createMockMemoryService(): FileMemoryService {
   const sessions = new Map<string, SessionSnapshot>();

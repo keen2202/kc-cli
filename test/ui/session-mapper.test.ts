@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { engineMessagesToUiMessages } from '../../src/ui/session-mapper';
-import type { ChatMessage as EngineChatMessage } from '../../src/query/protocol';
+import type { ChatMessage as EngineChatMessage } from '../../src/core/conversation.js';
 
 describe('engineMessagesToUiMessages', () => {
   it('maps user/assistant/system messages preserving id, role, content and timestamp', () => {

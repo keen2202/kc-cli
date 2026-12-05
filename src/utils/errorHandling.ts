@@ -1,7 +1,7 @@
 // Unified error handling utilities
 
 import { isExecError, getErrorMessage, getErrorStack } from '../utils/errors.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 /**
  * Options for withToolErrorHandling wrapper.

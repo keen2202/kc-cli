@@ -42,7 +42,7 @@ import type { LLMProvider } from '../../src/api/capabilities.js';
 import type { LLMStreamEvent } from '../../src/api/BaseApiClient';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { JobLedger } from '../../src/state/job-ledger';
-import type { JobOutcome } from '../../src/query/protocol';
+import type { JobOutcome } from '../../src/core/job.js';
 
 let workspace: string;
 let ledgerRoot: string;

@@ -12,7 +12,6 @@
 //   wire contracts    -> api/protocol.js
 
 import { BaseApiClient } from './BaseApiClient.js';
-import type { LLMRequestConfig } from './BaseApiClient.js';
 import { OpenAICompatibleClient } from './OpenAICompatibleClient.js';
 import { AnthropicClient } from './AnthropicClient.js';
 import { OllamaClient } from './OllamaClient.js';
@@ -20,7 +19,7 @@ import { resolveModel } from './capabilities.js';
 import type { LLMProvider } from './capabilities.js';
 import { PROVIDER_SPECS } from './provider-specs.js';
 
-export interface APIClientFactoryConfig {
+interface APIClientFactoryConfig {
   provider: LLMProvider;
   apiKey?: string;
   baseUrl?: string;
@@ -69,6 +68,3 @@ export function createAPIClient(config: APIClientFactoryConfig): BaseApiClient {
       });
   }
 }
-
-/** Re-exported for callers that only need the request shape. */
-export type { LLMRequestConfig };

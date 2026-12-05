@@ -13,12 +13,7 @@
 
 import React from 'react';
 import { Editor } from '../components/Editor.js';
-
-/** An attached file shown in the composer's attachment strip. */
-export interface ComposerAttachment {
-  path: string;
-  name: string;
-}
+import type { ComposerAttachment } from '../view-protocol.js';
 
 interface ComposerPanelProps {
   /** Current buffer text. */

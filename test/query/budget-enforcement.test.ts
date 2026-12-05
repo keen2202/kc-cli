@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
-import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG } from '../../src/services/budget';
+import { BudgetEnforcer, DEFAULT_BUDGET_CONFIG } from '../../src/services/budget/budget';
 import { initializeState } from '../../src/bootstrap/state';
 
 function makeEngine(maxBudgetUsd?: number | null) {

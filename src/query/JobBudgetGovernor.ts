@@ -19,12 +19,63 @@
 // unbudgeted spend.
 
 import { v4 as uuidv4 } from 'uuid';
-import { logger } from '../services/logger.js';
-import { computeCostUsd } from '../services/usage-accounting.js';
-import type { PriceProfile, UsageRecord, UsageSource, UsageAccounting } from '../services/usage-accounting.js';
-import type { BudgetLeaseLedger } from '../services/budget-leases.js';
-import type { BudgetEnforcer } from '../services/budget.js';
+import { logger } from '../services/infra/index.js';
+import {
+  BudgetEnforcer, BudgetLeaseLedger, DEFAULT_BUDGET_CONFIG, FileBudgetLeaseLedger,
+  computeCostUsd, resolvePriceProfile, UsageAccounting,
+  type PriceProfile, type UsageRecord, type UsageSource,
+} from '../services/budget/index.js';
 import type { TokenUsage } from '../core/usage.js';
+import type { QueryEngineConfig } from './protocol.js';
+
+interface BudgetOverrides {
+  budgetEnforcer?: BudgetEnforcer;
+  usageAccounting?: UsageAccounting;
+  budgetLeaseLedger?: BudgetLeaseLedger | null;
+  leasePriceProfile?: PriceProfile | null;
+}
+
+export function createQueryBudget(config: QueryEngineConfig, overrides: BudgetOverrides) {
+  const enforcer = overrides.budgetEnforcer ?? new BudgetEnforcer({
+    sessionTokenLimit: config.maxBudgetUsd
+      ? Math.ceil(config.maxBudgetUsd / 0.00001)
+      : DEFAULT_BUDGET_CONFIG.sessionTokenLimit,
+    costLimitUsd: config.maxBudgetUsd ?? null,
+  });
+  const usage = overrides.usageAccounting ?? new UsageAccounting({
+    priceProfiles: config.usagePriceProfiles ?? [],
+    ...(overrides.leasePriceProfile !== undefined ? { profileOverride: overrides.leasePriceProfile } : {}),
+  });
+  const leasePriceProfile = overrides.leasePriceProfile !== undefined
+    ? overrides.leasePriceProfile
+    : resolvePriceProfile(config.usagePriceProfiles ?? [], config.provider, config.model) ?? null;
+
+  // An explicitly supplied ledger (including null) belongs to the caller.
+  let ledger = overrides.budgetLeaseLedger;
+  if (ledger === undefined && config.maxBudgetUsd !== null && leasePriceProfile) {
+    try {
+      const sharedPath = config.budgetLedgerPath ?? process.env.KC_BUDGET_LEDGER_FILE;
+      ledger = sharedPath
+        ? new FileBudgetLeaseLedger({ filePath: sharedPath, limitUsd: config.maxBudgetUsd })
+        : new BudgetLeaseLedger({ limitUsd: config.maxBudgetUsd });
+    } catch (error) {
+      logger.query.warn(
+        `[QueryEngine] Budget lease ledger unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  const governor = new JobBudgetGovernor({
+    budgetLeases: ledger ?? null,
+    leasePriceProfile,
+    usageAccounting: usage,
+    budgetEnforcer: enforcer,
+    provider: config.provider,
+    model: config.model,
+    maxOutputTokensPerRequest: config.maxOutputTokensPerRequest,
+  });
+  return { enforcer, usage, governor };
+}
 
 export interface JobBudgetGovernorDeps {
   /** Reservation ledger; null when no limit or no versioned price profile. */

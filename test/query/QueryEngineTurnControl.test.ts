@@ -12,6 +12,9 @@
 // transport is injected through MockLLMClient for the end-to-end drain-timing
 // test. No network, no real git.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { afterStreamingTurn, type TurnBudget, type TurnControlDeps } from '../../src/query/QueryEngineTurnControl';
 import { ConversationState } from '../../src/query/QueryEngineState';
@@ -19,7 +22,8 @@ import { FileContentCache } from '../../src/services/cache/FileContentCache';
 import { ImportanceTagger } from '../../src/query/QueryEngineImportance';
 import { initializeState } from '../../src/bootstrap/state';
 import type { AgentEvent } from '../../src/state/types';
-import type { AssistantMessage, ChatMessage, PatchExpectation } from '../../src/query/protocol';
+import type { AssistantMessage, ChatMessage } from '../../src/core/conversation.js';
+import type { PatchExpectation } from '../../src/core/job.js';
 
 const gitMock = vi.hoisted(() => ({
   autoCommitAll: vi.fn(),
@@ -539,14 +543,16 @@ describe('TurnControl context — steer/followUp queue drain timing (real QueryE
   // after the deciding phase ends the turn).
 
   beforeEach(() => {
+    const cwd = mkdtempSync(join(tmpdir(), 'kc-query-steering-'));
     initializeState({
-      cwd: '/tmp',
+      cwd,
       apiKey: 'test-key',
       permissionMode: 'bypassPermissions',
     });
     process.env.KC_API_KEY = 'test-dummy-key';
     vi.clearAllMocks();
     gitMock.autoCommitAll.mockResolvedValue(false);
+    return () => rmSync(cwd, { recursive: true, force: true });
   });
 
   it('drains queued steers after execution and follow-ups at turn completion', async () => {
@@ -585,7 +591,7 @@ describe('TurnControl context — steer/followUp queue drain timing (real QueryE
       []
     );
 
-    const events: Array<import('../../src/query/protocol').StreamEvent | AgentEvent> = [];
+    const events: import('../../src/query/protocol.js').QueryEngineEvent[] = [];
     let steerEnqueued = false;
     let followUpEnqueued = false;
 

@@ -16,7 +16,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DecisionGates, type DecisionContext } from '../../src/query/QueryEngineDecision';
-import type { AssistantMessage, ChatMessage, PatchGuaranteeConfig, UserMessage } from '../../src/query/protocol';
+import type { AssistantMessage, ChatMessage, UserMessage } from '../../src/core/conversation.js';
+import type { PatchGuaranteeConfig } from '../../src/query/protocol';
 import { initializeState } from '../../src/bootstrap/state';
 
 // ── Hoisted mocks ──
@@ -588,7 +589,8 @@ describe('DecisionGates — pre-exit test verification gate (B2)', () => {
     await expect(gates.decide(ctx)).resolves.toBe(true);
     expect(verificationMock.verifyBeforeExit).toHaveBeenCalledWith(
       ['tests/test_a.py::test_one', 'tests/test_b.py::test_two'],
-      expect.objectContaining({ testCommand: 'pytest {test_names} -x' })
+      expect.objectContaining({ testCommand: 'pytest {test_names} -x' }),
+      ctx.cwd,
     );
     expect(steers).toHaveLength(1);
     expect(steers[0]).toContain('VERIFICATION FAILED');
@@ -600,6 +602,19 @@ describe('DecisionGates — pre-exit test verification gate (B2)', () => {
       result: 'fail',
       details: 'FAILED tests/test_a.py::test_one',
     });
+  });
+
+  it('uses the supplied workspace and host test names for the exit gates', async () => {
+    const { ctx } = makeCtx({
+      modifiedFilesCount: 1,
+      messages: [userMsg('FAIL_TO_PASS: tests/conversation.py'), assistantMsg('fixed the bug')],
+    });
+    ctx.cwd = '/child-workspace';
+    ctx.failToPass = ['tests/host.py'];
+
+    await expect(new DecisionGates().decide(ctx)).resolves.toBe(false);
+    expect(verificationMock.verifyTypeCheckBeforeExit).toHaveBeenCalledWith(expect.any(Object), ctx.cwd);
+    expect(verificationMock.verifyBeforeExit).toHaveBeenCalledWith(ctx.failToPass, expect.any(Object), ctx.cwd);
   });
 
   it('exhausts the verification retry budget and then allows exit', async () => {

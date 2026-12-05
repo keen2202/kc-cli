@@ -7,7 +7,7 @@ import {
   skipTour,
   getMarkerPath,
   resetFirstRun,
-} from '../../src/services/firstRun';
+} from '../../src/services/session/firstRun';
 
 vi.mock('fs/promises', async () => {
   return {

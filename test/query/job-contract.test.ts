@@ -16,7 +16,7 @@ import {
   type CreateJobContractOptions,
   type JobContractDraft,
 } from '../../src/query/JobContract';
-import type { JobContract, JobContractSource } from '../../src/query/protocol';
+import type { JobContract, JobContractSource } from '../../src/core/job.js';
 
 const WORKSPACE_ROOT = path.resolve(os.tmpdir(), 'jtr-contract-root');
 const APPROVED = new Set(['test:unit', 'typecheck']);

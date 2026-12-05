@@ -1,6 +1,8 @@
 // QueryEngine conversation state management
 
-import type { ChatMessage, TurnTag, MessageWithTag } from '../query/protocol.js';
+import { v4 as uuidv4 } from 'uuid';
+import type { ChatMessage } from '../core/conversation.js';
+import type { TurnTag, MessageWithTag } from './protocol.js';
 import { estimateMessageTokens, estimateMessageTokensArray } from '../utils/tokenEstimation.js';
 import { SessionTree, type SessionNode } from '../state/session-tree.js';
 
@@ -72,6 +74,10 @@ export class ConversationState {
   /** Synchronize the messages reference with the active node's leaf slice. */
   private syncMessagesRef(): void {
     this.messages = this.getActiveNodeMessages();
+  }
+
+  addUserMessage(content: string): void {
+    this.addMessage({ id: uuidv4(), role: 'user', content, timestamp: Date.now() });
   }
 
   /** Add a message to the conversation (appends to active branch) */

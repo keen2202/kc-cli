@@ -93,7 +93,7 @@ vi.mock('../../src/services/stateValidator', () => {
   return { StateValidator: MockStateValidator };
 });
 
-vi.mock('../../src/services/logger', () => ({
+vi.mock('../../src/services/infra/logger', () => ({
   logger: {
     query: { warn: vi.fn(), error: vi.fn() },
     tools: { info: vi.fn(), warn: vi.fn() },

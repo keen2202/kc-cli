@@ -24,12 +24,12 @@ import type {
 } from '../tools/protocol.js';
 import type { MCPTool, MCPToolResult } from './types.js';
 import type { MCPClientManager } from './client-manager.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 // ── H5: tool-name whitelist (trust boundary) ─────────────────────────────────
 
 /** Whitelist for composed external tool names: `mcp_<serverId>_<toolName>`. */
-export const MCP_TOOL_NAME_PATTERN = /^mcp_[A-Za-z0-9_-]+$/;
+const MCP_TOOL_NAME_PATTERN = /^mcp_[A-Za-z0-9_-]+$/;
 
 /** Total length cap for a composed tool name (prefix included). */
 export const MCP_TOOL_NAME_MAX_LENGTH = 128;

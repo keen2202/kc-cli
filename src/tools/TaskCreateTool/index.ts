@@ -10,7 +10,7 @@ import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
 import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { spawn } from 'child_process';
-import { isExecError, getErrorMessage } from '../../utils/errors.js';
+import { getErrorMessage } from '../../utils/errors.js';
 import { isDangerousBashCommand } from '../../permissions/readonlyCommands.js';
 import { taskStore } from '../TaskStore.js';
 
@@ -64,9 +64,11 @@ export const tool = buildTool<TaskCreateInput, string>({
   inputSchema: TaskCreateInputSchema,
 
   call: async (input, context): Promise<ToolResultType<string>> => {
+    let taskId: string | undefined;
     try {
       const workingDir = input.cwd || context.cwd;
       const task = taskStore.create(input.command);
+      taskId = task.id;
 
       if (input.background) {
         taskStore.update(task.id, { status: 'running' });
@@ -94,7 +96,9 @@ export const tool = buildTool<TaskCreateInput, string>({
       }
     } catch (error) {
       const err = error as Record<string, unknown>;
-      return toolError(`TaskCreate failed: ${err.stdout || err.stderr || getErrorMessage(error)}`);
+      const output = String(err?.stdout || err?.stderr || getErrorMessage(error));
+      if (taskId !== undefined) taskStore.update(taskId, { status: 'failed', output });
+      return toolError(`TaskCreate failed: ${output}`);
     }
   },
 

@@ -13,7 +13,7 @@ import type { SubAgentResult } from '../state/events.js';
 import { getOrchestrator } from './agent-orchestrator.js';
 import { createAgentConfig, listAgentTypes } from './agent-definitions.js';
 import type { ToolName } from '../tools/protocol.js';
-import type { TeamCreateInput } from './team-create-tool.js';
+import type { TeamCreateInput } from './team-create-schema.js';
 
 export async function executeTeamCreate(
   input: TeamCreateInput,

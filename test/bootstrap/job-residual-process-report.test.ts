@@ -9,7 +9,7 @@ import { reportJobRecovery } from '../../src/bootstrap/job-recovery-report';
 import {
   isProcessAlive,
   registerChildProcess,
-} from '../../src/services/process-registry';
+} from '../../src/services/infra/process-registry';
 
 let workspace: string;
 let ledgerRoot: string;

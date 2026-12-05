@@ -38,7 +38,7 @@ export const MCPServerConfigSchema = z
     message: 'http servers require a "url" string',
   });
 
-export const MCPConfigSchema = z.object({
+const MCPConfigSchema = z.object({
   mcpServers: z.record(MCPServerConfigSchema),
 });
 

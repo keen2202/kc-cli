@@ -247,6 +247,15 @@ describe('LSPClientManager', () => {
       const result = await manager.getHover('/test/file.ts', 'const x = 1;', 0, 0);
       expect(result).toBeNull();
     });
+
+    it('clears an in-flight request when the server exits', async () => {
+      const { proc } = await connectLanguage(manager, 'typescript', 'file:///workspace');
+      const hover = manager.getHover(testFilePath(), 'const x = 1;', 0, 0);
+      proc.emit('exit', 1);
+
+      await expect(hover).resolves.toBeNull();
+      expect(manager.isConnected('typescript')).toBe(false);
+    });
   });
 
   describe('getDefinition', () => {

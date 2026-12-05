@@ -24,6 +24,7 @@ import {
   setStream,
   setCustomStreamChat,
   setTokenEstimate,
+  textStream,
   textEvents,
   toolStream,
   twoTurnStream,
@@ -181,6 +182,26 @@ describe('event sequence contract', () => {
     const engine = createTestEngine();
     const events = await collectEvents(engine, 'Say hello');
     assertSnapshot('text-only', summarise(events as RawEvent[]));
+  });
+
+  it('finishes planning before streaming the answer and publishing one outcome', async () => {
+    twoTurnStream(
+      textStream('Hypothesis: src/parser.ts handles this branch.\nPlan complete.'),
+      'The parser handles the branch.',
+    );
+    const engine = createTestEngine({
+      planningPhase: { enabled: true, maxTurns: 3, exemptFromBudget: false },
+    });
+    const events = await collectEvents(engine, 'Investigate the parser behavior in this repository');
+
+    expect(events.find(event => event.type === 'agent:planning_complete')?.findings).toEqual([
+      {
+        hypothesis: 'src/parser.ts handles this branch.',
+        relevantFiles: ['src/parser.ts'],
+        confidence: 'medium',
+      },
+    ]);
+    assertSnapshot('planning', summarise(events));
   });
 
   it('single tool call: tool_started precedes tool_completed before the next turn', async () => {

@@ -9,11 +9,11 @@
 // which the Shell.exec contract cannot express. Verification always runs on
 // the host, never inside a tool sandbox.
 
-import { getState } from '../bootstrap/state.js';
 import { runCommand } from '../utils/run-command.js';
 import { detectProjectLanguage } from '../utils/project-detect.js';
-import { logger } from '../services/logger.js';
-import type { ChatMessage, PatchGuaranteeConfig } from './protocol.js';
+import { logger } from '../services/infra/index.js';
+import type { ChatMessage } from '../core/conversation.js';
+import type { PatchGuaranteeConfig } from './protocol.js';
 import type { VerificationGateReport } from './completion-report.js';
 
 /**
@@ -68,10 +68,10 @@ function isValidTestName(name: string): boolean {
  * Determine the type-check command: explicit config wins, otherwise
  * auto-detect from the project language. Empty string means "no command".
  */
-export function resolveTypeCheckCommand(config: PatchGuaranteeConfig): string {
+export function resolveTypeCheckCommand(config: PatchGuaranteeConfig, cwd: string): string {
   const explicit = config.typeCheckCommand?.trim();
   if (explicit) return explicit;
-  const langInfo = detectProjectLanguage(getState().cwd);
+  const langInfo = detectProjectLanguage(cwd);
   return langInfo?.typeCheckCommand?.trim() || '';
 }
 
@@ -99,9 +99,10 @@ export function isStaticCommandSafe(command: string): boolean {
  * reliable than parsing tool output across languages.
  */
 export async function verifyTypeCheckBeforeExit(
-  config: PatchGuaranteeConfig
+  config: PatchGuaranteeConfig,
+  cwd: string,
 ): Promise<TypeCheckResult> {
-  const command = resolveTypeCheckCommand(config);
+  const command = resolveTypeCheckCommand(config, cwd);
   if (!command) {
     return { canExit: true, reason: 'typecheck_not_found' };
   }
@@ -110,8 +111,6 @@ export async function verifyTypeCheckBeforeExit(
     logger.query.warn(`[QueryEngine] Unsafe type-check command rejected: ${command.slice(0, 100)}`);
     return { canExit: true, reason: 'typecheck_not_found' };
   }
-
-  const cwd = getState().cwd;
 
   try {
     // Shared runner: platform default shell, timeout classified as
@@ -169,8 +168,9 @@ export async function verifyTypeCheckBeforeExit(
  * Run the FAIL_TO_PASS test command before allowing exit.
  */
 export async function verifyBeforeExit(
-  testNames: string[],
-  config: PatchGuaranteeConfig
+  testNames: readonly string[],
+  config: PatchGuaranteeConfig,
+  cwd: string,
 ): Promise<VerificationResult> {
   if (!testNames.length) {
     return { canExit: true, reason: 'tests_not_found' };
@@ -185,7 +185,6 @@ export async function verifyBeforeExit(
 
   const testList = testNames.join(' ');
   const command = config.testCommand.replace('{test_names}', testList);
-  const cwd = getState().cwd;
 
   // Validate command to prevent shell injection
   if (!isTestCommandSafe(command)) {
@@ -240,13 +239,14 @@ export async function verifyBeforeExit(
 }
 
 /**
- * Extract FAIL_TO_PASS test names from conversation or state.
+ * Prefer host-supplied FAIL_TO_PASS tests, then look for them in the conversation.
  */
-export function extractFailToPassTests(messages: readonly ChatMessage[]): string[] {
-  // Check if tests were provided in state
-  const state = getState() as unknown as { failToPass?: unknown };
-  if (state.failToPass && Array.isArray(state.failToPass)) {
-    return state.failToPass;
+export function extractFailToPassTests(
+  messages: readonly ChatMessage[],
+  failToPass?: readonly string[],
+): readonly string[] {
+  if (Array.isArray(failToPass)) {
+    return failToPass;
   }
 
   // Fall back to scanning conversation for test references
@@ -268,8 +268,9 @@ export function extractFailToPassTests(messages: readonly ChatMessage[]): string
 export function toTypeCheckGateReport(
   tc: TypeCheckResult,
   config: PatchGuaranteeConfig,
+  cwd: string,
 ): VerificationGateReport {
-  const command = resolveTypeCheckCommand(config) || null;
+  const command = resolveTypeCheckCommand(config, cwd) || null;
   switch (tc.reason) {
     case 'typecheck_pass':
       return { ran: true, command, result: 'pass' };

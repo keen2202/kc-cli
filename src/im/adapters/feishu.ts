@@ -1,6 +1,5 @@
 import { AutoReconnectService } from '../../services/autoReconnect.js';
-import { CircuitBreaker } from '../../services/circuitBreaker.js';
-import { logger } from '../../services/logger.js';
+import { CircuitBreaker, logger } from '../../services/infra/index.js';
 import { createRequire } from 'node:module';
 import type {
   IMAdapter,

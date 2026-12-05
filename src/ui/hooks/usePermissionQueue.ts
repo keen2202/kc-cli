@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { QueryEngine } from '../../query/QueryEngine.js';
 import type { UIPermissionDecision } from '../../permissions/protocol.js';
 import type { FocusLayer } from '../focus-stack.js';
-import type { PermissionRequest } from '../view-protocol.js';
+import type { ExecutionMode, PermissionRequest } from '../view-protocol.js';
 
 export function usePermissionQueue(
   engine: Pick<QueryEngine, 'setPermissionRequestHandler'>,
-  mode: RefObject<'interactive' | 'auto' | 'goal'>,
+  mode: RefObject<ExecutionMode>,
 ) {
   const queue = useRef<PermissionRequest[]>([]);
   const [permissionRequest, setPermissionRequest] = useState<PermissionRequest | null>(null);

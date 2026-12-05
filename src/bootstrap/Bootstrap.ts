@@ -26,7 +26,7 @@ import {
   type JobReadinessReport,
 } from './job-readiness.js';
 import { resolveProviderModelSelection } from '../api/capabilities.js';
-import type { PriceProfile } from '../services/usage-accounting.js';
+import type { PriceProfile } from '../services/budget/index.js';
 import { createExperimentRuntime } from '../experiments/runtime.js';
 import type { ExperimentRuntime } from '../experiments/protocol.js';
 import { toolRegistry, registerBuiltInTools } from '../tools.js';
@@ -40,7 +40,7 @@ import { setBareMode } from '../ui/index.js';
 import type { MCPClientManager } from '../mcp/index.js';
 import type { PluginManager } from '../plugins/plugin-manager.js';
 import { initializeExtensions } from './extensions.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { getErrorMessage } from '../utils/errors.js';
 import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../api/prompts/system-prompt-sections.js';
 import { detectProjectLanguage } from '../utils/project-detect.js';
@@ -107,10 +107,9 @@ export interface BootstrapResult {
 
 // ─── System Prompt builder ────────────────────────────────────────────────────
 
-export function buildSystemPrompt(tools: ToolDefinition[]): string {
+export function buildSystemPrompt(tools: ToolDefinition[], cwd: string): string {
   const toolNames = tools.map(t => t.name).join(', ');
 
-  const cwd = getState().cwd;
   const langInfo = detectProjectLanguage(cwd);
   let buildHints = '';
   if (langInfo) {
@@ -334,28 +333,28 @@ export class Bootstrap {
     jobMode: JobIntent | undefined,
     jobContractSuggestion: JobContractSuggestion | undefined,
   ) {
-    // IM sessions construct their engine lazily, so read turn/budget state and tools at invocation.
-    return (tools: ToolDefinition[]): QueryEngineConfig => ({
-      ...connection,
-      maxTurns: getState().maxTurns || config.maxTurns || 80,
-      maxBudgetUsd: getState().maxBudgetUsd,
-      systemPrompt: buildSystemPrompt(tools),
-      sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
-      noninteractiveAskPolicy: this.resolveNoninteractiveAskPolicy(config),
-      jobMode,
-      ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
-      // Flow the configured memory section (incl. llmExtraction
-      // toggle) into the engine's memory integration.
-      memory: { config: config.memory },
-      permissionRules: {
-        deny: config.permissions.deny,
-        ask: config.permissions.ask,
-        allow: config.permissions.allow,
-      },
-      // harness-evolution T1/T2: opt-in prompt surfaces + runtime control
-      promptSurfaces: config.promptSurfaces,
-      runtimeControl: config.runtimeControl,
-    });
+    return (tools: ToolDefinition[]): QueryEngineConfig => {
+      // @global-state IM engines are created lazily in the session's current scope.
+      const { cwd, maxTurns, maxBudgetUsd } = getState();
+      return {
+        ...connection,
+        maxTurns: maxTurns || config.maxTurns || 80,
+        maxBudgetUsd,
+        systemPrompt: buildSystemPrompt(tools, cwd),
+        sandboxFailIfNoSandbox: config.sandbox?.failIfNoSandbox,
+        noninteractiveAskPolicy: this.resolveNoninteractiveAskPolicy(config),
+        jobMode,
+        ...(jobContractSuggestion ? { jobContractSuggestion } : {}),
+        memory: { config: config.memory },
+        permissionRules: {
+          deny: config.permissions.deny,
+          ask: config.permissions.ask,
+          allow: config.permissions.allow,
+        },
+        promptSurfaces: config.promptSurfaces,
+        runtimeControl: config.runtimeControl,
+      };
+    };
   }
 
   /**
@@ -474,7 +473,7 @@ export class Bootstrap {
           catalogPath: config.experiments?.catalogPath,
           runsDir: config.experiments?.runsDir,
           cwd,
-          sessionId: getState().sessionId,
+          sessionId: bootstrapState.sessionId,
         })
       : null;
     const queryEngine = new QueryEngine(

@@ -14,7 +14,7 @@ import type {
   InstructionSurfaceRuntime,
 } from './types.js';
 import type { ToolDefinition } from '../../tools/protocol.js';
-import type { ConversationContext } from './prompt-builder.js';
+import type { ConversationContext } from './types.js';
 
 // ─── Static surface manifest (byte-equivalent to legacy PromptBuilder) ──────
 

@@ -18,30 +18,37 @@ npm run kc             # Start interactive REPL
 ## Architecture
 
 - **Entry**: `src/main.ts` → REPL + CLI command handling
-- **Core loop**: `src/query/QueryEngine.ts` — Facade over 13 sub-modules (State, Compaction, Memory, Error, Events, Execution, Planning, Importance, RuntimeControl, Decision, TurnControl, Streaming, Verification); idle→compact→stream→decide→execute state machine with steering support; protocol types in `query/protocol.ts`
+- **Bootstrap**: `src/bootstrap/` loads configuration, assembles the runtime and evaluates offline job readiness.
+- **Shared contracts**: `src/core/` owns conversation, provider-stream, job, usage and completion contracts. The API, state, services and feature layers consume these contracts through direct imports.
+- **Core loop**: `src/query/QueryEngine.ts` coordinates planning, compaction, streaming, decisions and tool execution. `JobLifecycle` and `JobBudgetGovernor` handle the active job and its budget. Query-specific types live in `query/protocol.ts`.
 - **Tools**: `src/tools/` — 23 registered tools (21 under `src/tools/` + TeamCreate + LSP in `TOOL_MANIFEST`) using `buildTool()` factory with Zod schemas, single-phase execution (`call` + permission check + plugin preToolUse/postToolUse hooks)
 - **API clients**: `src/api/` — 11 provider endpoints served by 3 client classes (`AnthropicClient`, `OpenAICompatibleClient`, `OllamaClient`); the other 8 providers (OpenAI, DeepSeek, Qwen, GLM, Mimo, Kimi, Step, Gemini) are OpenAI-compatible configuration endpoints; extend `BaseApiClient`; protocol types in `api/protocol.ts`
 - **Permissions**: `src/permissions/` — 6-step deny-first with bypass-immune protected paths + plugin-contributed rules (Step 3.5)
-- **Sandbox**: `src/services/sandbox*.ts` — platform `auto` backend (Linux bubblewrap → seccomp → docker; macOS/Windows docker → windows-sandbox) with fallback chain; default `failIfNoSandbox=true` (tests opt out via `test/setup.ts`)
+- **Sandbox**: `src/services/sandbox/index.ts` exposes the platform `auto` backend and fallback chain. Linux uses bubblewrap → seccomp → docker. macOS and Windows use docker → windows-sandbox. The default is `failIfNoSandbox=true` (tests opt out via `test/setup.ts`).
+- **Service packages**: Production callers use `index.js` for the public API of `services/budget`, `services/infra`, `services/observability`, `services/sandbox` and `services/session`. ESLint enforces static import boundaries.
 - **Experiments**: `src/experiments/` — offline experiment runtime port (default-off catalog overlay for prompt surfaces / runtime policy); offline lab lives in `scripts/agp/**` (see `docs/specs/agp-experiment-runtime-spec.md`); core never imports the lab. Legacy `src/agp/**` was removed in T13.
 - **Orchestrator**: `src/orchestrator/` — Multi-agent with `AsyncLocalStorage` isolation; protocol types in `orchestrator/protocol.ts`. Zero-trust reporting layer: `report-validator.ts` (deterministic R1–R5 findings), optional `reportPolicy`/`checkpoints` gate with bounded resume follow-ups in `agent-orchestrator.ts`, and a bounded in-memory ExecutionEnv trace attached to `SubAgentResult.meta`. `workspace-lease.ts` + `InProcessBackend` enforce workspace isolation for writing sub-agents in the production orchestrator: auto worktree in a Git repo, exactly one shared-directory writer in a non-Git workspace (concurrent writer blocked), explicit opt-out still serialized, patch/merge review (`mergeWorkspaceLease`), parent-digest conflict check, owner-only release, crash reconcile. Direct backend constructions default to legacy shared cwd unless `enforceWorkspaceIsolation` is passed.
-- **Trusted job runtime**: `query/JobContract.ts` (Zod authorization envelope; only narrows), `query/JobOutcome.ts` (pure terminal-status table), `query/JobRuntime.ts` (per-job facts + single idempotent finalizer), `query/JobVerification.ts` (required-check plan, runner classification, versioned evidence), `query/jobExit.ts` (multi-job exit codes), `executors/controlledCommand.ts` (approved commands through permission+sandbox+timeout), `services/workspace-snapshot.ts` (content-hash snapshots), `services/budget-leases.ts` (micro-USD reserve/settle), `state/job-ledger.ts` (append-only seq+checksum), `state/job-recovery.ts`/`job-retention.ts` (crash reconciliation, bounded GC), `bootstrap/job-readiness.ts`/`job-recovery-report.ts`.
+- **Trusted job runtime**: `core/job-contract.ts` (Zod authorization envelope that only narrows, re-exported by `query/JobContract.ts`), `query/JobOutcome.ts` (pure terminal-status table), `query/JobRuntime.ts` (per-job facts + single idempotent finalizer), `query/JobVerification.ts` (required-check plan, runner classification, versioned evidence), `query/jobExit.ts` (multi-job exit codes), `executors/controlledCommand.ts` (approved commands through permission+sandbox+timeout), `services/workspace-snapshot.ts` (content-hash snapshots), `services/budget/budget-leases.ts` (micro-USD reserve/settle), `state/job-ledger.ts` (append-only seq+checksum), `state/job-recovery.ts`/`job-retention.ts` (crash reconciliation, bounded GC), `bootstrap/job-readiness.ts`/`job-recovery-report.ts`.
 - **Memory**: `src/memory/` — File-based persistent memory with YAML frontmatter, 4 types (user/feedback/project/reference), relevance search, LLM auto-extraction (consolidation parked — see `docs/specs/memory-consolidation-pending.md`)
 - **UI**: `src/ui/` — ink/React terminal UI with theme system, focus-stack dialogs, multi-panel layout, steer mode (Ctrl+I)
+- **IM**: `src/im/` hosts the messaging bridge and Feishu adapter. The bridge runs conversations through a host-provided engine factory.
 - **LSP**: `src/lsp/` — Language server integration (TS, Go, Python, Rust, Java, C++, Ruby)
 - **MCP**: `src/mcp/` — Model Context Protocol client with stdio/HTTP transports
 - **State**: `src/state/` — Observable state store (`store.ts`), state machine validation (`machine.ts`), session tree for branching conversations (`session-tree.ts`), file-operation journal (`file-operation-journal.ts`), durable job ledger/recovery/retention (`job-ledger.ts`, `job-recovery.ts`, `job-retention.ts`), event types (`events.ts`); protocol types in `state/protocol.ts`
 - **Plugins**: `src/plugins/` — Contribution-based plugin system (tools, hooks, permissionRules, prompts, mcpServers)
 - **Compaction**: `src/services/compaction/` — Tiered engine (CachedMicro→Snip→Full→Force) with priority-based selection
 - **Cache**: `src/services/cache/` — TieredCache (memory + disk), LRU eviction, compression, consistency
-- **Budget**: `src/services/budget.ts` — Proactive token/cost budget enforcement per session/turn/tool-result/sub-agent; `budget-leases.ts` adds integer-micro-USD per-request reservations that settle with real usage and are shared by sub-agents; `budget-ledger-file.ts` shares one ledger across processes via an exclusive lock + atomic replace (`KC_BUDGET_LEDGER_FILE` / `QueryEngineConfig.budgetLedgerPath`).
+- **Budget**: `src/services/budget/budget.ts` — Proactive token/cost budget enforcement per session/turn/tool-result/sub-agent; `budget-leases.ts` adds integer-micro-USD per-request reservations that settle with real usage and are shared by sub-agents; `budget-ledger-file.ts` shares one ledger across processes via an exclusive lock + atomic replace (`KC_BUDGET_LEDGER_FILE` / `QueryEngineConfig.budgetLedgerPath`).
 - **ExecutionEnv**: `src/services/execution-env.ts` — Swappable FileSystem/Shell abstraction for tools (traced variant included)
 - **Commands**: `src/commands/` — CLI command handlers (/branch, /checkout, /history)
 - **Metrics**: `src/metrics/` — Cache hit/miss tracking
+- **Execution kernel**: `src/execution/` supplies deadline, cancellation and process outcome mechanics shared by controlled verification commands and tool execution.
 - **Executors**: `src/executors/` — Tool execution orchestration (`toolExecutor.ts`)
 - **Hooks**: `src/hooks/` — Post-turn hook processing (`postTurnHooks.ts`)
 - **Utils**: `src/utils/` — Shared utilities (error handling, path security, semaphore, token estimation, format)
 - **ACP**: `src/acp/` — Agent Communication Protocol server and handlers
+
+The architecture test enforces dependency direction from `core/`, `api/`, `state/` and `services/` to feature modules. The structural baseline allows zero layering violations and zero file dependency cycles. [layering.test.ts](test/architecture/layering.test.ts) · [refactor-baseline.json](docs/specs/refactor-baseline.json)
 
 ## Conventions
 
@@ -122,7 +129,7 @@ What the permission system (`src/permissions/`) actually enforces on agent behav
 
 ## AI Debugging
 
-- **Structured logger**: `src/services/logger.ts` — JSON lines written to **stderr** (`console.error`) by default; fields: `timestamp`, `level`, `module`, `message`, optional `correlationId` and `data`. Pre-built module loggers (`logger.api`, `logger.permissions`, `logger.query`, …) stamp the `module` field for per-subsystem filtering; `devFormatter` gives human-readable output.
+- **Structured logger**: `src/services/infra/logger.ts` — JSON lines written to **stderr** (`console.error`) by default; fields: `timestamp`, `level`, `module`, `message`, optional `correlationId` and `data`. Pre-built module loggers (`logger.api`, `logger.permissions`, `logger.query`, …) stamp the `module` field for per-subsystem filtering; `devFormatter` gives human-readable output.
 - **Log level**: default `info`; override via env `LOG_LEVEL=debug|info|warn|error` (read at startup in `src/bootstrap/init-sequence.ts`).
 - **correlationId**: opt-in — set via `setCorrelationId(id)` or `configureLogger({ correlationId })`; once set, every entry carries it, so one session's logs can be isolated by filtering stderr for that id (`Select-String <id>` / `grep <id>`).
 

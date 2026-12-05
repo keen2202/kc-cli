@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Enhanced permission rule parser with YAML support and complex conditions
 
 import type { PermissionBehavior } from '../permissions/protocol.js';

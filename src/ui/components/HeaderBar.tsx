@@ -3,15 +3,16 @@ import { Box, Text } from 'ink';
 import { useTheme } from '../hooks/useTheme.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { abbreviateModel, truncate } from '../layout.js';
+import type { UiMode } from '../view-protocol.js';
 
 interface HeaderBarProps {
   provider: string;
   model: string;
   /** Unified UI mode (Shift+Tab cycles build → plan → auto → goal). */
-  uiMode?: 'build' | 'plan' | 'auto' | 'goal';
+  uiMode?: UiMode;
 }
 
-const MODE_LABELS: Record<'build' | 'plan' | 'auto' | 'goal', string> = {
+const MODE_LABELS: Record<UiMode, string> = {
   build: 'Build',
   plan: 'Plan',
   auto: 'Auto',

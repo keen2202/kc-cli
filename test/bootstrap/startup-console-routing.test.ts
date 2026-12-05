@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Bootstrap } from '../../src/bootstrap/Bootstrap';
 import { ConfigSchema, loadConfig } from '../../src/bootstrap/config';
 import { resetState } from '../../src/bootstrap/state';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 import type { QueryEngineConfig } from '../../src/query/protocol';
 
 const mocks = vi.hoisted(() => ({

@@ -4,7 +4,7 @@
 import { fork, type ChildProcess } from 'child_process';
 import { fileURLToPath } from 'node:url';
 import * as path from 'path';
-import { logger } from '../../services/logger.js';
+import { logger } from '../../services/infra/index.js';
 import { EventBus } from '../event-bus.js';
 import type { SubAgentBackend } from './types.js';
 import {

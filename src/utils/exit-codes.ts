@@ -40,7 +40,7 @@ export function exitCodeFor(outcome: RunOutcome): number {
  * budget exhaustion are included because automation must be able to tell them
  * apart from a clean finish — they previously still exited 0.
  */
-export const FAILURE_EVENT_TYPES: ReadonlySet<string> = new Set([
+const FAILURE_EVENT_TYPES: ReadonlySet<string> = new Set([
   'agent:error',
   'agent:tool_failed',
   'agent:tool_permission_denied',

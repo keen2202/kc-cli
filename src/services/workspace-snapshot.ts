@@ -136,7 +136,7 @@ export interface EnvironmentFacts {
 }
 
 /** Default exclusions: VCS metadata, dependency trees, runtime-owned data. */
-export const DEFAULT_WORKSPACE_EXCLUDE: readonly string[] = [
+const DEFAULT_WORKSPACE_EXCLUDE: readonly string[] = [
   '.git',
   'node_modules',
   '.kc-cli',

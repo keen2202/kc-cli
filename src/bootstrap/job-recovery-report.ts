@@ -18,8 +18,7 @@ import {
   recoverWorkspaceJobs,
   type JobRecoveryReport,
 } from '../state/job-recovery.js';
-import { scanChildProcessRegistry } from '../services/process-registry.js';
-import { logger } from '../services/logger.js';
+import { logger, scanChildProcessRegistry } from '../services/infra/index.js';
 
 /** Sink used by tests; production writes to process stdout/stderr. */
 export type RecoveryWrite = (line: string, stream: 'stdout' | 'stderr') => void;

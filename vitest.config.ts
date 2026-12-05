@@ -61,7 +61,7 @@ export default defineConfig({
           functions: 75,
           lines: 75,
         },
-        'src/services/sandbox*.ts': {
+        'src/services/sandbox/**/*.ts': {
           statements: 65,
           branches: 55,
           functions: 65,

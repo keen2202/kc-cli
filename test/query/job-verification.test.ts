@@ -15,7 +15,7 @@ import {
 import { createJobContract } from '../../src/query/JobContract';
 import { createCommandRegistry } from '../../src/executors/controlledCommand';
 import type { ControlledCommandOutcome, ControlledCommandRequest } from '../../src/executors/controlledCommand';
-import type { JobContract } from '../../src/query/protocol';
+import type { JobContract } from '../../src/core/job.js';
 
 const ROOT = process.cwd();
 const ENV_DIGEST = 'sha256:environment';

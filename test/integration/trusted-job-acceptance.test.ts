@@ -52,7 +52,7 @@ import { createRunOutcome } from '../../src/utils/exit-codes';
 import { JobLedger } from '../../src/state/job-ledger';
 import { MockShell } from '../../src/services/execution-env-mock';
 import type { ExecutionEnv } from '../../src/services/execution-env';
-import type { JobOutcome } from '../../src/query/protocol';
+import type { JobOutcome } from '../../src/core/job.js';
 import { tool as FileWriteTool } from '../../src/tools/FileWriteTool/index';
 import { tool as FileReadTool } from '../../src/tools/FileReadTool/index';
 

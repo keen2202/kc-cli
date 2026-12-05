@@ -314,14 +314,6 @@ export function resetRelevanceState(): void {
 }
 
 /**
- * Get score cache hit rate for monitoring
- */
-export function getScoreCacheHitRate(): number {
-  const stats = scoreCache.getStats();
-  return stats.hitRate;
-}
-
-/**
  * Get feedback stats for a memory (for testing/debugging)
  */
 export function getFeedbackStats(fileName: string): { loaded: number; referenced: number } | null {
@@ -356,8 +348,3 @@ export function tokenSetSimilarity(a: string, b: string): number {
   }
   return intersection / small.size;
 }
-
-/**
- * Get human-readable age text
- */
-export { getAgeText } from '../utils/format.js';

@@ -22,7 +22,7 @@ import {
   flushOperationAudit,
   queryOperationAudit,
   type OperationAuditEntry,
-} from '../../src/services/operation-audit-log';
+} from '../../src/services/observability/operation-audit-log';
 
 type RecordInput = Omit<OperationAuditEntry, 'id' | 'ts'> & { ts?: number };
 

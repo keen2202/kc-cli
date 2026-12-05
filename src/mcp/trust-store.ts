@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 export interface TrustRecord {
   /** ISO timestamp of the approval. */

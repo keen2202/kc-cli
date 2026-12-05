@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Anthropic Claude API Client
 
 import { BaseApiClient, ApiError } from './BaseApiClient.js';

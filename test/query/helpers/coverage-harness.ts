@@ -29,7 +29,10 @@
 // without bwrap/docker fall back to noop deterministically instead of throwing
 // in the QueryEngine constructor.
 
-import { vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, vi } from 'vitest';
 import { z } from 'zod';
 import { ToolExecutor } from '../../../src/executors/toolExecutor';
 
@@ -198,13 +201,23 @@ export interface TestEngineOverrides extends Record<string, any> {
 }
 
 let savedBypassEnv: string | undefined;
+let workspace: string | undefined;
+
+afterEach(() => {
+  if (workspace) rmSync(workspace, { recursive: true, force: true });
+  workspace = undefined;
+});
 
 /**
  * Reset bootstrap state for one test. Arms KC_ALLOW_BYPASS=1 so the REAL
  * engine honors the bypassPermissions mode (S3 gate); individual tests may
  * delete the env var to prove the gate denies without it.
  */
-export function resetHarness(cwd = '/tmp'): void {
+export function resetHarness(cwd?: string): void {
+  if (cwd === undefined) {
+    workspace ??= mkdtempSync(join(tmpdir(), 'kc-query-harness-'));
+    cwd = workspace;
+  }
   if (savedBypassEnv === undefined) {
     savedBypassEnv = process.env.KC_ALLOW_BYPASS;
   }

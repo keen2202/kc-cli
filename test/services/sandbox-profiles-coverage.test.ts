@@ -3,7 +3,7 @@ import {
   BubblewrapSandbox,
   SeccompSandbox,
   NoopSandbox,
-} from '../../src/services/sandbox-profiles';
+} from '../../src/services/sandbox/sandbox-profiles';
 
 describe('BubblewrapSandbox - coverage', () => {
   let sandbox: BubblewrapSandbox;

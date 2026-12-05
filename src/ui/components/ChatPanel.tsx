@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Text } from 'ink';
-import { ChatView, type ChatScrollHandle } from './ChatMessagesView.js';
+import { ChatView } from './ChatMessagesView.js';
+import type { ChatScrollHandle } from '../view-protocol.js';
 import type { ChatMessage, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
 
 interface ChatPanelProps {

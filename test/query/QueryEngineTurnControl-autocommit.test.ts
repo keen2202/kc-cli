@@ -10,7 +10,7 @@ import { ConversationState } from '../../src/query/QueryEngineState';
 import { FileContentCache } from '../../src/services/cache/FileContentCache';
 import { ImportanceTagger } from '../../src/query/QueryEngineImportance';
 import type { AgentEvent } from '../../src/state/types';
-import type { AssistantMessage } from '../../src/query/protocol';
+import type { AssistantMessage } from '../../src/core/conversation.js';
 
 const gitMock = vi.hoisted(() => ({
   autoCommitAll: vi.fn(),

@@ -1,0 +1,502 @@
+{
+  "ready": {
+    "schemaVersion": 1,
+    "ready": true,
+    "strict": true,
+    "intent": "modify",
+    "supportLevel": "native-smoke-tested",
+    "provider": "deepseek",
+    "requestedModel": "deepseek-v4-pro",
+    "model": "deepseek-v4-pro",
+    "modelSource": "configured",
+    "areas": {
+      "config": {
+        "ok": true,
+        "detail": "configuration parsed"
+      },
+      "model": {
+        "ok": true,
+        "detail": "deepseek/deepseek-v4-pro (configured)"
+      },
+      "tools": {
+        "ok": true,
+        "detail": "registry · tool use supported"
+      },
+      "environment": {
+        "ok": true,
+        "detail": "backend=bubblewrap capability=real canary=passed"
+      },
+      "verification": {
+        "ok": true,
+        "detail": "runner=npm test"
+      }
+    },
+    "capability": {
+      "source": "registry",
+      "verified": true,
+      "supportsToolUse": true
+    },
+    "sandbox": {
+      "backend": "bubblewrap",
+      "capability": "real",
+      "canary": "passed"
+    },
+    "verification": {
+      "required": true,
+      "runner": "npm test"
+    },
+    "connectivity": "unverified",
+    "toolRoundtrip": {
+      "authorized": false,
+      "performed": false,
+      "ok": null
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [],
+    "warnings": []
+  },
+  "parseFailure": {
+    "schemaVersion": 1,
+    "ready": false,
+    "strict": true,
+    "intent": "modify",
+    "supportLevel": "implemented",
+    "provider": "deepseek",
+    "requestedModel": "deepseek-v4-pro",
+    "model": "deepseek-v4-pro",
+    "modelSource": "configured",
+    "areas": {
+      "config": {
+        "ok": false,
+        "detail": "Invalid sandbox backend in settings.json"
+      },
+      "model": {
+        "ok": true,
+        "detail": "model selected"
+      },
+      "tools": {
+        "ok": true,
+        "detail": "tool support checked"
+      },
+      "environment": {
+        "ok": true,
+        "detail": "sandbox checked"
+      },
+      "verification": {
+        "ok": true,
+        "detail": "verification checked"
+      }
+    },
+    "capability": {
+      "source": "unknown",
+      "verified": false,
+      "supportsToolUse": null
+    },
+    "sandbox": {
+      "backend": "bubblewrap",
+      "capability": "real",
+      "canary": "passed"
+    },
+    "verification": {
+      "required": true,
+      "runner": null
+    },
+    "connectivity": "unverified",
+    "toolRoundtrip": {
+      "authorized": false,
+      "performed": false,
+      "ok": null
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [
+      {
+        "code": "config_parse_failed",
+        "reason": "provider_error",
+        "area": "config",
+        "detail": "Invalid sandbox backend in settings.json",
+        "fix": "Fix the configuration (provider enum, model, sandbox backend) and re-run `kc readiness`."
+      }
+    ],
+    "warnings": []
+  },
+  "orderedBlockers": {
+    "schemaVersion": 1,
+    "ready": false,
+    "strict": true,
+    "intent": "modify",
+    "supportLevel": "fixture-tested",
+    "provider": "ollama",
+    "requestedModel": "gpt-4o",
+    "model": "gpt-4o",
+    "modelSource": "explicit",
+    "areas": {
+      "config": {
+        "ok": true,
+        "detail": "configuration parsed"
+      },
+      "model": {
+        "ok": false,
+        "detail": "ollama/gpt-4o (explicit)"
+      },
+      "tools": {
+        "ok": false,
+        "detail": "tool support checked"
+      },
+      "environment": {
+        "ok": false,
+        "detail": "backend=bubblewrap capability=real canary=failed"
+      },
+      "verification": {
+        "ok": false,
+        "detail": "verification checked"
+      }
+    },
+    "capability": {
+      "source": "unknown",
+      "verified": false,
+      "supportsToolUse": null
+    },
+    "sandbox": {
+      "backend": "bubblewrap",
+      "capability": "real",
+      "canary": "failed"
+    },
+    "verification": {
+      "required": true,
+      "runner": "job.checks",
+      "checks": [
+        {
+          "id": "acceptance",
+          "commandId": "missing",
+          "required": true,
+          "approved": false
+        },
+        {
+          "id": "acceptance",
+          "commandId": "other",
+          "required": false,
+          "approved": false
+        }
+      ],
+      "commands": 0
+    },
+    "connectivity": "failed",
+    "toolRoundtrip": {
+      "authorized": false,
+      "performed": true,
+      "ok": true
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [
+      {
+        "code": "verification_command_missing",
+        "reason": "needs_input",
+        "area": "verification",
+        "detail": "Required checks reference unapproved command id(s): missing, other.",
+        "fix": "Register each command under job.commands or remove the check; a contract can never add one."
+      },
+      {
+        "code": "verification_check_duplicate",
+        "reason": "needs_input",
+        "area": "verification",
+        "detail": "Duplicate required-check id(s): acceptance.",
+        "fix": "Give every check a unique id."
+      },
+      {
+        "code": "model_capabilities_unknown",
+        "reason": "needs_input",
+        "area": "tools",
+        "detail": "Tool support for \"ollama/gpt-4o\" is not declared in the shipped model registry.",
+        "fix": "Choose a registry model or add an explicit job.operatorCapabilities declaration for this model."
+      },
+      {
+        "code": "ollama_models_unverified",
+        "reason": "needs_input",
+        "area": "model",
+        "detail": "Local Ollama model presence could not be inspected offline for \"gpt-4o\". Readiness never runs `ollama list`/`ollama pull` on its own.",
+        "fix": "Run `ollama list` yourself and pass the installed model with --model; readiness will not pull it."
+      },
+      {
+        "code": "sandbox_canary_failed",
+        "reason": "sandbox_unavailable",
+        "area": "environment",
+        "detail": "Sandbox backend \"bubblewrap\" is present but failed its execution canary.",
+        "fix": "Repair or replace the sandbox backend, then re-run readiness. Install bubblewrap (bwrap) or Docker, or configure sandbox.backend with a real backend, then re-run readiness."
+      },
+      {
+        "code": "price_profile_missing",
+        "reason": "needs_input",
+        "area": "model",
+        "detail": "Strict-dollar mode has no versioned price profile for \"ollama/gpt-4o\".",
+        "fix": "Add a versioned price profile for this provider/model or disable strict-dollar mode."
+      },
+      {
+        "code": "tool_roundtrip_unauthorized",
+        "reason": "permission_denied",
+        "area": "model",
+        "detail": "A provider tool roundtrip was performed without explicit operator authorization.",
+        "fix": "Remove the probe or obtain explicit authorization before any provider tool request."
+      }
+    ],
+    "warnings": []
+  },
+  "modelAndRunnerBlockers": {
+    "schemaVersion": 1,
+    "ready": false,
+    "strict": true,
+    "intent": "modify",
+    "supportLevel": "fixture-tested",
+    "provider": "unknown-provider",
+    "requestedModel": "custom-model",
+    "model": "custom-model",
+    "modelSource": "explicit",
+    "areas": {
+      "config": {
+        "ok": true,
+        "detail": "configuration parsed"
+      },
+      "model": {
+        "ok": false,
+        "detail": "unknown-provider/custom-model (explicit)"
+      },
+      "tools": {
+        "ok": false,
+        "detail": "tool support checked"
+      },
+      "environment": {
+        "ok": false,
+        "detail": "backend=docker capability=unknown canary=not-run"
+      },
+      "verification": {
+        "ok": false,
+        "detail": "verification checked"
+      }
+    },
+    "capability": {
+      "source": "unknown",
+      "verified": false,
+      "supportsToolUse": null
+    },
+    "sandbox": {
+      "backend": "docker",
+      "capability": "unknown",
+      "canary": "not-run"
+    },
+    "verification": {
+      "required": true,
+      "runner": null
+    },
+    "connectivity": "failed",
+    "toolRoundtrip": {
+      "authorized": true,
+      "performed": true,
+      "ok": false
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [
+      {
+        "code": "provider_unknown",
+        "reason": "provider_error",
+        "area": "model",
+        "detail": "Unknown provider \"unknown-provider\".",
+        "fix": "Choose one of: anthropic, openai, deepseek, qwen, glm, mimo, kimi, step, gemini, openai-compatible, ollama."
+      },
+      {
+        "code": "model_capabilities_unknown",
+        "reason": "needs_input",
+        "area": "tools",
+        "detail": "Tool support for \"unknown-provider/custom-model\" is not declared in the shipped model registry.",
+        "fix": "Choose a registry model or add an explicit job.operatorCapabilities declaration for this model."
+      },
+      {
+        "code": "sandbox_unavailable",
+        "reason": "sandbox_unavailable",
+        "area": "environment",
+        "detail": "No verified real sandbox backend is available (backend=docker, capability=unknown).",
+        "fix": "Install bubblewrap (bwrap) or Docker, or configure sandbox.backend with a real backend, then re-run readiness."
+      },
+      {
+        "code": "verification_runner_missing",
+        "reason": "verification_missing",
+        "area": "verification",
+        "detail": "No project test runner was detected, so required checks cannot be executed.",
+        "fix": "Add a test script/config (e.g. package.json \"test\") or configure an approved verification command."
+      },
+      {
+        "code": "price_profile_invalid",
+        "reason": "needs_input",
+        "area": "model",
+        "detail": "Price profile \"deepseek-test\" is invalid (currency/rates must be finite, non-negative USD).",
+        "fix": "Fix the profile rates/currency; readiness will not invent a price."
+      },
+      {
+        "code": "tool_roundtrip_failed",
+        "reason": "provider_error",
+        "area": "model",
+        "detail": "The authorized provider tool roundtrip failed: Credentials rejected",
+        "fix": "Check credentials/connectivity for this provider, then re-run the authorized probe."
+      }
+    ],
+    "warnings": []
+  },
+  "degradedInspect": {
+    "schemaVersion": 1,
+    "ready": true,
+    "strict": false,
+    "intent": "inspect",
+    "supportLevel": "implemented",
+    "provider": "ollama",
+    "requestedModel": "custom:latest",
+    "model": "custom:latest",
+    "modelSource": "explicit",
+    "areas": {
+      "config": {
+        "ok": true,
+        "detail": "configuration parsed"
+      },
+      "model": {
+        "ok": true,
+        "detail": "ollama/custom:latest (explicit)"
+      },
+      "tools": {
+        "ok": true,
+        "detail": "tool support checked"
+      },
+      "environment": {
+        "ok": true,
+        "detail": "backend=none capability=none canary=not-run"
+      },
+      "verification": {
+        "ok": true,
+        "detail": "verification checked"
+      }
+    },
+    "capability": {
+      "source": "unknown",
+      "verified": false,
+      "supportsToolUse": null
+    },
+    "sandbox": {
+      "backend": null,
+      "capability": "none",
+      "canary": "not-run"
+    },
+    "verification": {
+      "required": false,
+      "runner": null
+    },
+    "connectivity": "unverified",
+    "toolRoundtrip": {
+      "authorized": false,
+      "performed": false,
+      "ok": null
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [],
+    "warnings": [
+      {
+        "code": "model_capabilities_unknown",
+        "area": "tools",
+        "detail": "Tool support for \"ollama/custom:latest\" is not declared in the shipped model registry. A strict job will not start until declared."
+      },
+      {
+        "code": "ollama_models_unverified",
+        "area": "model",
+        "detail": "Local Ollama model presence could not be inspected offline for \"custom:latest\". Readiness never runs `ollama list`/`ollama pull` on its own."
+      },
+      {
+        "code": "sandbox_degraded",
+        "area": "environment",
+        "detail": "No verified real sandbox backend is available (backend=none, capability=none). Non-strict mode continues without isolation."
+      },
+      {
+        "code": "verification_not_required",
+        "area": "verification",
+        "detail": "No project test runner was detected, so required checks cannot be executed. This inspect-only job does not require one."
+      }
+    ]
+  },
+  "approvedChecks": {
+    "schemaVersion": 1,
+    "ready": true,
+    "strict": true,
+    "intent": "modify",
+    "supportLevel": "live-task-verified",
+    "provider": "deepseek",
+    "requestedModel": "deepseek-v4-pro",
+    "model": "deepseek-v4-pro",
+    "modelSource": "configured",
+    "areas": {
+      "config": {
+        "ok": true,
+        "detail": "configuration parsed"
+      },
+      "model": {
+        "ok": true,
+        "detail": "deepseek/deepseek-v4-pro (configured)"
+      },
+      "tools": {
+        "ok": true,
+        "detail": "registry · tool use supported"
+      },
+      "environment": {
+        "ok": true,
+        "detail": "backend=bubblewrap capability=real canary=passed"
+      },
+      "verification": {
+        "ok": true,
+        "detail": "configured checks=1 commands=1"
+      }
+    },
+    "capability": {
+      "source": "registry",
+      "verified": true,
+      "supportsToolUse": true
+    },
+    "sandbox": {
+      "backend": "bubblewrap",
+      "capability": "real",
+      "canary": "passed"
+    },
+    "verification": {
+      "required": true,
+      "runner": "job.checks",
+      "checks": [
+        {
+          "id": "unit",
+          "commandId": "tests",
+          "required": true,
+          "approved": true
+        }
+      ],
+      "commands": 1
+    },
+    "connectivity": "verified",
+    "toolRoundtrip": {
+      "authorized": true,
+      "performed": true,
+      "ok": true
+    },
+    "platform": {
+      "os": "linux",
+      "node": "v24.18.0"
+    },
+    "blockers": [],
+    "warnings": []
+  }
+}

@@ -8,13 +8,13 @@ import type {
   PermissionBehavior,
 } from '../permissions/protocol.js';
 import type { PluginPermissionRule } from '../plugins/types.js';
-import { getState } from '../bootstrap/state.js';
+import { getState, type GlobalState } from '../bootstrap/state.js';
 import { containsProtectedPath, isSystemWriteDirectory } from './protectedPaths.js';
 import { parseRuleString } from './rules.js';
 import { splitSubCommands } from './commandNormalizer.js';
 import { classifier } from './classifier.js';
 import { getCacheManager } from '../services/cache/index.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { isInternalUrl } from '../utils/ssrf.js';
 
 export interface PermissionEngineConfig {
@@ -63,6 +63,7 @@ export async function hasPermissionsToUseTool(
     pluginManager?: { getPluginPermissionRules(): PluginPermissionRule[] }; // Plugin manager for plugin rules
   } = {}
 ): Promise<PermissionResult> {
+  // @global-state Authorization reads the live mode and workspace owned by the current host scope.
   const state = getState();
 
   // Parse rules from config or use empty arrays (cached for static rules)
@@ -560,16 +561,18 @@ function matchPluginRules(
 /**
  * Build permission context for tool execution
  */
-export function buildPermissionContext(): PermissionContext {
-  const state = getState();
+export function buildPermissionContext(
+  // @global-state Legacy callers can build a context directly from the active scope.
+  { cwd, permissionMode }: Pick<GlobalState, 'cwd' | 'permissionMode'> = getState(),
+): PermissionContext {
   return {
-    mode: state.permissionMode,
-    cwd: state.cwd,
+    mode: permissionMode,
+    cwd,
     toolName: '',
     input: {},
     alwaysDenyRules: [],
     alwaysAskRules: [],
     alwaysAllowRules: [],
-    bypassPermissions: state.permissionMode === 'bypassPermissions',
+    bypassPermissions: permissionMode === 'bypassPermissions',
   };
 }

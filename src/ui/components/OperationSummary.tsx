@@ -199,5 +199,3 @@ export function OperationSummary({ operations, mode, compact = false, autoApprov
     </Box>
   );
 }
-
-export default OperationSummary;

@@ -18,7 +18,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { JobLedger } from './job-ledger.js';
 import { listLedgerJobIds } from './job-recovery.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 /** Retention limits for one workspace's job ledgers. */
 export interface JobRetentionPolicy {

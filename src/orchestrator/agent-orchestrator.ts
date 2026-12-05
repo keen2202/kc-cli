@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Agent Orchestrator - Central coordinator for multi-agent system
 
 import type {
@@ -93,10 +93,12 @@ export class AgentOrchestrator {
     this.semaphore = new Semaphore(maxConcurrentAgents, SPAWN_PERMIT_TIMEOUT_MS);
     this.eventBus = new EventBus();
     this.allTools = allTools;
-    this.parentPermissionMode = getState().permissionMode;
+    // @global-state Capture the parent scope that owns this orchestrator and its backend.
+    const parent = getState();
+    this.parentPermissionMode = parent.permissionMode;
     this.aggregator = new ResultAggregator();
-    const parentCwd = getState().cwd;
-    const sandboxFailIfNoSandbox = getState().config?.sandbox?.failIfNoSandbox;
+    const parentCwd = parent.cwd;
+    const sandboxFailIfNoSandbox = parent.config?.sandbox?.failIfNoSandbox;
     this.backend =
       options.backend === 'subprocess'
         ? new SubprocessBackend(this.eventBus, allTools, this.parentPermissionMode, parentCwd, {
@@ -166,6 +168,7 @@ export class AgentOrchestrator {
     // JT-10: a process-isolated child inherits the parent's provider/model and
     // dollar cap; it cannot silently fall back to a different model family.
     if (this.backend.type === 'subprocess') {
+      // @global-state A subprocess inherits any unset provider, model and cap from its caller's scope.
       const state = getState();
       const provider = config.provider ?? state.config?.provider;
       const model = config.model ?? state.config?.model;

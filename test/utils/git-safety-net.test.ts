@@ -17,7 +17,7 @@ import {
   autoCommitAll,
   resetGitWarnDebounce,
 } from '../../src/utils/git';
-import { configureLogger, type LogEntry } from '../../src/services/logger';
+import { configureLogger, type LogEntry } from '../../src/services/infra/logger';
 
 /** Initialize a real Git repo in `dir` (skips the test if git is unavailable). */
 function gitInit(dir: string): Promise<boolean> {

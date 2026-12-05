@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildSourcePathRegex, TRACKED_SOURCE_EXTENSIONS } from '../../src/constants';
 import { PlanningPhaseHandler } from '../../src/query/QueryEnginePlanning';
-import type { AssistantMessage } from '../../src/query/protocol';
+import type { AssistantMessage } from '../../src/core/conversation.js';
 
 function assistant(content: string): AssistantMessage {
   return { role: 'assistant', content } as AssistantMessage;

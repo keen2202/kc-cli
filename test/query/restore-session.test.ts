@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import type { SessionSnapshot } from '../../src/memory/protocol';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 import { initializeState } from '../../src/bootstrap/state';
 
 function makeSnapshot(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {

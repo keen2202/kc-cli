@@ -31,7 +31,7 @@ import { Spinner } from './ui/spinner.js';
 import { handleBranch, handleCheckout, handleHistory } from './commands/branch.js';
 import { UserProfileService } from './services/userProfile.js';
 import type { UserLevel } from './services/userProfile.js';
-import { ReplSessionService } from './services/replSession.js';
+import { ReplSessionService } from './services/session/index.js';
 
 import { main } from './bootstrap/app.js';
 
@@ -93,7 +93,7 @@ async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined,
   const outcome = createRunOutcome();
   // JT-06: the versioned per-job outcomes are authoritative once present; the
   // legacy accumulator still records failures for jobs with no outcome.
-  const jobOutcomes: import('./query/protocol.js').JobOutcome[] = [];
+  const jobOutcomes: JobOutcome[] = [];
 
   const runOne = async (text: string): Promise<void> => {
     try {
@@ -102,7 +102,7 @@ async function runJSONMode(queryEngine: QueryEngine, prompt: string | undefined,
           markFailed(outcome, event.type);
         }
         if (event.type === 'agent:job_outcome') {
-          jobOutcomes.push((event as { outcome: import('./query/protocol.js').JobOutcome }).outcome);
+          jobOutcomes.push((event as { outcome: JobOutcome }).outcome);
         }
         emit(event);
       }
@@ -221,12 +221,14 @@ function handleStreamEvent(event: AgentEvent | StreamEvent): void {
         break;
 
       case 'agent:compact_micro':
+        // @global-state Text-mode output honors the active session's verbosity.
         if (getState().verbose) {
           console.log(chalk.gray(`\nMicrocompacted ~${event.tokensSaved} tokens`));
         }
         break;
 
       case 'agent:compact_full':
+        // @global-state Text-mode output honors the active session's verbosity.
         if (getState().verbose) {
           console.log(chalk.gray(`\nFull compact: ${event.originalTokens} → ${event.compactedTokens} tokens`));
         }
@@ -425,6 +427,7 @@ async function handleCommand(
         updateState({ permissionMode: mode as PermissionMode });
         console.log(chalk.green(`✓ Permission mode set to: ${mode}\n`));
       } else {
+        // @global-state /mode reports the session's current operator-selected mode.
         console.log(chalk.yellow(`Current mode: ${getState().permissionMode}\n`));
       }
       break;
@@ -456,6 +459,7 @@ async function handleCommand(
     }
 
     case '/status': {
+      // @global-state /status reports the live session identity, mode and workspace.
       const state = getState();
       const profileService = new UserProfileService();
       await profileService.load();

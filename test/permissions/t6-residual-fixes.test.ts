@@ -13,7 +13,7 @@ import {
   shellAwareNormalize,
 } from '../../src/permissions/readonlyCommands';
 import { ConversationState } from '../../src/query/QueryEngineState';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 describe('T6-B1 empty quote word-glue', () => {
   it('joins r\'\'m into rm', () => {

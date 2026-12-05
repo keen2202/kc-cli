@@ -16,11 +16,9 @@ import type {
   AtomicWriteResult,
 } from './execution-env.js';
 import { DEFAULT_MAX_BUFFER } from '../constants.js';
-import { logger } from './logger.js';
+import { logger, registerChildProcess, unregisterChildProcess, withFileLock } from './infra/index.js';
 import { getErrorMessage, isAbortError } from '../utils/errors.js';
 import { buildSafeEnv } from '../utils/env-sanitize.js';
-import { withFileLock } from './file-lock.js';
-import { registerChildProcess, unregisterChildProcess } from './process-registry.js';
 import { createTracedExecutionEnv } from './execution-env.js';
 
 const execAsync = promisify(exec);

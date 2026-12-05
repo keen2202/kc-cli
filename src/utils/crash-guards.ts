@@ -5,7 +5,7 @@
 // the CLI entry point.
 
 import chalk from 'chalk';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { getErrorMessage } from './errors.js';
 import { EXIT } from './exit-codes.js';
 

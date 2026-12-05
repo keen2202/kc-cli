@@ -3,8 +3,8 @@ import {
   BudgetEnforcer,
   createBudgetExceededError,
   DEFAULT_BUDGET_CONFIG,
-} from '../../src/services/budget';
-import type { BudgetConfig, BudgetCheckResult } from '../../src/services/budget';
+} from '../../src/services/budget/budget';
+import type { BudgetConfig, BudgetCheckResult } from '../../src/services/budget/budget';
 import { KCError } from '../../src/utils/errors';
 
 describe('BudgetEnforcer', () => {

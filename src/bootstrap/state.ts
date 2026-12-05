@@ -17,6 +17,8 @@ export interface GlobalState {
   maxTurns: number | null;
   maxBudgetUsd: number | null;
   config: Config | null;
+  /** Test names supplied by a host for the legacy pre-exit verification gate. */
+  failToPass?: readonly string[];
   /**
    * T4 (H4): whether `cwd` is inside a Git work tree, probed once at bootstrap.
    * `undefined` = not yet probed (e.g. tests / legacy callers); `false` means
@@ -97,6 +99,7 @@ export function initializeState(overrides: Partial<GlobalState> = {}): GlobalSta
 }
 
 export function updateState(updates: Partial<GlobalState>): void {
+  // @global-state This is the mutation entry point for the active scope.
   const currentState = getState();
   Object.assign(currentState, updates);
 }

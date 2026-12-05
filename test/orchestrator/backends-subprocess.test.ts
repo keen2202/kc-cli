@@ -7,7 +7,7 @@ import path from 'node:path';
 import { EventBus } from '../../src/orchestrator/event-bus';
 import { SubprocessBackend } from '../../src/orchestrator/backends/subprocess';
 import { WorkspaceLeaseManager } from '../../src/orchestrator/workspace-lease';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 import { AgentOrchestrator } from '../../src/orchestrator/agent-orchestrator';
 import { ConfigSchema } from '../../src/bootstrap/config';
 import { initializeState, resetState } from '../../src/bootstrap/state';

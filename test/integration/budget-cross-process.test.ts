@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { FileBudgetLeaseLedger } from '../../src/services/budget-ledger-file';
+import { FileBudgetLeaseLedger } from '../../src/services/budget/budget-ledger-file';
 
 const execFileAsync = promisify(execFile);
 const FIXTURE = path.resolve('test/fixtures/trusted-job/budget-child.ts');

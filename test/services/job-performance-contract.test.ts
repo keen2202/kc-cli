@@ -11,9 +11,9 @@ import { createJobContract } from '../../src/query/JobContract';
 import { computeJobOutcome } from '../../src/query/JobOutcome';
 import { classifyVerificationOutcome, parseRunnerOutput } from '../../src/query/JobVerification';
 import { createCommandRegistry } from '../../src/executors/controlledCommand';
-import type { JobContract } from '../../src/query/protocol';
+import type { JobContract } from '../../src/core/job.js';
 import type { ControlledCommandOutcome } from '../../src/executors/controlledCommand';
-import { toMicroUsd, fromMicroUsd, BudgetLeaseLedger } from '../../src/services/budget-leases';
+import { toMicroUsd, fromMicroUsd, BudgetLeaseLedger } from '../../src/services/budget/budget-leases';
 
 const ROOT = process.cwd();
 

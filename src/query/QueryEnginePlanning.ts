@@ -1,5 +1,9 @@
-import type { AssistantMessage, PlanningFinding, PlanningPhaseConfig } from './protocol.js';
+import { planningCompletionMessage } from '../api/prompts/task-prompts.js';
 import { buildSourcePathRegex } from '../constants.js';
+import type { AssistantMessage, PlanningFinding } from '../core/conversation.js';
+import type { JobIntent } from '../core/job.js';
+import type { PlanningPhaseConfig, QueryEngineEvent } from './protocol.js';
+import type { ConversationState } from './QueryEngineState.js';
 
 const PLANNING_SYSTEM_PROMPT = `## PLANNING PHASE
 
@@ -138,6 +142,55 @@ export class PlanningPhaseHandler {
     this.turnCount = 0;
     this.findings = [];
   }
+}
+
+/** Returns the turns charged on completion, or undefined to keep planning. */
+export async function* runPlanningTurn(
+  planning: PlanningPhaseHandler,
+  conversation: ConversationState,
+  stream: () => AsyncGenerator<QueryEngineEvent>,
+  getJobIntent: () => JobIntent | undefined,
+): AsyncGenerator<QueryEngineEvent, number | undefined> {
+  if (planning.currentTurn === 0) {
+    conversation.addMessage({
+      id: `planning_system_${Date.now()}`,
+      role: 'system',
+      content: planning.getSystemPrompt(),
+      timestamp: Date.now(),
+    });
+    yield { type: 'agent:planning_started', timestamp: Date.now() };
+  }
+
+  yield* stream();
+
+  const lastMessage = conversation.getLastMessage();
+  const completed = lastMessage?.role === 'assistant' && planning.evaluateComplete(lastMessage);
+  const hasMoreBudget = planning.recordTurn();
+  yield { type: 'agent:planning_turn', turn: planning.currentTurn, timestamp: Date.now() };
+  if (!completed && hasMoreBudget) return undefined;
+
+  const planningMessages: AssistantMessage[] = [];
+  const messages = conversation.getMessages();
+  for (let i = messages.length - 1; i >= 0 && planningMessages.length < planning.currentTurn; i--) {
+    const message = messages[i];
+    if (message.role === 'assistant') planningMessages.unshift(message);
+  }
+  const findings = planning.extractFindings(planningMessages);
+  yield { type: 'agent:planning_complete', findings, timestamp: Date.now() };
+
+  if (findings.length > 0) {
+    const summary = findings.map(f =>
+      `- Hypothesis: ${f.hypothesis}\n  Files: ${f.relevantFiles.join(', ')}\n  Confidence: ${f.confidence}`
+    ).join('\n\n');
+    conversation.addMessage({
+      id: `planning_findings_${Date.now()}`,
+      role: 'system',
+      content: `${planningCompletionMessage(getJobIntent() ?? 'inspect')}\n\nKey findings:\n\n${summary}`,
+      timestamp: Date.now(),
+    });
+  }
+
+  return completed && !planning.isExemptFromBudget ? planning.currentTurn : 0;
 }
 
 /**

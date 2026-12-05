@@ -28,7 +28,7 @@ import { tool as BashTool } from '../../src/tools/BashTool/index';
 import { tool as FileReadTool } from '../../src/tools/FileReadTool/index';
 import { tool as FileWriteTool } from '../../src/tools/FileWriteTool/index';
 import { tool as GrepTool } from '../../src/tools/GrepTool/index';
-import { SandboxManager } from '../../src/services/sandbox';
+import { SandboxManager } from '../../src/services/sandbox/index';
 import { MemoryIntegration } from '../../src/memory/integration';
 
 const describeIfBash = describe.skipIf(!BashTool);

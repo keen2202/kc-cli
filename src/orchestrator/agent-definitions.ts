@@ -180,7 +180,7 @@ const PRODUCT_MANAGER_TOOLS: ToolName[] = [
  * RI-SPEC §3.2 T05: reporting obligations are a separate section, appended to
  * the task/identity prompt instead of being buried in task-specific text.
  */
-export const REPORTING_OBLIGATIONS_PROMPT = [
+const REPORTING_OBLIGATIONS_PROMPT = [
   '## Reporting obligations',
   '- End the task with a verifiable completion report. Required sections: 交付物清单 (deliverables), 命令+退出码 (command + exit code), 检查站作答 (checkpoint answers).',
   '- Every completion claim must cite its source. When a process obligation applies, cite the obligation text (message index / section id) in `obligationCitations`.',

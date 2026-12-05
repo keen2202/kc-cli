@@ -56,7 +56,7 @@ vi.mock('../../src/permissions/engine', () => ({
   })),
 }));
 
-vi.mock('../../src/services/sandbox', () => {
+vi.mock('../../src/services/sandbox/sandbox', () => {
   class MockSandboxManager {
     isAvailable = vi.fn(() => false);
     wrapCommand = vi.fn((cmd: string) => cmd);
@@ -66,26 +66,26 @@ vi.mock('../../src/services/sandbox', () => {
   return { SandboxManager: MockSandboxManager };
 });
 
-vi.mock('../../src/services/sandbox-policy', () => ({
+vi.mock('../../src/services/sandbox/sandbox-policy', () => ({
   mergeSandboxPolicy: vi.fn((p: any) => p), DEFAULT_SANDBOX_POLICY: {},
   getToolPolicy: vi.fn(() => null), shouldSandbox: vi.fn(() => 'run-unsandboxed'),
 }));
 
-vi.mock('../../src/services/sandbox-profiles', () => ({
+vi.mock('../../src/services/sandbox/sandbox-profiles', () => ({
   BubblewrapSandbox: vi.fn().mockImplementation(() => ({ name: 'bubblewrap', isAvailable: vi.fn(() => false), wrapCommand: vi.fn((c: string) => c) })),
   SeccompSandbox: vi.fn().mockImplementation(() => ({ name: 'seccomp', isAvailable: vi.fn(() => false), wrapCommand: vi.fn((c: string) => c) })),
   NoopSandbox: vi.fn().mockImplementation(() => ({ name: 'noop', isAvailable: vi.fn(() => false), wrapCommand: vi.fn((c: string) => c) })),
 }));
 
-vi.mock('../../src/services/sandbox-probe', () => ({
+vi.mock('../../src/services/sandbox/sandbox-probe', () => ({
   SandboxProbe: vi.fn().mockImplementation(() => ({ runProbe: vi.fn(async () => ({ passed: true, issues: [] })) })),
 }));
 
-vi.mock('../../src/services/sandbox-monitor', () => ({
+vi.mock('../../src/services/sandbox/sandbox-monitor', () => ({
   SandboxMonitor: vi.fn().mockImplementation(() => ({ start: vi.fn(), stop: vi.fn(), getMetrics: vi.fn(() => ({})) })),
 }));
 
-vi.mock('../../src/services/sandbox-images', () => ({
+vi.mock('../../src/services/sandbox/sandbox-images', () => ({
   ImageManager: vi.fn().mockImplementation(() => ({ getBaseImage: vi.fn(() => null) })),
 }));
 

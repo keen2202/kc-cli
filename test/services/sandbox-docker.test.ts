@@ -12,7 +12,7 @@ vi.mock('fs', async () => {
   };
 });
 
-import { DockerSandbox } from '../../src/services/sandbox-docker';
+import { DockerSandbox } from '../../src/services/sandbox/sandbox-docker';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 

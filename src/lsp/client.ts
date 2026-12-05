@@ -5,7 +5,7 @@ import * as path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import type { LSPDiagnostic, LSPHover, LSPLocation, LanguageId } from './types.js';
 import { getCacheManager } from '../services/cache/index.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 interface LSPMessage {
   jsonrpc: '2.0';

@@ -27,8 +27,8 @@ import {
 import { getTelemetry, resetTelemetry } from '../../src/memory/telemetry';
 import { DEFAULT_MEMORY_CONFIG } from '../../src/memory/protocol';
 import type { MemoryConfig } from '../../src/memory/types';
-import type { ChatMessage } from '../../src/query/protocol';
-import { BudgetEnforcer } from '../../src/services/budget';
+import type { ChatMessage } from '../../src/core/conversation.js';
+import { BudgetEnforcer } from '../../src/services/budget/budget';
 import {
   registerPostTurnHook,
   clearHooks,

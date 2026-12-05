@@ -22,7 +22,7 @@ vi.mock('os', async () => {
   };
 });
 
-import { WindowsSandbox } from '../../src/services/sandbox-windows';
+import { WindowsSandbox } from '../../src/services/sandbox/sandbox-windows';
 import * as fs from 'fs';
 
 const mockExistsSync = vi.mocked(fs.existsSync);

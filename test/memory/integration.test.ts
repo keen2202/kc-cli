@@ -18,7 +18,7 @@ import { findRelevantMemories } from '../../src/memory/relevanceSearch';
 import { extractMemoriesHybrid } from '../../src/memory/memoryExtraction';
 import type { MemoryManifestEntry, MemoryEntry, MemoryConfig } from '../../src/memory/types';
 import type { ChatMessage } from '../../src/core/conversation';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 
 const mockFindRelevant = vi.mocked(findRelevantMemories);
 // Integration now calls the hybrid orchestrator; bind the mock to it.

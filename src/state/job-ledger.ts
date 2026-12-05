@@ -27,7 +27,7 @@ import * as os from 'node:os';
 import type { JobContract, JobOutcome } from '../core/job.js';
 import { parseJobContract } from '../core/job-contract.js';
 import type { CheckpointRecord, OperationRecord } from './protocol.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 /** Payload kinds persisted by the ledger. */
 export type JobLedgerPayload =

@@ -64,42 +64,7 @@ export const PROTECTED_PATH_PATTERNS: RegExp[] = [
  * Pre-compiled regex for single-pass matching instead of 10 sequential includes()
  */
 // Case-insensitive matching with Windows path support (SEC-04)
-export const PROTECTED_PATH_SUBSTRINGS_REGEX = /\/etc\/(passwd|shadow|ssh|ssl\/private|pki|cron|systemd\/system|sudoers\.d|pam\.d|environment|profile\.d|mysql|postgresql|ld\.so\.preload)|\.ssh|\.gnupg|\/sys\/|\/proc\/|\/run\/secrets|\.aws\/(credentials|config)|\.kube\/config|\.docker\/config\.json|\.config\/(gcloud|gh|hub)|\/root\/\.(bashrc|profile)|\.my\.cnf|\.pgpass|\.env\b|\.credentials\b|\.secrets\b|\\Users\\.*\\\.ssh|%USERPROFILE%\\\./i;
-
-/**
- * @deprecated Use PROTECTED_PATH_SUBSTRINGS_REGEX for better performance
- */
-export const PROTECTED_PATH_SUBSTRINGS: string[] = [
-  '/etc/passwd',
-  '/etc/shadow',
-  '/etc/ssh',
-  '/etc/ssl/private',
-  '/etc/cron',
-  '/etc/systemd/system',
-  '/etc/sudoers.d',
-  '/etc/pam.d',
-  '/etc/environment',
-  '/etc/profile.d',
-  '/etc/mysql',
-  '/etc/postgresql',
-  '/etc/ld.so.preload',
-  '.ssh',
-  '.gnupg',
-  '/sys/',
-  '/proc/',
-  '/run/secrets',
-  '.aws/credentials',
-  '.aws/config',
-  '.kube/config',
-  '.docker/config.json',
-  '.config/gcloud',
-  '.config/gh',
-  '.config/hub',
-  '/root/.bashrc',
-  '/root/.profile',
-  '.my.cnf',
-  '.pgpass',
-];
+const PROTECTED_PATH_SUBSTRINGS_REGEX = /\/etc\/(passwd|shadow|ssh|ssl\/private|pki|cron|systemd\/system|sudoers\.d|pam\.d|environment|profile\.d|mysql|postgresql|ld\.so\.preload)|\.ssh|\.gnupg|\/sys\/|\/proc\/|\/run\/secrets|\.aws\/(credentials|config)|\.kube\/config|\.docker\/config\.json|\.config\/(gcloud|gh|hub)|\/root\/\.(bashrc|profile)|\.my\.cnf|\.pgpass|\.env\b|\.credentials\b|\.secrets\b|\\Users\\.*\\\.ssh|%USERPROFILE%\\\./i;
 
 /**
  * Windows-centric protected path patterns (H3).
@@ -107,7 +72,7 @@ export const PROTECTED_PATH_SUBSTRINGS: string[] = [
  * (forward slashes, lower-cased drive letter, `%USERPROFILE%`/`~` expanded).
  * These are additive: they only widen coverage, never relax existing checks.
  */
-export const WINDOWS_PROTECTED_PATTERNS: RegExp[] = [
+const WINDOWS_PROTECTED_PATTERNS: RegExp[] = [
   // ── Credentials ──
   /\/\.aws\/credentials/i,
   /\/\.azure\//i,
@@ -147,7 +112,7 @@ export function normalizePathForMatch(p: string): string {
  * Unix entries are matched as leading-slash prefixes; Windows entries are
  * matched (case-insensitively) against the normalized forward-slash form.
  */
-export const SYSTEM_WRITE_DIRECTORIES: string[] = [
+const SYSTEM_WRITE_DIRECTORIES: string[] = [
   '/etc/',
   '/usr/',
   '/bin/',

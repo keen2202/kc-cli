@@ -1,4 +1,4 @@
-import { logger } from '../../services/logger.js';
+import { logger } from '../../services/infra/index.js';
 // In-process backend for sub-agent execution
 // Uses AsyncLocalStorage for async context isolation
 
@@ -16,6 +16,7 @@ import type {
 import type { ToolUseContext, ToolDefinition, ToolName } from '../../tools/protocol.js';
 import type { PermissionMode } from '../../permissions/protocol.js';
 import type { AgentEvent } from '../../state/types.js';
+import type { JobOutcome } from '../../core/job.js';
 import { EventBus } from '../event-bus.js';
 import {
   deriveChildPermissions,
@@ -271,7 +272,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         }
       }
 
-      // Create scoped state for per-agent isolation
+      // @global-state Copy the parent scope before entering the isolated child scope.
       const scopedState = createScopedState(getState(), {
         cwd: childCwd,
         permissionMode: childPermissionMode,
@@ -419,7 +420,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
         let lastAssistantMessage = '';
         let hasToolCalls = false;
         /** JT-06: child job outcome (authoritative over "loop ended"). */
-        let childJobOutcome: import('../../query/protocol.js').JobOutcome | undefined;
+        let childJobOutcome: JobOutcome | undefined;
 
         for await (const rawEvent of eventGenerator) {
           // Check if aborted
@@ -446,7 +447,7 @@ export class InProcessBackend extends BaseSubAgentBackend implements SubAgentBac
             const tokensUsed = Number(event.result?.metadata?.tokensUsed) || 0;
             runtime.totalTokensUsed += tokensUsed;
           } else if (event.type === 'agent:job_outcome') {
-            childJobOutcome = (event as { outcome?: import('../../query/protocol.js').JobOutcome }).outcome;
+            childJobOutcome = (event as { outcome?: JobOutcome }).outcome;
           }
         }
 

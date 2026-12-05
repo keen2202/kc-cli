@@ -6,7 +6,7 @@ import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { PermissionResult } from '../../permissions/protocol.js';
 import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { getErrorMessage, isAbortError } from '../../utils/errors.js';
-import { logger } from '../../services/logger.js';
+import { logger } from '../../services/infra/index.js';
 import { buildSafeEnv } from '../../utils/env-sanitize.js';
 import {
   applySandboxPreWrap,

@@ -8,7 +8,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { renderApp, FakeQueryEngine, KEYS, type Harness } from './harness';
-import type { JobOutcome } from '../../../src/query/protocol';
+import type { JobOutcome } from '../../../src/core/job.js';
 
 let h: Harness | null = null;
 

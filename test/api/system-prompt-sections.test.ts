@@ -2,26 +2,9 @@
 // AGP adapter surface was removed in experiment-runtime T13; this file now
 // guards the bootstrap path only.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { GUIDELINES_SECTION, CAPABILITIES_SECTION } from '../../src/api/prompts/system-prompt-sections';
 import { buildSystemPrompt } from '../../src/bootstrap/Bootstrap';
-import { initializeState } from '../../src/bootstrap/state';
-import type { ToolDefinition } from '../../src/tools/protocol';
-
-beforeEach(() => {
-  initializeState({
-    cwd: '/tmp',
-    projectRoot: null,
-    sessionId: 't28',
-    permissionMode: 'default',
-    verbose: false,
-    printMode: false,
-    bareMode: false,
-    maxTurns: null,
-    maxBudgetUsd: null,
-    config: null,
-  });
-});
 
 describe('T28: shared system-prompt sections', () => {
   it('exports stable, non-empty sections', () => {
@@ -32,13 +15,13 @@ describe('T28: shared system-prompt sections', () => {
   });
 
   it('bootstrap renders the shared sections', () => {
-    const bootstrapPrompt = buildSystemPrompt([] as ToolDefinition[]);
+    const bootstrapPrompt = buildSystemPrompt([], '/tmp');
     expect(bootstrapPrompt).toContain(GUIDELINES_SECTION);
     expect(bootstrapPrompt).toContain(CAPABILITIES_SECTION);
   });
 
   it('bootstrap keeps its security block between the shared sections', () => {
-    const prompt = buildSystemPrompt([] as ToolDefinition[]);
+    const prompt = buildSystemPrompt([], '/tmp');
     const guidelinesEnd = prompt.indexOf(GUIDELINES_SECTION) + GUIDELINES_SECTION.length;
     const capabilitiesStart = prompt.indexOf(CAPABILITIES_SECTION);
     const middle = prompt.slice(guidelinesEnd, capabilitiesStart);

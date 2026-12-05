@@ -3,7 +3,7 @@ import type { Config } from './config.js';
 import { getState, updateState } from './state.js';
 import { profileCheckpoint } from './profiler.js';
 import { toolRegistry } from '../tools.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { getErrorMessage } from '../utils/errors.js';
 import { redactTruncated } from '../utils/redact.js';
 import { withTimeout } from '../utils/async-helpers.js';
@@ -20,6 +20,7 @@ import {
 function emitMcpServerUnavailable(serverId: string, reason: string): void {
   logger.mcp.warn('MCP server unavailable', { serverId, reason });
   try {
+    // @global-state Reconnect callbacks append to the session status shown in the UI.
     const current = getState().unavailableMcpServers ?? [];
     updateState({
       unavailableMcpServers: [...current, { serverId, reason, at: new Date().toISOString() }],

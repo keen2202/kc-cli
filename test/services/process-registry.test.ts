@@ -10,7 +10,7 @@ import {
   registerChildProcess,
   scanChildProcessRegistry,
   unregisterChildProcess,
-} from '../../src/services/process-registry';
+} from '../../src/services/infra/process-registry';
 
 let dir: string;
 let child: ChildProcess | null;

@@ -42,9 +42,9 @@ vi.mock('../../src/api', () => ({
 import { initializeState, resetState } from '../../src/bootstrap/state';
 import type { LLMProvider } from '../../src/api/capabilities.js';
 import { QueryEngine } from '../../src/query/QueryEngine';
-import type { JobOutcome } from '../../src/query/protocol';
-import type { PriceProfile } from '../../src/services/usage-accounting';
-import { FileBudgetLeaseLedger } from '../../src/services/budget-ledger-file';
+import type { JobOutcome } from '../../src/core/job.js';
+import type { PriceProfile } from '../../src/services/budget/usage-accounting';
+import { FileBudgetLeaseLedger } from '../../src/services/budget/budget-ledger-file';
 
 let workspace: string;
 let ledgerRoot: string;

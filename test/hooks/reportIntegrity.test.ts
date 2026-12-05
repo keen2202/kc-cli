@@ -6,7 +6,7 @@ import {
   registerReportIntegrityHook,
 } from '../../src/hooks/postTurnHooks';
 import type { PostTurnHookContext } from '../../src/hooks/postTurnHooks';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 beforeEach(() => {
   clearHooks();

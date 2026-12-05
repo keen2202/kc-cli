@@ -5,49 +5,20 @@
 // memory/ and ui/, so keeping them here forced every capability layer to
 // import the feature layer. What remains is genuinely query-owned:
 // engine configuration and the query-only conversation tags.
-//
-// The re-exports below are a compatibility surface for query-internal imports.
-// New code outside src/query must import from src/core/* directly — the
-// dependency-direction gate in test/architecture/layering.test.ts enforces it.
 
 import type { LLMProvider } from '../api/capabilities.js';
+import type { ChatMessage } from '../core/conversation.js';
+import type { StreamEvent } from '../core/events.js';
 import type {
   JobContractSuggestion,
   JobIntent,
   RequiredCheck,
 } from '../core/job.js';
 import type { MemoryIntegrationConfig } from '../memory/integration.js';
+import type { AgentEvent } from '../state/types.js';
 
-export type {
-  AssistantMessage,
-  ChatMessage,
-  Message,
-  PlanningFinding,
-  Role,
-  SystemMessage,
-  ToolCall,
-  ToolMessage,
-  ToolResult,
-  ToolResultMessage,
-  UserMessage,
-} from '../core/conversation.js';
-export type { StreamEvent } from '../core/events.js';
-export type {
-  JobAssurance,
-  JobContract,
-  JobContractSource,
-  JobContractSuggestion,
-  JobIntent,
-  JobOutcome,
-  JobStatus,
-  JobStopReason,
-  PatchExpectation,
-  RequiredCheck,
-  UsageQuality,
-  VerificationEvidence,
-  VerificationStatus,
-} from '../core/job.js';
-export { JOB_STATUSES, JOB_STOP_REASONS } from '../core/job.js';
+/** Events emitted by the query loop across its phases. */
+export type QueryEngineEvent = StreamEvent | AgentEvent;
 
 // ─── Benchmark Optimization Types (v3.3) ─────────────────────────
 
@@ -65,7 +36,7 @@ export interface TurnTag {
 
 /** A ChatMessage annotated with its TurnTag for compaction decisions. */
 export interface MessageWithTag {
-  message: import('../core/conversation.js').ChatMessage;
+  message: ChatMessage;
   tag: TurnTag;
   turnIndex: number;
 }
@@ -195,7 +166,7 @@ export interface QueryEngineConfig {
    * JT-11: versioned price profiles for measured-cost accounting. Empty by
    * default (actualCostUsd stays null rather than inventing a price).
    */
-  usagePriceProfiles?: import('../services/usage-accounting.js').PriceProfile[];
+  usagePriceProfiles?: import('../services/budget/index.js').PriceProfile[];
 
   /**
    * JT-05: operator-approved execution descriptions for required checks.

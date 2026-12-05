@@ -138,6 +138,11 @@ describe('dead-path import guard (T7)', () => {
       'ChatMessage',
       'ThinkingChain',
       'ToolCallData',
+      'ChatScrollHandle',
+      'CommandItem',
+      'ComposerAttachment',
+      'FilePickerItem',
+      'InputState',
       'classifyThinkingSteps',
       'createSidebarData',
     ];

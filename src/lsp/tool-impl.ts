@@ -13,7 +13,7 @@ import type { ToolUseContext } from '../tools/protocol.js';
 import { DiagnosticCollector } from './diagnostics.js';
 import { LSPClientManager } from './client.js';
 import type { LSPDiagnostic, LSPHover, LSPLocation } from './types.js';
-import type { LSPInput } from './tool.js';
+import type { LSPInput } from './tool-schema.js';
 
 // Shared instances (module-level singletons within the impl)
 let clientManager: LSPClientManager | null = null;

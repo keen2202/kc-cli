@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ChatMessage } from '../query/protocol.js';
+import type { ChatMessage } from '../core/conversation.js';
 import type { BaseApiClient } from '../api/BaseApiClient.js';
 
 // Mock fullCompact so that tests never make real LLM calls
@@ -9,7 +9,7 @@ vi.mock('../services/compaction/functional', async (importOriginal) => {
 });
 
 // Mock logger so tests can verify error logging
-vi.mock('../services/logger', () => ({
+vi.mock('../services/infra/logger', () => ({
   logger: {
     query: {
       warn: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../services/logger', () => ({
 // Import AFTER the mock is set up
 import { CompactionHandler } from './QueryEngineCompaction.js';
 import { fullCompact } from '../services/compaction/functional.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/logger.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 

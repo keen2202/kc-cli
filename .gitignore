@@ -68,6 +68,8 @@ evaluation/
 .kc-cli/backups/
 # T6 (M1): unified operation audit log
 .kc-cli/audit/
+# Test runs point the audit log at test/.kc-cli (generated, never committed)
+test/.kc-cli/
 # T7 (M2): task-completion acceptance reports
 .kc-cli/reports/
 # AGP offline experiment catalog / eval-runs / evidence (runtime artifacts)

@@ -21,7 +21,7 @@ import type {
   JobStopReason,
   UsageQuality,
   VerificationEvidence,
-} from './protocol.js';
+} from '../core/job.js';
 import { computeJobOutcome, type JobOutcomeInput } from './JobOutcome.js';
 import {
   buildVerificationPlan,
@@ -41,7 +41,7 @@ import {
   type WorkspaceDelta,
   type WorkspaceSnapshot,
 } from '../services/workspace-snapshot.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 /** Options accepted by {@link JobRuntime.finalize}. */
 export interface FinalizeOptions {
@@ -100,7 +100,7 @@ export interface JobRuntimeDeps {
  * required check: nothing could have been delivered, so no content digest was
  * claimed (and none is fabricated).
  */
-export const UNOBSERVED_WORKSPACE_DIGEST = 'unobserved';
+const UNOBSERVED_WORKSPACE_DIGEST = 'unobserved';
 
 /** One finalization may run only once; repeated calls return the same outcome. */
 export class JobRuntime {

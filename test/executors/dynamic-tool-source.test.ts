@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ToolExecutor, type DynamicToolSource } from '../../src/executors/toolExecutor';
 import type { ToolDefinition, ToolUseContext } from '../../src/tools/protocol';
-import type { ToolCall } from '../../src/query/protocol';
+import type { ToolCall } from '../../src/core/conversation.js';
 import { initializeState } from '../../src/bootstrap/state';
 
 beforeEach(() => {

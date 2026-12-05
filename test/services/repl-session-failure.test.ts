@@ -1,13 +1,13 @@
 // O5: session persistence failures must be visible, not silently swallowed — round4 §4-O5
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ReplSessionService, type ReplEngine } from '../../src/services/replSession';
-import { SessionManager } from '../../src/services/sessionManager';
+import { ReplSessionService, type ReplEngine } from '../../src/services/session/replSession';
+import { SessionManager } from '../../src/services/session/sessionManager';
 import type { FileMemoryService } from '../../src/memory/FileMemoryService';
 import type { SessionSnapshot } from '../../src/memory/types';
 import { initializeState } from '../../src/bootstrap/state';
 import { spyOnLogger, type LoggerSpy } from '../helpers/logger-spy';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 function failingMemoryService(): FileMemoryService {
   return {

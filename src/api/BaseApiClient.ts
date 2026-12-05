@@ -6,7 +6,7 @@ import type { LLMStreamEvent, LLMRequestConfig, LLMResponse } from './protocol.j
 import { ApiError } from './protocol.js';
 import { z } from 'zod';
 import { zodToJsonSchema } from '../utils/zodToJsonSchema.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { redactTruncated } from '../utils/redact.js';
 
 // Re-export protocol types for backward compatibility

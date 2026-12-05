@@ -1,8 +1,8 @@
 // Tests for SandboxProbe
 
 import { describe, it, expect, vi } from 'vitest';
-import { SandboxProbe } from '../../src/services/sandbox-probe';
-import type { SandboxBackend, SandboxOptions } from '../../src/services/sandbox';
+import { SandboxProbe } from '../../src/services/sandbox/sandbox-probe';
+import type { SandboxBackend, SandboxOptions } from '../../src/services/sandbox/index';
 
 // Mock child_process to avoid actually running sandbox commands
 vi.mock('child_process', () => ({

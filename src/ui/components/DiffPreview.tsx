@@ -186,4 +186,4 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({
   );
 };
 
-export { DiffPreview as default, DiffLineRow, FileTab };
+export { DiffPreview as default };

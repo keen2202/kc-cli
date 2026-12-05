@@ -1,7 +1,7 @@
 // MCP HTTP+SSE transport - wraps @modelcontextprotocol/sdk StreamableHTTPClientTransport
 
 import type { JSONRPCRequest, JSONRPCResponse, JSONRPCNotification } from '../types.js';
-import { logger } from '../../services/logger.js';
+import { logger } from '../../services/infra/index.js';
 import { getErrorMessage } from '../../utils/errors.js';
 import { createRequire } from 'node:module';
 

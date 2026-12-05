@@ -18,7 +18,7 @@ vi.mock('../../src/permissions/engine', () => ({
   hasPermissionsToUseTool: vi.fn().mockResolvedValue({ behavior: 'allow' }),
 }));
 
-vi.mock('../../src/services/logger', () => {
+vi.mock('../../src/services/infra/logger', () => {
   const noop = vi.fn();
   const moduleLogger = { error: noop, warn: noop, info: noop, debug: noop };
   return {

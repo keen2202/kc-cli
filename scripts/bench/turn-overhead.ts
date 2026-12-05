@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ConversationState } from '../../src/query/QueryEngineState';
 import { buildApiMessages } from '../../src/query/QueryEngineStreaming';
 import { estimateMessageTokensArray } from '../../src/utils/tokenEstimation';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 const WARMUP = Math.max(0, Number(process.env.KC_BENCH_WARMUP ?? 5) || 5);
 const RUNS = Math.max(1, Number(process.env.KC_BENCH_RUNS ?? 30) || 30);

@@ -13,8 +13,7 @@
 
 import React from 'react';
 import { ChatPanel } from '../components/ChatPanel.js';
-import type { ChatScrollHandle } from '../components/ChatMessagesView.js';
-import type { ChatMessage, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
+import type { ChatMessage, ChatScrollHandle, ThinkingChain, LiveThinkingChain } from '../view-protocol.js';
 
 interface TranscriptPanelProps {
   /** Conversation transcript (user/assistant/system bubbles + tool cards). */

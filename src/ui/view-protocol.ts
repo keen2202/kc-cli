@@ -15,6 +15,51 @@ export interface PermissionRequest extends UIPermissionRequest {
   onDecide: (decision: UIPermissionDecision) => void;
 }
 
+export type UiMode = 'build' | 'plan' | 'auto' | 'goal';
+export type ExecutionMode = 'interactive' | 'auto' | 'goal';
+export type InteractionMode = 'idle' | 'streaming' | 'overlay' | 'steer';
+
+export interface GoalState {
+  goal: string;
+  iteration: number;
+  maxIterations: number;
+  active: boolean;
+}
+
+/** Imperative chat scrolling exposed to the editor focus layer. */
+export interface ChatScrollHandle {
+  scrollLineUp: () => void;
+  scrollLineDown: () => void;
+  scrollPageUp: () => void;
+  scrollPageDown: () => void;
+}
+
+export interface InputState {
+  text: string;
+  cursorPos: number;
+  historyIndex: number;
+  steerMode?: boolean;
+}
+
+export interface CommandItem {
+  id: string;
+  label: string;
+  /** Optional keywords to broaden matching (e.g. slash aliases). */
+  keywords?: string;
+  run: () => void;
+}
+
+export interface FilePickerItem {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+}
+
+export interface ComposerAttachment {
+  path: string;
+  name: string;
+}
+
 // ── Sidebar ──
 
 export type SidebarSection = 'files' | 'tools' | 'tasks' | 'memory';

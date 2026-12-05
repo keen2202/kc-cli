@@ -27,7 +27,7 @@ vi.mock('../../src/api', () => ({
 import { initializeState, resetState } from '../../src/bootstrap/state';
 import type { LLMProvider } from '../../src/api/capabilities.js';
 import { QueryEngine } from '../../src/query/QueryEngine';
-import type { JobOutcome } from '../../src/query/protocol';
+import type { JobOutcome } from '../../src/core/job.js';
 import { JobLedger } from '../../src/state/job-ledger';
 
 let workspace: string;

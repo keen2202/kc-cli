@@ -3,19 +3,17 @@ import chalk from 'chalk';
 import { profileCheckpoint, getProfileReport } from './profiler.js';
 import { QueryEngine } from '../query/QueryEngine.js';
 import { formatBanner } from '../ui/index.js';
-import { setLogLevel } from '../services/logger.js';
+import { setLogLevel } from '../services/infra/index.js';
 import { updateStatus } from '../ui/statusline.js';
 import { runWithScopedState } from './state.js';
-import { VERSION } from './cli-config.js';
-import { ReplSessionService } from '../services/replSession.js';
+import { VERSION } from '../utils/version.js';
+import { ReplSessionService } from '../services/session/index.js';
 import { reportJobRecovery } from './job-recovery-report.js';
 import { getErrorMessage } from '../utils/errors.js';
 import type { SessionSnapshot } from '../memory/protocol.js';
 import type { ChatMessage } from '../core/conversation.js';
 
-// Re-export for backward compatibility (moved to Bootstrap.ts)
-export { buildSystemPrompt } from './Bootstrap.js';
-import { Bootstrap, buildSystemPrompt } from './Bootstrap.js';
+import { Bootstrap, type BootstrapResult } from './Bootstrap.js';
 
 /** Apply LOG_LEVEL env var at startup. */
 export function initLogLevel(): void {
@@ -61,7 +59,7 @@ export interface ResumedSession {
 }
 
 export async function runAgent(options: RunAgentOptions): Promise<void> {
-  const { prompt, opts } = options;
+  const { opts } = options;
 
   // JTR-SPEC §5.9 / JR-09: stdout is the machine protocol. In JSON mode the
   // banner is a diagnostic and must not corrupt NDJSON consumers.
@@ -98,37 +96,15 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
 
   // Wrap post-compose execution in scoped state so getState() works for all
   // downstream code paths (REPL, interactive UI, single-prompt, JSON mode).
-  return runWithScopedState(result.state, async () => {
-  const { queryEngine, provider, model, apiKey, apiBaseUrl, config, layers, tools, imBridge, state } = result;
+  return runWithScopedState(result.state, () => runComposedAgent(result, options));
+}
+
+async function runComposedAgent(result: BootstrapResult, options: RunAgentOptions): Promise<void> {
+  const { prompt, opts } = options;
+  const { queryEngine, provider, model, imBridge, state } = result;
   const maxTurns = state.maxTurns || 80;
 
-  // ── Verbose display (config sources) ──
-  if (opts.verbose) {
-    console.log(chalk.gray(`\nConfig loaded from ${layers.length} sources:`));
-    for (const layer of layers) {
-      console.log(chalk.gray(`  - ${layer.source}`));
-    }
-  }
-
-  // ── Verbose display (tools / provider) ──
-  if (opts.verbose) {
-    console.log(chalk.gray(`\nLoaded ${tools.length} tools:`));
-    for (const tool of tools) {
-      // isReadOnly is an input-dependent predicate function, not a boolean.
-      // Probe it with empty input and fall back to false if it throws.
-      let isReadOnly = false;
-      try {
-        isReadOnly = tool.isReadOnly?.({} as any) === true;
-      } catch {
-        isReadOnly = false;
-      }
-      const readOnly = isReadOnly ? '(read-only)' : '';
-      console.log(chalk.gray(`  - ${tool.name} ${readOnly}`));
-    }
-    console.log(chalk.gray(`\nLLM Provider: ${provider}`));
-    console.log(chalk.gray(`Model: ${model}`));
-    console.log(chalk.gray(`API Key: ${apiKey ? '✓ Set' : '✗ Not set'}`));
-  }
+  if (opts.verbose) showStartupDetails(result);
 
   // ── Update status bar ──
   updateStatus({
@@ -162,40 +138,7 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
     process.on('SIGTERM', shutdownIM);
   }
 
-  // ── Session resume (kc --continue / kc --resume [id]) ──
-  // Resolve the target snapshot before dispatch. The REPL restores through its
-  // own ReplSessionService (counter re-sync); the UI and non-interactive paths
-  // restore at the engine level here.
-  let resumeTarget: SessionSnapshot | null = null;
-  if (opts.resume || opts.continue) {
-    try {
-      const replSession = new ReplSessionService();
-      const requestedId = typeof opts.resume === 'string' ? opts.resume : undefined;
-      if (requestedId) {
-        const sessions = await replSession.list(100);
-        resumeTarget = sessions.find((s) => s.sessionId === requestedId) ?? null;
-        if (!resumeTarget) {
-          console.log(chalk.yellow(`No saved session found with id: ${requestedId} — starting fresh.`));
-        }
-      } else {
-        resumeTarget = await replSession.latestForCwd();
-        if (!resumeTarget) {
-          console.log(chalk.yellow('No saved session found for this directory — starting fresh.'));
-        }
-      }
-    } catch (error) {
-      console.log(chalk.yellow(`Session resume failed (${getErrorMessage(error)}) — starting fresh.`));
-    }
-  }
-
-  // JT-09: a session snapshot restores the conversation, never file effects.
-  // Say so explicitly instead of implying full recovery.
-  if (resumeTarget) {
-    const note =
-      'Restored conversation only — file side effects are not recovered (legacy session semantics).';
-    if (opts.json || opts.jsonPretty) process.stderr.write(`${note}\n`);
-    else console.log(chalk.gray(note));
-  }
+  const resumeTarget = opts.resume || opts.continue ? await findSavedSession(opts, state.cwd) : null;
 
   // ── Phase 5: Dispatch to REPL / single prompt / JSON mode ──
   if (opts.json || opts.jsonPretty) {
@@ -232,5 +175,65 @@ export async function runAgent(options: RunAgentOptions): Promise<void> {
   if (opts.profile) {
     console.log('\n' + getProfileReport());
   }
-  }); // runWithScopedState(result.state, ...)
+}
+
+function showStartupDetails({ layers, tools, provider, model, apiKey }: BootstrapResult): void {
+  console.log(chalk.gray(`\nConfig loaded from ${layers.length} sources:`));
+  for (const layer of layers) {
+    console.log(chalk.gray(`  - ${layer.source}`));
+  }
+
+  console.log(chalk.gray(`\nLoaded ${tools.length} tools:`));
+  for (const tool of tools) {
+    // isReadOnly is an input-dependent predicate function, not a boolean.
+    // Probe it with empty input and fall back to false if it throws.
+    let isReadOnly = false;
+    try {
+      isReadOnly = tool.isReadOnly?.({}) === true;
+    } catch {
+      isReadOnly = false;
+    }
+    const readOnly = isReadOnly ? '(read-only)' : '';
+    console.log(chalk.gray(`  - ${tool.name} ${readOnly}`));
+  }
+  console.log(chalk.gray(`\nLLM Provider: ${provider}`));
+  console.log(chalk.gray(`Model: ${model}`));
+  console.log(chalk.gray(`API Key: ${apiKey ? '✓ Set' : '✗ Not set'}`));
+}
+
+async function findSavedSession(opts: RunAgentOptions['opts'], cwd: string): Promise<SessionSnapshot | null> {
+  // ── Session resume (kc --continue / kc --resume [id]) ──
+  // Resolve the target snapshot before dispatch. The REPL restores through its
+  // own ReplSessionService (counter re-sync); the UI and non-interactive paths
+  // restore at the engine level here.
+  let resumeTarget: SessionSnapshot | null = null;
+  try {
+    const replSession = new ReplSessionService();
+    const requestedId = typeof opts.resume === 'string' ? opts.resume : undefined;
+    if (requestedId) {
+      const sessions = await replSession.list(100);
+      resumeTarget = sessions.find((s) => s.sessionId === requestedId) ?? null;
+      if (!resumeTarget) {
+        console.log(chalk.yellow(`No saved session found with id: ${requestedId} — starting fresh.`));
+      }
+    } else {
+      resumeTarget = await replSession.latestForCwd(cwd);
+      if (!resumeTarget) {
+        console.log(chalk.yellow('No saved session found for this directory — starting fresh.'));
+      }
+    }
+  } catch (error) {
+    console.log(chalk.yellow(`Session resume failed (${getErrorMessage(error)}) — starting fresh.`));
+  }
+
+  // JT-09: a session snapshot restores the conversation, never file effects.
+  // Say so explicitly instead of implying full recovery.
+  if (resumeTarget) {
+    const note =
+      'Restored conversation only — file side effects are not recovered (legacy session semantics).';
+    if (opts.json || opts.jsonPretty) process.stderr.write(`${note}\n`);
+    else console.log(chalk.gray(note));
+  }
+
+  return resumeTarget;
 }

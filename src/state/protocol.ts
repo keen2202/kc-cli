@@ -4,14 +4,10 @@ import type { ChatMessage, ToolCall, ToolResult, PlanningFinding } from '../core
 import type { JobContract, JobOutcome } from '../core/job.js';
 import type { PermissionMode } from '../permissions/protocol.js';
 import type { LLMProvider } from '../api/capabilities.js';
-import type { BudgetSnapshot } from '../services/budget.js';
+import type { BudgetSnapshot } from '../services/budget/index.js';
 import type { AcceptanceReport } from '../core/completion.js';
-// T18/M4: AgentEvent + MultiAgentEvent now LIVE here (single protocol home for
-// state-machine event contracts). TokenUsage/SubAgentResult remain in
-// ./events; the type-only import below is one direction of an intentional,
-// erased-at-runtime cycle (events.ts re-exports the event types back).
-import type { TokenUsage, SubAgentResult } from './events.js';
-
+import type { TokenUsage } from '../core/usage.js';
+import type { ExecutionTrace } from '../services/execution-env.js';
 
 /**
  * Agent state names - represents the current phase of the query loop
@@ -115,6 +111,93 @@ const VALID_TRANSITION_SETS: Record<AgentStateName, Set<AgentStateName>> = Objec
  */
 export function isValidTransition(from: AgentStateName, to: AgentStateName): boolean {
   return VALID_TRANSITION_SETS[from]?.has(to) ?? false;
+}
+
+/** A completed command reported by a sub-agent, with optional verbatim evidence. */
+export interface CommandRunClaim {
+  command: string;
+  exitCode: number;
+  /** Exact output line used as evidence for numeric claims. */
+  evidenceLine?: string;
+}
+
+/**
+ * Structured completion claim. Numeric conclusions must cite an
+ * `evidenceLine`; process obligations must cite where they came from.
+ */
+export interface CompletionClaim {
+  filesCreated: string[];
+  filesModified: string[];
+  commands: CommandRunClaim[];
+  /** Each process obligation → source (message index / section id). */
+  obligationCitations: string[];
+}
+
+/** Report validation rule identifiers (R1–R5 in RI-SPEC §3). */
+export type ReportFindingRule = 'R1' | 'R2' | 'R3' | 'R4' | 'R5';
+
+export type ReportFindingSeverity = 'blocker' | 'warning';
+
+/** A deterministic finding produced by `validateReport()`. */
+export interface ReportFinding {
+  rule: ReportFindingRule;
+  severity: ReportFindingSeverity;
+  /** Stable machine-readable code, e.g. `missing_section`. */
+  code: string;
+  /** Human-readable summary shown to the controller. */
+  message: string;
+  /** Present for R1/R2 findings about a specific required section. */
+  section?: string;
+  /** Raw detail (claimed value, evidence excerpt, path, …). */
+  detail?: string;
+  /** R2 sets this when a numeric claim lacks verifiable evidence. */
+  unsubstantiated?: boolean;
+}
+
+/**
+ * Optional metadata attached to `SubAgentResult`. All fields are optional so
+ * legacy consumers and producers keep compiling.
+ */
+export interface SubAgentReportMeta {
+  /** In-memory execution trace captured in the sub-agent's AsyncLocalStorage scope. */
+  executionTrace?: ExecutionTrace;
+  /** Alias for callers that carry the trace as `meta.trace`. */
+  trace?: ExecutionTrace;
+  /** Findings produced by `validateReport()` for this result. */
+  reportFindings?: ReportFinding[];
+  /** True when blocker findings survived the follow-up budget. */
+  unresolved?: boolean;
+  /** Number of report follow-up turns already consumed. */
+  followUpsUsed?: number;
+  /**
+   * JT-06: the child engine's terminal job outcome, when it emitted one. The
+   * parent must not treat a child as completed just because its loop ended.
+   */
+  jobOutcome?: JobOutcome;
+  /** JT-10: provider-reported usage aggregated inside a subprocess worker. */
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+}
+
+/**
+ * Sub-agent result
+ */
+export interface SubAgentResult {
+  agentId: string;
+  name: string;
+  success: boolean;
+  output: string;
+  toolUseCount: number;
+  totalTokensUsed: number;
+  duration: number;
+  error?: string;
+  /** Optional structured completion claim (zero-trust reporting, RI-SPEC §3.1). */
+  claim?: CompletionClaim;
+  /** Optional integrity metadata (execution trace, findings, unresolved flag). */
+  meta?: SubAgentReportMeta;
 }
 
 /**

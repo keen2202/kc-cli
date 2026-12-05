@@ -26,7 +26,7 @@ vi.mock('../../src/api', () => ({
 
 // The QueryEngine constructor builds a ToolExecutor, which instantiates a
 // SandboxManager. Mock the sandbox layer so tests never require a real backend.
-vi.mock('../../src/services/sandbox', () => {
+vi.mock('../../src/services/sandbox/sandbox', () => {
   class MockSandboxManager {
     isAvailable = vi.fn(() => false);
     wrapCommand = vi.fn((cmd: string) => cmd);
@@ -41,7 +41,7 @@ import { initializeState } from '../../src/bootstrap/state';
 import { QueryEngine } from '../../src/query/QueryEngine';
 import { resetExtractionState } from '../../src/memory/memoryExtraction';
 import { resetTelemetry } from '../../src/memory/telemetry';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 const LLM_OUTPUT = [
   '---',

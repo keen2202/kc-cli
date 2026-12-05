@@ -9,6 +9,7 @@ import {
   invalidateScoreCache,
   resetRelevanceState,
   getFeedbackStats,
+  setSemanticScorer,
 } from '../../src/memory/relevanceSearch';
 import type { MemoryManifestEntry } from '../../src/memory/types';
 
@@ -25,6 +26,31 @@ function makeManifest(overrides: Partial<MemoryManifestEntry> = {}): MemoryManif
 describe('Adaptive Relevance Scoring', () => {
   beforeEach(() => {
     resetRelevanceState();
+  });
+
+  it('uses the semantic scorer only where it provides a score', () => {
+    const first = makeManifest({ fileName: 'first.md', description: 'cache rules' });
+    const second = { ...first, fileName: 'second.md' };
+    const originalScore = calculateRelevanceScore('cache rules', first);
+    setSemanticScorer({ score: (_query, entry) => entry.fileName === second.fileName ? 25 : undefined });
+    invalidateScoreCache();
+
+    expect(calculateRelevanceScore('cache rules', first)).toBe(originalScore);
+    expect(calculateRelevanceScore('cache rules', ['rules', 'cache'], second)).toBe(originalScore + 25);
+    expect(findRelevantMemories('cache rules', [first, second], undefined, 1)).toEqual(['second.md']);
+  });
+
+  it('boosts matching failure signatures and discounts low-confidence memories', () => {
+    const plain = makeManifest({ fileName: 'plain.md', description: 'verification notes', mtime: Date.now() - 10 * 86_400_000 });
+    const query = 'verification timeout';
+    const baseline = calculateRelevanceScore(query, plain);
+    const match = makeManifest({
+      ...plain,
+      fileName: 'match.md',
+      signature: { terminalCause: 'verification', mechanism: 'timeout' },
+      confidence: 'low',
+    });
+    expect(calculateRelevanceScore(query, match)).toBeCloseTo((baseline + 40) * 0.8);
   });
 
   describe('Feedback tracking', () => {

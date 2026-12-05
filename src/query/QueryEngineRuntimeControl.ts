@@ -12,13 +12,16 @@
 // of the switch (lightweight, spec-mandated).
 
 import { createHash } from 'node:crypto';
+import type { ExperimentRuntime } from '../experiments/protocol.js';
 import type {
   RuntimeControlPolicy,
   RuntimeControlIntervention,
+} from './protocol.js';
+import type {
   JobIntent,
   PatchExpectation,
-} from './protocol.js';
-import { logger } from '../services/logger.js';
+} from '../core/job.js';
+import { logger } from '../services/infra/index.js';
 
 /** Tools considered read-only for the exploration-loop breaker. */
 const READ_ONLY_TOOLS = new Set([
@@ -32,6 +35,44 @@ const DEFAULT_POLICY: RuntimeControlPolicy = {
   maxReadOnlyStreak: 5,
   maxTotalToolMessages: 0,
 };
+
+/** Lock assignments once, before either prompt or runtime-policy resolution. */
+export function initializeExperimentRuntime(runtime?: ExperimentRuntime): ExperimentRuntime | null {
+  if (!runtime) return null;
+  try {
+    runtime.initialize();
+    return runtime;
+  } catch (error) {
+    logger.query.warn('experiment runtime initialize failed; using baseline surfaces', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/** Experiment assignments can tune the policy while preserving its enablement. */
+export function resolveRuntimeControlPolicy(
+  policy: Partial<RuntimeControlPolicy> | undefined,
+  experiment: ExperimentRuntime | null,
+): Partial<RuntimeControlPolicy> | undefined {
+  if (!experiment || policy === undefined) return policy;
+  const resolved = experiment.resolveRuntimePolicy({
+    maxSameCallRetries: policy.maxSameCallRetries ?? DEFAULT_POLICY.maxSameCallRetries,
+    retryIntervention: policy.retryIntervention ?? DEFAULT_POLICY.retryIntervention,
+    maxReadOnlyStreak: policy.maxReadOnlyStreak ?? DEFAULT_POLICY.maxReadOnlyStreak,
+    maxTotalToolMessages: policy.maxTotalToolMessages ?? DEFAULT_POLICY.maxTotalToolMessages,
+    ...(policy.redirectInstruction !== undefined ? { redirectInstruction: policy.redirectInstruction } : {}),
+  });
+  if (resolved.source !== 'experiment') return policy;
+  return {
+    ...policy,
+    maxSameCallRetries: resolved.value.maxSameCallRetries,
+    retryIntervention: resolved.value.retryIntervention,
+    maxReadOnlyStreak: resolved.value.maxReadOnlyStreak,
+    maxTotalToolMessages: resolved.value.maxTotalToolMessages,
+    redirectInstruction: resolved.value.redirectInstruction,
+  };
+}
 
 const RETRY_DISCIPLINE_INSTRUCTION = [
   '## Retry Discipline',

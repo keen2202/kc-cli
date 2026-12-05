@@ -4,7 +4,7 @@
 // Usage: node --import tsx budget-child.ts <ledgerFile> <limitUsd> <requestId> <amountUsd>
 // Prints one JSON line: { ok, availableUsd }.
 
-import { FileBudgetLeaseLedger } from '../../../src/services/budget-ledger-file.js';
+import { FileBudgetLeaseLedger } from '../../../src/services/budget/budget-ledger-file.js';
 
 const [filePath, limitUsd, requestId, amountUsd] = process.argv.slice(2);
 if (!filePath || !limitUsd || !requestId || !amountUsd) {

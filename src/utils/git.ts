@@ -2,7 +2,7 @@
 
 import { spawn } from 'child_process';
 import { DEFAULT_MAX_BUFFER } from '../constants.js';
-import { createLogger } from '../services/logger.js';
+import { createLogger } from '../services/infra/index.js';
 
 // Shell metacharacters and control chars that could enable command injection
 const SHELL_METACHAR_REGEX = /[;&|`$(){}!#~<>\n\r]/;

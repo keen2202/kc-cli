@@ -16,8 +16,8 @@ import type { ToolResult as ToolResultType } from '../protocol.js';
 import type { ToolUseContext } from '../protocol.js';
 import { getState } from '../../bootstrap/state.js';
 import { getCacheManager } from '../../services/cache/index.js';
-import type { SqlInput } from './index.js';
-import { isReadOnlyQuery, rejectDangerousSql, resolveAllowed } from './index.js';
+import type { SqlInput } from './protocol.js';
+import { isReadOnlyQuery, rejectDangerousSql, resolveAllowed } from './policy.js';
 
 // ESM-compatible require for loading better-sqlite3 (native CommonJS module)
 const require = createRequire(import.meta.url);
@@ -239,6 +239,7 @@ export async function executeSql(
   _onProgress?: (progress: unknown) => void,
 ): Promise<ToolResultType<string>> {
   try {
+    // @global-state SQL allowlists and named connections come from the active host configuration.
     const state = getState();
 
     // S1: Block dangerous SQL patterns (ATTACH / PRAGMA writable_schema / multi-statement)

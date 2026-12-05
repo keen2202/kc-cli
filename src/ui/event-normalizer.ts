@@ -44,10 +44,3 @@ export function normalizeUIEvent(event: UIEvent): NormalizedUIEvent {
   const aliases: Partial<Record<UIEvent['type'], CanonicalEventType>> = AGENT_PREFIX_MAP;
   return { type: aliases[event.type] ?? event.type, raw: event } as NormalizedUIEvent;
 }
-
-/**
- * Check if an event type is agent:-prefixed.
- */
-export function isAgentPrefixed(type: string): boolean {
-  return type.startsWith('agent:');
-}

@@ -1,7 +1,7 @@
 // Tests for CacheMetrics service
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PromptCacheMetrics, formatCacheMetrics, formatCacheSummary } from '../../src/services/promptCacheMetrics';
+import { PromptCacheMetrics, formatCacheMetrics, formatCacheSummary } from '../../src/services/observability/promptCacheMetrics';
 
 describe('PromptCacheMetrics', () => {
   let metrics: PromptCacheMetrics;

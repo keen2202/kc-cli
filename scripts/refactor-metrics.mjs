@@ -7,7 +7,9 @@
 //   node scripts/refactor-metrics.mjs                 # print report
 //   node scripts/refactor-metrics.mjs --json          # machine readable
 //   node scripts/refactor-metrics.mjs --check         # compare to baseline, exit 1 on regression
+//   node scripts/refactor-metrics.mjs --check --base-baseline=<path> # also check the baseline change
 //   node scripts/refactor-metrics.mjs --update-baseline
+//   node scripts/refactor-metrics.mjs --update-baseline --knip-report=<json> # record a Knip JSON report
 //
 // Metrics are intentionally structural (dependency shape, size, duplication).
 // They never judge behaviour; behaviour is guarded by vitest + event snapshots.
@@ -26,7 +28,7 @@ const LONG_FUNCTION_LINES = 100;
 const CLONE_WINDOW_LINES = 6;
 
 const graph = buildDepGraph(SRC);
-const { files, sources, rel, moduleEdges, cycles, fanIn } = graph;
+const { files, sources, rel, moduleEdges, cycles, fanIn, edges } = graph;
 
 // ── size ───────────────────────────────────────────────────────────────────
 const lineCounts = new Map([...sources].map(([f, t]) => [f, t.split('\n').length]));
@@ -126,6 +128,11 @@ const metrics = {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 15)
     .map(([f, n]) => ({ file: rel(f), importers: n })),
+  fanOutTop: [...edges.entries()]
+    .map(([file, dependencies]) => ({ file: rel(file), dependencies: dependencies.size }))
+    .filter((entry) => entry.dependencies > 0)
+    .sort((a, b) => b.dependencies - a.dependencies || a.file.localeCompare(b.file))
+    .slice(0, 15),
   largeFiles: { count: largeFiles.length, top: largeFiles.slice(0, 12) },
   longFunctions: { count: longFunctions.length, top: longFunctions.slice(0, 12) },
   clone: {
@@ -138,8 +145,49 @@ const metrics = {
 };
 
 const args = new Set(process.argv.slice(2));
+const knipOption = [...args].find((arg) => arg.startsWith('--knip-report='));
+if (knipOption !== undefined) {
+  const reportPath = knipOption.slice('--knip-report='.length);
+  const { issues } = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+  if (!Array.isArray(issues)) throw new Error(`Invalid Knip JSON report: ${reportPath}`);
+  const count = (category) => issues.reduce((total, entry) => total + (entry[category]?.length ?? 0), 0);
+  metrics.knip = {
+    unusedFiles: count('files'),
+    unusedValueExports: count('exports'),
+    unresolvedImports: count('unresolved'),
+  };
+}
+
+function checkWithinBaseline(snapshot, baseline, message) {
+  const regressions = [];
+  const higher = (label, now, before) => {
+    if (!Number.isFinite(now) || !Number.isFinite(before)) {
+      regressions.push(`${label}: missing or invalid metric`);
+    } else if (now > before) {
+      regressions.push(`${label}: ${before} -> ${now}`);
+    }
+  };
+  higher('cycles', snapshot.cycles.count, baseline.cycles.count);
+  higher('layering violations', snapshot.layeringViolations.length, baseline.layeringViolations.length);
+  const baselineEdgeCounts = new Map(baseline.layeringViolations.map(({ edge, count }) => [edge, count]));
+  for (const { edge, count } of snapshot.layeringViolations) {
+    higher(`layering ${edge}`, count, baselineEdgeCounts.get(edge) ?? 0);
+  }
+  higher('large files', snapshot.largeFiles.count, baseline.largeFiles.count);
+  higher('long functions', snapshot.longFunctions.count, baseline.longFunctions.count);
+  higher('clone ratio %', snapshot.clone.ratioPct, baseline.clone.ratioPct);
+  if (regressions.length > 0) {
+    fs.writeSync(process.stderr.fd, `${message}:\n  ${regressions.join('\n  ')}\n`);
+    process.exit(1);
+  }
+}
 
 if (args.has('--update-baseline')) {
+  if (fs.existsSync(BASELINE_PATH)) {
+    const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+    checkWithinBaseline(metrics, baseline, 'refactor baseline cannot be relaxed');
+    if (metrics.knip === undefined && baseline.knip !== undefined) metrics.knip = baseline.knip;
+  }
   fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
   fs.writeFileSync(BASELINE_PATH, JSON.stringify(metrics, null, 2) + '\n', 'utf8');
   console.log(`baseline written: ${path.relative(ROOT, BASELINE_PATH)}`);
@@ -147,7 +195,7 @@ if (args.has('--update-baseline')) {
 }
 
 if (args.has('--json')) {
-  console.log(JSON.stringify(metrics, null, 2));
+  fs.writeSync(process.stdout.fd, JSON.stringify(metrics, null, 2) + '\n');
   process.exit(0);
 }
 
@@ -157,19 +205,13 @@ if (args.has('--check')) {
     process.exit(2);
   }
   const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-  const regressions = [];
-  const higher = (label, now, before) => {
-    if (now > before) regressions.push(`${label}: ${before} -> ${now}`);
-  };
-  higher('cycles', metrics.cycles.count, baseline.cycles.count);
-  higher('layering violations', metrics.layeringViolations.length, baseline.layeringViolations.length);
-  higher('large files', metrics.largeFiles.count, baseline.largeFiles.count);
-  higher('long functions', metrics.longFunctions.count, baseline.longFunctions.count);
-  higher('clone ratio %', metrics.clone.ratioPct, baseline.clone.ratioPct);
-  if (regressions.length > 0) {
-    console.error('refactor metrics regressed:\n  ' + regressions.join('\n  '));
-    process.exit(1);
+  const baseOption = [...args].find(arg => arg.startsWith('--base-baseline='));
+  if (baseOption !== undefined) {
+    const basePath = baseOption.slice('--base-baseline='.length);
+    const baseBaseline = JSON.parse(fs.readFileSync(basePath, 'utf8'));
+    checkWithinBaseline(baseline, baseBaseline, 'refactor baseline cannot be relaxed');
   }
+  checkWithinBaseline(metrics, baseline, 'refactor metrics regressed');
   const stale = baseline.layeringViolations
     .map((v) => v.edge)
     .filter((edge) => !metrics.layeringViolations.some((v) => v.edge === edge));
@@ -197,3 +239,6 @@ line(`clone ratio         ${metrics.clone.ratioPct}% (${metrics.clone.coveredLin
 line();
 line('top fan-in');
 for (const f of metrics.fanInTop.slice(0, 8)) line(`  ${String(f.importers).padStart(3)}  ${f.file}`);
+line();
+line('top fan-out');
+for (const f of metrics.fanOutTop.slice(0, 8)) line(`  ${String(f.dependencies).padStart(3)}  ${f.file}`);

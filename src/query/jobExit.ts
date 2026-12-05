@@ -11,7 +11,7 @@
 
 import { EXIT, exitCodeFor, type RunOutcome } from '../utils/exit-codes.js';
 import { exitCodeForJobOutcome } from './JobOutcome.js';
-import type { JobOutcome } from './protocol.js';
+import type { JobOutcome } from '../core/job.js';
 
 export function exitCodeForJobRun(
   legacy: RunOutcome,

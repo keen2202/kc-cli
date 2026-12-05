@@ -1,17 +1,16 @@
 import * as path from 'node:path';
 import { v4 as uuidv4 } from 'uuid';
 import { inferJobIntent } from '../api/prompts/task-prompts.js';
-import { getState } from '../bootstrap/state.js';
 import type { JobContract, JobIntent, JobOutcome, JobStopReason, PatchExpectation } from '../core/job.js';
 import { createCommandRegistry } from '../executors/controlledCommand.js';
 import type { ExecutionEnv } from '../services/execution-env.js';
-import { logger } from '../services/logger.js';
-import type { SandboxManager } from '../services/sandbox.js';
+import { logger } from '../services/infra/index.js';
+import type { SandboxManager } from '../services/sandbox/index.js';
 import { captureWorkspaceSnapshot } from '../services/workspace-snapshot.js';
 import type { AgentEvent, CheckpointRecord } from '../state/protocol.js';
 import { KCError } from '../utils/errors.js';
 import { getHeadCommit, getModifiedFiles, getStagedFiles, isInsideGitRepo } from '../utils/git.js';
-import type { UsageAccounting } from '../services/usage-accounting.js';
+import type { UsageAccounting } from '../services/budget/index.js';
 import type { JobBudgetGovernor } from './JobBudgetGovernor.js';
 import {
   applyJobContractSuggestion,
@@ -35,6 +34,11 @@ interface JobLifecycleDeps {
   getWrittenPaths(): Iterable<string>;
   usageAccounting: UsageAccounting;
   budget: JobBudgetGovernor;
+}
+
+interface JobStartContext {
+  cwd: string;
+  sessionId: string;
 }
 
 /** Coordinates per-submit authorization, evidence and publication of the terminal outcome. */
@@ -65,8 +69,8 @@ export class JobLifecycle {
     this.outcomeEmitted = false;
   }
 
-  async start(userMessage: string): Promise<JobContract> {
-    const contract = this.createActiveJob(userMessage);
+  async start(userMessage: string, context: JobStartContext): Promise<JobContract> {
+    const contract = this.createActiveJob(userMessage, context);
     await this.ensureGitBaseline();
     await this.initializeJobRuntime(contract);
     return this.activeJob ?? contract;
@@ -131,7 +135,7 @@ export class JobLifecycle {
   }
 
   /** Assign host-owned identity and apply operator scope restrictions. */
-  private createActiveJob(userMessage: string): JobContract {
+  private createActiveJob(userMessage: string, context: JobStartContext): JobContract {
     const inference = inferJobIntent(userMessage);
 
     let intent: JobIntent = inference.intent;
@@ -161,8 +165,7 @@ export class JobLifecycle {
       ? applyJobContractSuggestion(baseDraft, this.deps.config.jobContractSuggestion)
       : baseDraft;
 
-    const rawSessionId = getState().sessionId || 'session';
-    const sessionId = this.safeJobId(rawSessionId);
+    const sessionId = this.safeJobId(context.sessionId || 'session');
     const jobId = `job-${uuidv4()}`;
     const source = scope.intent === 'modify' ? 'explicit' : 'inferred_restricted';
 
@@ -170,7 +173,7 @@ export class JobLifecycle {
       {
         intent: scope.intent,
         patchExpectation: scope.patchExpectation,
-        workspaceRoot: path.resolve(getState().cwd),
+        workspaceRoot: path.resolve(context.cwd),
         // Preserve the session baseline label used in existing ledger records.
         // The host-generated jobId identifies each individual submission.
         baselineId: `baseline-${sessionId}-0`,

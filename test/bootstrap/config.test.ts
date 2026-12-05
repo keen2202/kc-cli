@@ -279,6 +279,23 @@ describe('loadEnvConfig', () => {
     expect(config.autoCommitInterval).toBe(5);
   });
 
+  it('loads runtime and experiment settings as a validated environment layer', async () => {
+    vi.stubEnv('KC_PROMPT_SURFACES_CONDITIONAL_INJECTION', 'true');
+    vi.stubEnv('KC_RUNTIME_CONTROL_ENABLED', '1');
+    vi.stubEnv('KC_RUNTIME_CONTROL_RETRY_INTERVENTION', 'hard');
+    vi.stubEnv('KC_EXPERIMENTS_ENABLED', 'true');
+    vi.stubEnv('KC_EXPERIMENTS_CATALOG_PATH', 'fixtures/catalog.json');
+    try {
+      const { ConfigSchema, loadEnvConfig } = await import('../../src/bootstrap/config');
+      const config = ConfigSchema.parse(loadEnvConfig());
+      expect(config.promptSurfaces.conditionalInjection).toBe(true);
+      expect(config.runtimeControl).toMatchObject({ enabled: true, retryIntervention: 'hard' });
+      expect(config.experiments).toMatchObject({ enabled: true, catalogPath: 'fixtures/catalog.json' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('should reject invalid KC_MIN_TURNS / KC_AUTO_COMMIT_INTERVAL (non-numeric falls back to default)', async () => {
     process.env.KC_MIN_TURNS = 'not-a-number';
     process.env.KC_AUTO_COMMIT_INTERVAL = 'nope';

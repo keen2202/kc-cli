@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import {
   captureWorkspaceSnapshot,
   type WorkspaceSnapshot,

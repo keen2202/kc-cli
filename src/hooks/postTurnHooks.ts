@@ -3,8 +3,8 @@
 import type { ChatMessage } from '../core/conversation.js';
 import type { AgentState } from '../state/types.js';
 import type { ReportFinding } from '../orchestrator/types.js';
-import { logger } from '../services/logger.js';
-import { flushOperationAudit } from '../services/operation-audit-log.js';
+import { logger } from '../services/infra/index.js';
+import { flushOperationAudit } from '../services/observability/index.js';
 
 export interface PostTurnHookContext {
   messages: ChatMessage[];

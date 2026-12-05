@@ -10,14 +10,7 @@ import { Box, Text } from 'ink';
 import { useTheme } from '../hooks/useTheme.js';
 import { useFocusLayer } from '../hooks/useFocusLayer.js';
 import type { KeypressEvent } from '../keypress.js';
-
-export interface CommandItem {
-  id: string;
-  label: string;
-  /** Optional keywords to broaden matching (e.g. slash aliases). */
-  keywords?: string;
-  run: () => void;
-}
+import type { CommandItem } from '../view-protocol.js';
 
 interface CommandPaletteProps {
   commands: CommandItem[];

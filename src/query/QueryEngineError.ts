@@ -1,7 +1,7 @@
 // QueryEngine error handling and circuit breaker management
 
 import { classifyApiError, getRateLimitRetryDelay, getRetryDelay, RetryState } from '../services/error-classifier.js';
-import { CircuitBreakerRegistry } from '../services/circuitBreaker.js';
+import { CircuitBreakerRegistry } from '../services/infra/index.js';
 import type { AgentEvent } from '../state/types.js';
 
 /**

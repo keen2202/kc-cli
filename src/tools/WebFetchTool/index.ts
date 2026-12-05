@@ -8,7 +8,7 @@ import { askDecision, denyDecision } from '../../permissions/decisions.js';
 import { secondsToMs } from '../../utils/timeout.js';
 import { assertFetchableUrl } from '../../utils/ssrf.js';
 import { wrapIfUntrustedSource } from '../../utils/toolResultBoundary.js';
-import { VERSION } from '../../bootstrap/cli-config.js';
+import { VERSION } from '../../utils/version.js';
 import * as https from 'https';
 import * as http from 'http';
 

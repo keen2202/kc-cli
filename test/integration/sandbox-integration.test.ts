@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { SandboxManager } from '../../src/services/sandbox';
-import { DEFAULT_SANDBOX_POLICY, mergeSandboxPolicy } from '../../src/services/sandbox-policy';
-import type { SandboxPolicy } from '../../src/services/sandbox-policy';
+import { DEFAULT_SANDBOX_POLICY, mergeSandboxPolicy, SandboxManager, type SandboxPolicy } from '../../src/services/sandbox/index';
 import { execSync } from 'child_process';
 
 /**

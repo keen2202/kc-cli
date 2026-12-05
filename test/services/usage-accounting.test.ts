@@ -7,10 +7,11 @@ import {
   normalizeUsage,
   resolvePriceProfile,
   type PriceProfile,
-} from '../../src/services/usage-accounting';
+} from '../../src/services/budget/usage-accounting';
 import { streamLLMTurn } from '../../src/query/QueryEngineStreaming';
-import type { BaseApiClient, TokenUsage } from '../../src/api/index';
-import type { ChatMessage } from '../../src/query/protocol';
+import type { BaseApiClient } from '../../src/api/BaseApiClient.js';
+import type { TokenUsage } from '../../src/core/usage.js';
+import type { ChatMessage } from '../../src/core/conversation.js';
 
 const PROFILE: PriceProfile = {
   id: 'test-profile',

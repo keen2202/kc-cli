@@ -121,7 +121,7 @@ export const JOB_STOP_REASONS = [
 export type JobStopReason = (typeof JOB_STOP_REASONS)[number];
 
 /** The only machine-readable terminal statuses a job may report. */
-export const JOB_STATUSES = [
+const JOB_STATUSES = [
   'succeeded',
   'unverified',
   'unresolved',

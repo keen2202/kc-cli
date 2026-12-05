@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // Observable state store - immutable state updates with listener notifications
 
 import type { AgentState, AgentStateName, ToolExecutionState } from './types.js';

@@ -258,6 +258,21 @@ describe('eventsForAgent', () => {
     expect(result.done).toBe(true);
   });
 
+  it('ends a waiting consumer when the signal aborts', async () => {
+    const bus = new EventBus();
+    const controller = new AbortController();
+    const consume = (async () => {
+      const received = [];
+      for await (const event of eventsForAgent(bus, 'agent-waiting', controller.signal)) {
+        received.push(event);
+      }
+      return received;
+    })();
+    controller.abort();
+    bus.emit('agent-waiting', makeEvent('after cancellation'));
+    await expect(consume).resolves.toEqual([]);
+  });
+
   it('should return done after return()', async () => {
     const bus = new EventBus();
     const iter = eventsForAgent(bus, 'agent1');

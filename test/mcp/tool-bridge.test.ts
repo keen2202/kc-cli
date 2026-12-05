@@ -10,7 +10,7 @@ import {
 } from '../../src/mcp/tool-bridge';
 import type { MCPTool, MCPToolResult } from '../../src/mcp/types';
 import type { MCPClientManager } from '../../src/mcp/client-manager';
-import { logger } from '../../src/services/logger';
+import { logger } from '../../src/services/infra/logger';
 
 function createMockClientManager(overrides: Partial<MCPClientManager> = {}): MCPClientManager {
   return {

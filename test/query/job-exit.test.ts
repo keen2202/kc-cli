@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { exitCodeForJobRun } from '../../src/query/jobExit';
 import { createRunOutcome, markFailed } from '../../src/utils/exit-codes';
-import type { JobStatus, JobStopReason, JobOutcome } from '../../src/query/protocol';
+import type { JobStatus, JobStopReason, JobOutcome } from '../../src/core/job.js';
 
 function outcome(status: JobStatus, stopReason: JobStopReason): JobOutcome {
   return {

@@ -19,7 +19,8 @@ import type { StreamTurnDeps } from '../../src/query/QueryEngineStreaming';
 import { ConversationState } from '../../src/query/QueryEngineState';
 import { MockLLMClient } from '../utils/mock-llm';
 import type { BaseApiClient, LLMRequestConfig, LLMStreamEvent } from '../../src/api/BaseApiClient';
-import type { AssistantMessage, ChatMessage, StreamEvent, ToolCall } from '../../src/query/protocol';
+import type { AssistantMessage, ChatMessage, ToolCall } from '../../src/core/conversation.js';
+import type { StreamEvent } from '../../src/core/events.js';
 import type { AgentEvent } from '../../src/state/types';
 
 type EngineEvent = StreamEvent | AgentEvent;
@@ -347,6 +348,21 @@ describe('buildApiMessages — tool_call pairing repair', () => {
     expect(out).toHaveLength(2);
     expect(out[1].role).toBe('tool');
     expect(out[1].toolResults![0].toolCallId).toBe('call_1');
+  });
+
+  it('preserves tool groups around interleaved system messages and hoists only the first system message', () => {
+    const firstSystem = { id: 's1', role: 'system', content: 'first', timestamp: 1 } as const;
+    const laterSystem = { id: 's2', role: 'system', content: 'later', timestamp: 2 } as const;
+    const single = assistant('a1', [toolCall('call_1')]);
+    const unrelated = toolMsg('t1', ['other']);
+    const singleResult = toolMsg('t2', ['call_1']);
+    const multiple = assistant('a2', [toolCall('call_2'), toolCall('call_3')]);
+    const firstResult = toolMsg('t3', ['call_2']);
+    const secondResult = toolMsg('t4', ['call_3']);
+
+    expect(buildApiMessages([
+      single, firstSystem, unrelated, singleResult, multiple, firstResult, laterSystem, secondResult,
+    ])).toEqual([firstSystem, single, unrelated, singleResult, multiple, firstResult, secondResult]);
   });
 
   it('fills only the gap when an assistant turn answers some of its tool_calls', () => {

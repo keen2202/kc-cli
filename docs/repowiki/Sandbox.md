@@ -23,7 +23,7 @@ Selection happens at startup via `SandboxManager`. Each backend implements the s
 
 ## SandboxManager
 
-`src/services/sandbox.ts`:
+`src/services/sandbox/sandbox.ts`:
 
 ### Core Responsibilities
 - Backend selection and fallback chain execution
@@ -131,7 +131,7 @@ export KC_SANDBOX_BACKEND=docker
 
 ## Per-Tool Policies
 
-`src/services/sandbox-policy.ts`:
+`src/services/sandbox/sandbox-policy.ts`:
 
 ### Enforcement Levels
 

@@ -2,13 +2,11 @@
  * Schema ↔ handler consistency guard (T3).
  *
  * Every command the keybinding schema can resolve MUST land on a real,
- * non-empty branch of AppRoot's dispatchCommand switch. This is the gate that
+ * non-empty branch of the command router's keybinding switch. This is the gate that
  * keeps "advertised in /help but silently dead" bindings (F1: escape→
  * closeOverlay, toggleThinking, autocomplete) from ever coming back.
  *
- * dispatchCommand lives inside the AppOpenCode component so it cannot be
- * imported directly; the test characterizes the source instead, which is
- * exactly what we want to pin — the literal `case` branches that exist.
+ * The source check reads the literal `case` branches in useKeybindingActions.
  *
  * Spec: docs/specs/ui-structural-hardening-spec.md §3.1.3.
  */
@@ -18,13 +16,15 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createDefaultKeybindings } from '../../src/ui/keybinding-manager';
 
-const APP_ROOT_PATH = resolve(__dirname, '../../src/ui/components/AppRoot.tsx');
+const ROUTER_PATH = resolve(__dirname, '../../src/ui/hooks/useCommandRouter.ts');
 
-/** Slice the dispatchCommand switch body out of the AppRoot source. */
+/** Slice the switch used for resolved keybinding commands. */
 function readDispatchCommandBody(): string {
-  const source = readFileSync(APP_ROOT_PATH, 'utf8');
-  const start = source.indexOf('const dispatchCommand');
-  expect(start, 'dispatchCommand not found in AppRoot.tsx').toBeGreaterThan(-1);
+  const source = readFileSync(ROUTER_PATH, 'utf8');
+  const handler = source.indexOf('function useKeybindingActions(');
+  expect(handler, 'useKeybindingActions not found in the command router').toBeGreaterThan(-1);
+  const start = source.indexOf('switch (command)', handler);
+  expect(start, 'keybinding switch not found').toBeGreaterThan(handler);
   // The useCallback closes with its dependency array: `}, [`.
   const end = source.indexOf('}, [', start);
   expect(end, 'dispatchCommand closing not found').toBeGreaterThan(start);

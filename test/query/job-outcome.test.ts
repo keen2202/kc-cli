@@ -23,7 +23,7 @@ import type {
   JobContract,
   JobStopReason,
   VerificationEvidence,
-} from '../../src/query/protocol';
+} from '../../src/core/job.js';
 
 const DIGEST = 'workspace-digest-1';
 const ENV = 'environment-digest-1';

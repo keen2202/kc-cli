@@ -182,15 +182,3 @@ export class CacheConsistencyManager {
     return this.register(key, newDependencies);
   }
 }
-
-/**
- * Singleton instance
- */
-let instance: CacheConsistencyManager | null = null;
-
-export function getConsistencyManager(): CacheConsistencyManager {
-  if (!instance) {
-    instance = new CacheConsistencyManager();
-  }
-  return instance;
-}

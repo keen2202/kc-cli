@@ -571,7 +571,7 @@ export function getMaxContextWindow(provider: string, model?: string): number {
  * - `registry`: shipped, statically reviewed data (not a live-provider claim).
  * - `operator`: supplied in operator configuration; NEVER marked verified.
  */
-export const MODEL_CAPABILITY_SOURCES = {
+const MODEL_CAPABILITY_SOURCES = {
   registry: {
     verified: true,
     description: 'shipped static model registry (not a live-provider verification)',
@@ -627,7 +627,7 @@ const REGISTRY_KNOWN_MODELS: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** Whether the shipped registry has an explicit row for provider/model. */
-export function isModelKnownToRegistry(provider: string, model: string): boolean {
+function isModelKnownToRegistry(provider: string, model: string): boolean {
   if (!model) return false;
   return REGISTRY_KNOWN_MODELS.has(modelRegistryKey(provider, model));
 }

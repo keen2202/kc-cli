@@ -4,9 +4,12 @@
 // metadata derivation stay real.
 
 import { describe, it, expect, vi } from 'vitest';
+import { getOrchestrator } from '../../src/orchestrator/agent-orchestrator.js';
+import { registerBuiltInTools, toolRegistry } from '../../src/tools.js';
+import { createToolContext } from '../helpers/tool-context.js';
 
 vi.mock('../../src/orchestrator/agent-orchestrator.js', () => ({
-  getOrchestrator: () => ({
+  getOrchestrator: vi.fn(() => ({
     spawn: async () => 'agent-1',
     getWorkspaceLease: () => null,
     waitForCompletion: async () => ({
@@ -22,22 +25,16 @@ vi.mock('../../src/orchestrator/agent-orchestrator.js', () => ({
         jobOutcome: { status: 'succeeded', stopReason: 'task_satisfied' },
       },
     }),
-  }),
+  })),
 }));
-
-vi.mock('../../src/tools.js', () => ({
-  toolRegistry: { getAllTools: () => [] },
-}));
-
-import { executeAgent } from '../../src/tools/AgentTool/impl';
 
 describe('AgentTool result metadata (JT-10)', () => {
-  it('reports child usage and job outcome alongside tokens', async () => {
-    const result = await executeAgent(
-      { prompt: 'do work' } as never,
-      {} as never,
-    );
+  it('uses the registered tool pool and reports child usage and job outcome', async () => {
+    await registerBuiltInTools();
+    const agent = toolRegistry.getTool('Agent')!;
+    const result = await agent.call(agent.inputSchema.parse({ prompt: 'do work' }), createToolContext());
 
+    expect(getOrchestrator).toHaveBeenCalledWith(toolRegistry.getAllTools());
     expect(result.output).toContain('Child job outcome: succeeded');
     expect(result.output).toContain('Child usage: 12 tokens (in 7 / out 5)');
     expect(result.metadata).toMatchObject({

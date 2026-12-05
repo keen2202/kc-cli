@@ -162,10 +162,10 @@ describe.skipIf(RELEASE_E2E_SKIPPED)('native Node ESM build (JT-18)', () => {
   });
 
   it('copies the runtime asset next to its compiled module', () => {
-    const compiled = path.join(distDir, 'services', 'seccomp-profile.json');
+    const compiled = path.join(distDir, 'services', 'sandbox', 'seccomp-profile.json');
     expect(fs.existsSync(compiled)).toBe(true);
     expect(fs.readFileSync(compiled, 'utf-8')).toBe(
-      fs.readFileSync(path.join(repoRoot, 'src', 'services', 'seccomp-profile.json'), 'utf-8'),
+      fs.readFileSync(path.join(repoRoot, 'src', 'services', 'sandbox', 'seccomp-profile.json'), 'utf-8'),
     );
   });
 });

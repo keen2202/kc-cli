@@ -251,7 +251,51 @@ describe('WorkspaceLeaseManager', () => {
     expect(lease.mode).toBe('shared_readonly');
     expect(lease.worktreePath).toBeNull();
     await expect(manager.producePatch(lease)).rejects.toMatchObject({ code: 'worktree_missing' });
+    await expect(manager.copyPathsInto(lease, ['README.md'])).rejects.toMatchObject({ code: 'worktree_missing' });
+    expect(await manager.reconcile()).toMatchObject({ orphaned: [], active: [{ leaseId: lease.leaseId }] });
     await manager.release(lease.leaseId, 'owner-a');
+  });
+
+  it('looks up leases from disk and reports ids after their removal', async () => {
+    const lease = await manager.acquire({ jobId: 'job-a', ownerToken: 'owner-a', mode: 'worktree' });
+    const restarted = newManager();
+    expect(await restarted.get(lease.leaseId)).toEqual(lease);
+    expect(await restarted.reconcile()).toMatchObject({ active: [{ leaseId: lease.leaseId }], orphaned: [] });
+    await restarted.release(lease.leaseId, 'owner-a');
+    await expect(restarted.get(lease.leaseId)).rejects.toMatchObject({ code: 'lease_not_found' });
+  });
+
+  it('carries a selected parent deletion and skips the unchanged path', async () => {
+    const lease = await manager.acquire({ jobId: 'job-a', ownerToken: 'owner-a', mode: 'worktree' });
+    fs.unlinkSync(path.join(workspace, 'README.md'));
+    expect(await manager.copyPathsInto(lease, ['README.md', 'src/a.ts'])).toEqual(['README.md']);
+    expect(fs.existsSync(path.join(lease.worktreePath!, 'README.md'))).toBe(false);
+    expect(fs.readFileSync(path.join(lease.worktreePath!, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
+    await manager.release(lease.leaseId, 'owner-a');
+  });
+
+  it('leaves the child unchanged when parent status cannot be read', async () => {
+    let statusUnavailable = false;
+    const owner = newManager({ git: {
+      run(args, options) {
+        if (statusUnavailable && args[0] === 'status') {
+          return Promise.resolve({ code: 1, stdout: '', stderr: 'status unavailable' });
+        }
+        return nodeGitRunner.run(args, options);
+      },
+    } });
+    const lease = await owner.acquire({ jobId: 'job-a', ownerToken: 'owner-a', mode: 'worktree' });
+    write(workspace, 'README.md', 'parent change\n');
+    statusUnavailable = true;
+    await expect(owner.copyPathsInto(lease, ['README.md'])).rejects.toMatchObject({ code: 'patch_failed' });
+    expect(fs.readFileSync(path.join(lease.worktreePath!, 'README.md'), 'utf8')).toBe('hello\n');
+    await owner.release(lease.leaseId, 'owner-a');
+  });
+
+  it('refuses to load a lease registry with an unknown schema', async () => {
+    write(worktreeRoot, 'leases.json', JSON.stringify({ schemaVersion: 99, leases: [] }));
+    await expect(newManager().list()).rejects.toMatchObject({ code: 'registry_io_error' });
+    expect(JSON.parse(fs.readFileSync(path.join(worktreeRoot, 'leases.json'), 'utf8')).schemaVersion).toBe(99);
   });
 
   it('blocks instead of degrading when worktree creation fails', async () => {

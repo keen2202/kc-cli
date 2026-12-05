@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CircuitBreaker, CircuitBreakerRegistry } from '../../src/services/circuitBreaker';
-import type { CircuitBreakerConfig } from '../../src/services/circuitBreaker';
+import { CircuitBreaker, CircuitBreakerRegistry } from '../../src/services/infra/circuitBreaker';
+import type { CircuitBreakerConfig } from '../../src/services/infra/circuitBreaker';
 
 describe('CircuitBreaker', () => {
   let breaker: CircuitBreaker;

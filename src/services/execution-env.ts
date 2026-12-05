@@ -95,7 +95,6 @@ export interface ExecutionEnv {
   withFileLock?<T>(resolvedPath: string, fn: () => Promise<T>): Promise<T>;
 }
 
-
 // ─── Sub-agent execution tracing (RI-SPEC §3.3) ─────────────────────────
 
 /** Maximum bytes retained from stdout/stderr for one traced command. */
@@ -150,7 +149,7 @@ export async function runWithExecutionTrace<T>(
 }
 
 /** Read the trace for the current async execution scope (undefined outside a run). */
-export function getCurrentExecutionTrace(): ExecutionTrace | undefined {
+function getCurrentExecutionTrace(): ExecutionTrace | undefined {
   return executionTraceStorage.getStore();
 }
 
@@ -164,7 +163,7 @@ function truncateTraceText(value: string, maxBytes = TRACE_OUTPUT_MAX_BYTES): st
 }
 
 /** Record one command result in the active trace, if any. */
-export function recordCommandExecution(
+function recordCommandExecution(
   command: string,
   result: ShellResult,
   options: { cwd?: string } = {},
@@ -182,7 +181,7 @@ export function recordCommandExecution(
 }
 
 /** Record one observed file write in the active trace, if any. */
-export function recordFileWrite(path: string, kind: FileWriteKind): void {
+function recordFileWrite(path: string, kind: FileWriteKind): void {
   const trace = getCurrentExecutionTrace();
   if (!trace) return;
   trace.fileWrites.push({ path, kind, timestamp: Date.now() });

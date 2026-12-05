@@ -3,15 +3,10 @@ import { Box, Text } from 'ink';
 import { useTheme } from '../hooks/useTheme.js';
 import { useFocusLayer } from '../hooks/useFocusLayer.js';
 import type { KeypressEvent } from '../keypress.js';
-
-interface FileItem {
-  name: string;
-  path: string;
-  isDirectory: boolean;
-}
+import type { FilePickerItem } from '../view-protocol.js';
 
 interface FilePickerProps {
-  files: FileItem[];
+  files: FilePickerItem[];
   onSelect: (filePath: string) => void;
   onCancel: () => void;
   /** Row budget from the layout policy; the file list is windowed to fit. */

@@ -10,9 +10,8 @@ import {
   extractMemoriesHybrid,
   type LlmExtractionClient,
 } from './memoryExtraction.js';
-import type { BudgetEnforcer } from '../services/budget.js';
-import type { UsageAccounting } from '../services/usage-accounting.js';
-import { logger } from '../services/logger.js';
+import type { BudgetEnforcer, UsageAccounting } from '../services/budget/index.js';
+import { logger } from '../services/infra/index.js';
 
 export interface MemoryIntegrationConfig {
   config?: Partial<MemoryConfig>;

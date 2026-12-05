@@ -10,9 +10,9 @@ import type {
 } from './types.js';
 import { StdioTransport } from './transports/stdio.js';
 import { HttpTransport } from './transports/http.js';
-import { VERSION } from '../bootstrap/cli-config.js';
+import { VERSION } from '../utils/version.js';
 import { KCError, getErrorMessage } from '../utils/errors.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 import { redactTruncated } from '../utils/redact.js';
 
 interface ServerConnection {

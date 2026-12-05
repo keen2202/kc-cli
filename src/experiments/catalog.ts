@@ -3,7 +3,7 @@
 
 import { createHash } from 'crypto';
 import { z } from 'zod';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 export const CATALOG_FORMAT = 'kc.experiments.v1';
 /** Verification manifest embedded in catalogs written after JT-16. */
@@ -89,7 +89,7 @@ export function computeBaseHashJson(value: unknown): string {
   return computeBaseHash(canonicalJson(value));
 }
 
-export function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string {
   return JSON.stringify(sortDeep(value));
 }
 

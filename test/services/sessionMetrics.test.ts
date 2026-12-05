@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SessionMetricsCollector } from '../../src/services/sessionMetrics';
+import { SessionMetricsCollector } from '../../src/services/observability/sessionMetrics';
 
 // Mock fs for persistence tests
 vi.mock('fs/promises', () => ({

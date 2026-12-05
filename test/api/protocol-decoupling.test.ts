@@ -8,7 +8,7 @@
 // the guard file from tsconfig scope.
 
 import { describe, it, expect } from 'vitest';
-import type { ChatMessage, ToolCall } from '../../src/query/protocol';
+import type { ChatMessage, ToolCall } from '../../src/core/conversation.js';
 import type { ToolDefinition } from '../../src/tools/protocol';
 import { buildTool } from '../../src/Tool';
 import { z } from 'zod';

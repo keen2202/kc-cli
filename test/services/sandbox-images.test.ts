@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EventEmitter } from 'events';
-import { ImageManager } from '../../src/services/sandbox-images';
+import { ImageManager } from '../../src/services/sandbox/sandbox-images';
 
 vi.mock('child_process', () => ({
   spawn: vi.fn(),

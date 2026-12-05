@@ -1,4 +1,4 @@
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 // OpenAI Compatible API Client
 // Supports: OpenAI (GPT), Qwen (DashScope), GLM (Zhipu AI), and other OpenAI-compatible APIs
 // Cache optimization: byte-stable serialization for DeepSeek auto-prefix caching

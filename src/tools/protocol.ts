@@ -5,6 +5,7 @@ import type { PermissionResult, PermissionContext } from '../permissions/protoco
 import type { ExecutionEnv } from '../services/execution-env.js';
 import type { FileOperationJournalReader } from '../state/file-operation-journal.js';
 import type { JobScopeBoundary } from '../utils/jobScope.js';
+import type { TOOL_MANIFEST } from './manifest.js';
 
 // Forward reference to avoid circular import
 export interface SandboxManagerLike {
@@ -68,12 +69,12 @@ export interface ToolUseContext {
    * JT-12: parent budget reservation ledger. Sub-agents spawned from this
    * context share the parent's spend instead of each getting a full budget.
    */
-  budgetLeaseLedger?: import('../services/budget-leases.js').BudgetLeaseLedger;
+  budgetLeaseLedger?: import('../services/budget/index.js').BudgetLeaseLedger;
   /**
    * JT-12: resolved price profile used to size reservations. Shared with
    * sub-agents so their requests consume the same ledger.
    */
-  budgetPriceProfile?: import('../services/usage-accounting.js').PriceProfile;
+  budgetPriceProfile?: import('../services/budget/index.js').PriceProfile;
   /** Optional handler for blocking user clarification (H4). Undefined in non-interactive runs. */
   interaction?: UserInteractionHandler;
   onProgress?: (progress: ToolCallProgress) => void;
@@ -124,8 +125,6 @@ export interface ToolDefinition<Input = Record<string, unknown>, Output = unknow
   searchHint?: string;
   timeout?: number; // Custom timeout in ms for this tool
 }
-
-import type { TOOL_MANIFEST } from './registry.js';
 
 export type ToolName = typeof TOOL_MANIFEST[number]['name'];
 

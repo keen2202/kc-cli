@@ -10,7 +10,7 @@ import * as path from 'path';
 import * as os from 'os';
 import type { MCPConfig, MCPServerConfig } from './types.js';
 import { MCPServerConfigSchema } from './schema.js';
-import { logger } from '../services/logger.js';
+import { logger } from '../services/infra/index.js';
 
 export type MCPServerOrigin = 'user' | 'project';
 
