@@ -272,6 +272,7 @@ export class QueryEngine {
       budgetEnforcer: this.budgetEnforcer,
       usageAccounting: this.usageAccounting,
       experimentRuntime,
+      // @global-state Completion and experiment reports follow the live session scope across resumes.
       getSessionContext: getState,
       systemPrompt: () => this.config.systemPrompt,
     });

@@ -56,11 +56,14 @@ jobs:
         run: npm run check:encoding
 
       # Audit round3 (T23/L4): fail CI on known high-severity advisories.
-      # Baseline 2026-08-23: 0 high/critical (npm audit fix cleared the former
-      # MCP-SDK-chain highs). If this step fails, add a pin/override or an
-      # explicitly-dated exemption here — never delete the gate.
+      # Baseline 2026-12-05: 0 unexempted high/critical (npm audit fix cleared
+      # MCP-SDK/cross-spawn/proxy-addr/vite/ws/body-parser/brace-expansion).
+      # Only GHSA-mrhx-c7xc-m3w5 (zod <4.6.6) carries a time-bounded exemption
+      # in scripts/ci/check-audit.mjs (expires 2027-03-05) because zod@4 is a
+      # breaking major upgrade deferred outside refactor-2026-12. Never delete
+      # the gate.
       - name: Dependency audit (high+)
-        run: npm audit --audit-level=high
+        run: npm run check:audit
 
       - name: Lint
         run: npm run lint

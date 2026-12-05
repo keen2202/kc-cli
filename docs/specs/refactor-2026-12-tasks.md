@@ -4,6 +4,13 @@
 > 约定：每个任务是一个可独立合并的 PR 单元；标注 `[P]` 的任务可与同阶段其他任务并行。
 > 完成定义：代码合并 + 对应闸门通过 + 该任务涉及的文档同步。
 
+## 2026-12-05 收尾优先级修复与全量复验
+
+- **P0 沙箱回退缺陷**：`SeccompSandbox.isAvailable()` 新增 `which bwrap` 检查，避免无 `bwrap` 的 Linux 主机误选 `seccomp` 导致 `wrapCommand()` 拼装 `bwrap --seccomp` 触发 `exit 127`；同步完善 `src/services/sandbox/sandbox.test.ts` 的无 `bwrap` 回归测试与真实后端跳过条件，修复 `test/query/job-required-checks.test.ts` 在无 `bwrap` 环境下的 2 项失败。
+- **P1 依赖安全审计门禁**：执行非破坏性 `npm audit fix` 并将 `vitest`/`@vitest/coverage-v8` 升级至 `^4.1.12`，清除 27 项漏洞中的全部 2 项 critical、6 项 high 和 18 项 moderate；针对唯一剩余需 `zod@4` 破坏性升级的 `GHSA-mrhx-c7xc-m3w5`（遵循方案 §3.3 非目标），新增 `scripts/ci/check-audit.mjs`（`npm run check:audit`，到期日 `2027-03-05`）与 `test/scripts/audit-gate.test.ts` 并接入 `.github/workflows/ci.yml`。
+- **P2 细节清理**：删除 `src/api/OpenAICompatibleClient.ts` 未使用的 `canonicalStringify` 导入；为 `src/query/QueryEngine.ts` 的 `getSessionContext: getState` 补齐 `@global-state` 注释。
+- **全量验证**：`check:encoding`、`check:audit`、`lint`（0 errors）、`typecheck`、`refactor:check`（0 环 / 0 越层）、`build`、`test:artifact`（1,336 文件）全通过；全量 406 个测试文件全绿，5,988 项通过、10 项环境性跳过。剩余仅需外部/人工签收的 T27（真实模型灰度）、T28（12 项人工冒烟）与 T35（GitHub 远端 PR 实跑）。
+
 ## 2026-12-05 T27/T35 终端与门禁复验
 
 - 依赖图改用 TypeScript 语法树识别同行的静态导入、字面量动态导入、内联类型和转出，跳过示例字符串与注释。结构门禁同时比较每条越层路径的依赖数量。同一类别从 1 条增到 2 条时，常规检查、更新基线和 PR 基线比对均拒绝放行。生产依赖环和越层依赖仍为 0。
@@ -247,7 +254,7 @@ T28 人工冒烟在独立测试工作区逐项核对。退出前记录失败的�
   - 动作：只保留 `createAPIClient`；其余符号改直接导入；移出 `services/cachePrefix` 的 re-export
   - 验收：`api → services` 边归零；knip 未使用导出下降
 
-- [ ] **T13 清理未使用导出**（Knip 报告剩余 2 个值导出均有脚本调用，待合并）
+- [x] **T13 清理未使用导出**（已合入 `main`；Knip 报告未使用值导出 2 个且均由 `scripts/agp/catalog-writer.ts` 调用，未使用类型导出 127 项单独记账）
   - 范围：`src/**`（分批）
   - 动作：删除；确属公共 API 的保留并显式豁免
   - 验收：未使用导出 ≤20；无新增 knip 条目
@@ -305,12 +312,12 @@ T28 人工冒烟在独立测试工作区逐项核对。退出前记录失败的�
   - 动作：迁出并保留幂等终态标志
   - 验收：`test/query/job-*`、`test/integration/job-*` 全绿；事件快照零差异
 
-- [ ] **T23 `submitMessage` 瘦身**（已实现并验证，待合并）
+- [x] **T23 `submitMessage` 瘦身**（已合入 `main`；`submitMessage` 95 行、`QueryEngine.ts` 863 行 / 32 私有字段 / 35 静态导入）
   - 范围：`src/query/QueryEngine.ts:1051-1395`
   - 动作：phase body 移入 `QueryEngineStreaming` / `QueryEngineExecution` / `QueryEngineTurnControl`
   - 验收：`submitMessage` ≤120 行；事件快照零差异
 
-- [ ] **T24 阶段等价性验证**（已验证，待合并）
+- [x] **T24 阶段等价性验证**（已合入 `main`；6 份事件快照与 `cli-json-stdin` 全绿）
   - 范围：Phase 0 快照
   - 动作：逐事件 diff + `cli-json-stdin` 端到端
   - 验收：零差异；每 job 恰好一条终态；聚合退出码正确
@@ -319,7 +326,7 @@ T28 人工冒烟在独立测试工作区逐项核对。退出前记录失败的�
 
 ## Phase 4 — UI 拆分与事件投影（F4）
 
-- [ ] **T25 UI 投影专项验收**（已验证，待合并）
+- [x] **T25 UI 投影专项验收**（已合入 `main`；覆盖 25 种 `AgentEvent` + 6 种 `StreamEvent`，21 项投影回放用例全绿）
   - 范围：`src/ui/transcript/projection.ts` 与事件回放用例
   - 动作：按现有事件协议回放被 UI 消费的分支，区分定时合并与即时呈现
   - 验收：比较对话内容、工具状态、思考链、侧栏和终态；未消费事件保持已有视图，投影单测覆盖率目标 ≥80%
@@ -348,17 +355,17 @@ T28 人工冒烟在独立测试工作区逐项核对。退出前记录失败的�
   - 动作：拆为有序 step 函数 + 失败分支聚合器
   - 验收：最大函数 ≤150 行；bootstrap 测试全绿
 
-- [ ] **T30 就绪检查按领域拆分**（已实现并验证，待合并）
+- [x] **T30 就绪检查按领域拆分**（已合入 `main`；`evaluateJobReadiness` 68 行，5 领域评估器与 golden 快照全绿）
   - 范围：`src/bootstrap/job-readiness.ts:245`（433 行）
   - 动作：按 `ReadinessArea` 拆 5 个评估器
   - 验收：golden report 逐字段零差异
 
-- [ ] **T31 `services/` 分子包**（五个子包已迁移并通过本地验收，待合并）
+- [x] **T31 `services/` 分子包**（已合入 `main`；5 个子包公共面 + ESLint 阻断 + 27 条边界测试全绿）
   - 范围：`services/{budget,sandbox,session,infra,observability}/`
   - 动作：移动 + 子包 `index.ts` + ESLint `no-restricted-imports`
   - 验收：跨子包深引用被 lint 阻断；typecheck + 全量测试通过
 
-- [ ] **T32 计数归属文档**（已记录，待合并）
+- [x] **T32 计数归属文档**（已合入 `main`；见 `docs/specs/service-counter-ownership.md`）
   - 范围：`docs/specs/` 或 `src/services/observability/README.md`
   - 动作：明确 6 个计费/指标模块各自拥有哪个计数器
   - 验收：新增指标时有唯一归属
@@ -367,17 +374,17 @@ T28 人工冒烟在独立测试工作区逐项核对。退出前记录失败的�
 
 ## Phase 6 — 状态显式化与文档同步（F7 + F9）
 
-- [ ] **T33 `getState()` 分批显式化**（25 处且均标注理由，待合并）
+- [x] **T33 `getState()` 分批显式化**（已合入 `main`；25 处直接调用及 `QueryEngineReporting` 引用传递均已标注 `@global-state`）
   - 范围：55 处调用点
   - 动作：优先迁移已在 `ToolUseContext` 中的字段；其余标注 `@global-state`
   - 验收：调用点 ≤25 且均有理由注释；`multi-agent` / `workspace-lease` 测试全绿
 
-- [ ] **T34 `AGENTS.md` 同步**（已核对一级目录，待合并）
+- [x] **T34 `AGENTS.md` 同步**（已合入 `main`；已核对全部 23 个 `src/` 一级目录）
   - 范围：`AGENTS.md`
   - 动作：补 `src/im/`、`src/core/`、`src/execution/`；修正依赖方向描述
   - 验收：一级目录与文档一一对应
 
-- [ ] **T35 规则转阻断 + 度量入 CI**（本地结构与模块覆盖率闸门通过，待 PR 验证）
+- [ ] **T35 规则转阻断 + 度量入 CI**（本地结构、体量、覆盖率与审计闸门均已入 CI 并本地通过，待远端 GitHub PR 实跑验证）
   - 范围：`test/architecture/*`、`scripts/refactor-metrics.mjs`、`.github/workflows/ci.yml`
   - 动作：report-only → error；度量 ratchet 接入
   - 验收：新增违规阻断合并；指标只能单向收紧

@@ -262,8 +262,11 @@ export class SeccompSandbox implements SandboxBackend {
         this._available = false;
         return false;
       }
-      // Verify timeout command is available
+      // Verify timeout and bwrap commands are available — wrapCommand() invokes
+      // bwrap to apply seccomp-profile.json, so claiming availability without
+      // bwrap causes wrapped commands to fail at runtime with exit 127.
       execSync('which timeout', { stdio: 'ignore', timeout: 2000 });
+      execSync('which bwrap', { stdio: 'ignore', timeout: 2000 });
       // Verify seccomp is enabled in kernel via the standard API
       const seccompAvail = fs.readFileSync('/proc/sys/kernel/seccomp/actions_avail', 'utf-8');
       this._available = seccompAvail.includes('errno');

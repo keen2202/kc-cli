@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { execSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { SandboxManager } from './sandbox.js';
 import { BubblewrapSandbox, SeccompSandbox, NoopSandbox } from './sandbox-profiles.js';
 import { DockerSandbox } from './sandbox-docker.js';
@@ -81,6 +85,25 @@ describe('SeccompSandbox', () => {
     const wrapped = sandbox.wrapCommand('ls', { ...baseOptions, maxMemoryMb: 0 });
     expect(wrapped).not.toContain('ulimit');
   });
+
+  it.skipIf(process.platform !== 'linux')(
+    'reports unavailable when bwrap is missing even if timeout and kernel seccomp exist',
+    () => {
+      const tmpBin = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-seccomp-no-bwrap-'));
+      const originalPath = process.env.PATH;
+      try {
+        const whichPath = execSync('which which', { encoding: 'utf-8' }).trim();
+        const timeoutPath = execSync('which timeout', { encoding: 'utf-8' }).trim();
+        fs.symlinkSync(whichPath, path.join(tmpBin, 'which'));
+        fs.symlinkSync(timeoutPath, path.join(tmpBin, 'timeout'));
+        process.env.PATH = tmpBin;
+        expect(new SeccompSandbox().isAvailable()).toBe(false);
+      } finally {
+        process.env.PATH = originalPath;
+        fs.rmSync(tmpBin, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('NoopSandbox', () => {
@@ -153,7 +176,13 @@ describe('SandboxManager', () => {
   });
 });
 
-  it.skipIf(process.platform === 'win32')(
+  const anyRealBackendAvailable =
+    new BubblewrapSandbox().isAvailable() ||
+    new SeccompSandbox().isAvailable() ||
+    new DockerSandbox().isAvailable() ||
+    (process.platform === 'win32' && new WindowsSandbox().isAvailable());
+
+  it.skipIf(!anyRealBackendAvailable)(
     'does not throw with failIfNoSandbox when a real backend is available',
     () => {
       const manager = new SandboxManager({
@@ -162,7 +191,7 @@ describe('SandboxManager', () => {
         workDir: '/workspace',
         failIfNoSandbox: true,
       });
-      expect(['bubblewrap', 'seccomp', 'noop']).toContain(manager.getBackendName());
+      expect(['bubblewrap', 'seccomp', 'docker', 'windows-sandbox']).toContain(manager.getBackendName());
     }
   );
 

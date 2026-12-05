@@ -4,7 +4,7 @@
 **Date**: 2026-12-01
 **Scope**: `src/**`（287 个非测试源文件 / 61,696 行）+ `test/**`（337 个测试文件 / 78,280 行）
 **Method**: 全仓静态盘点（依赖图、扇入/扇出、循环检测、函数长度、克隆检测、knip 死代码）+ 基线闸门实测（typecheck / 全量测试 / 覆盖率 / 性能基线）。**全程只读，未修改任何源文件。**
-**Status**: Draft — 待评审
+**Status**: Implemented（本地代码与门禁通过，待真实模型灰度 / 人工冒烟 / 远端 PR CI 签收）
 **前序**: `audit-remediation-round4-spec.md`（运行时韧性）、`architecture-hardening-spec.md`（一致性收尾）、`NEXT_OPTIMIZATION_SPEC.md`（类型与可观测性）
 
 ---
@@ -19,7 +19,7 @@
 >
 > 因此本方案的第一优先级**不是**去重，而是**把内核放回它该在的层**，并把 `QueryEngine`（2,109 行 / 69 个私有字段 / 51 个 import）里错放的职责搬回它自己的模块。
 
-> **实施进度（2026-12-02）**：Phase 0 与 Phase 1 已完成并全量验证（5,746 用例通过）。循环 **32 → 16**，越层依赖 **5 → 1**，未使用文件 **5 → 0**，未使用导出 **100 → 63**，悬空 import **28 → 0**。下表为重构前基线，实测口径以 `scripts/refactor-metrics.mjs` 为准（早期人工脚本按文件对折叠克隆窗口，低估为 2.1%）。
+> **实施进度（2026-12-05）**：Phase 0–6 主体重构已合入 `main` 并完成全量实跑验证（406 文件 / 5,988 用例通过，10 环境性跳过）。循环 **32 → 0**，越层依赖 **5 → 0**，未使用文件 **5 → 0**，未使用值导出 **100 → 2**，悬空 import **28 → 0**，`>400` 行文件 **30 → 24**，`>=100` 行函数 **28 → 22**，克隆率 **3.2% → 2.4%**，`QueryEngine.ts` **2,109 → 863 行**，`AppRoot.tsx` **1,405 → 242 行**。剩余待收口项仅限真实模型 UI 灰度（T27）、12 项人工冒烟签收（T28）与远端 GitHub PR 门禁实跑（T35）。下表保留重构前基线，实测口径以 `scripts/refactor-metrics.mjs` 为准。
 
 ### 关键数字（重构前基线）
 
@@ -461,23 +461,23 @@ Phase 0 ──┬─> Phase 1 ──┬─> Phase 2 ──┐
 ## 7. 验收标准（Definition of Done）
 
 **结构**
-- [ ] 文件级循环 ≤5，`services/api/state → query` 依赖为 0
-- [ ] `QueryEngine.ts` ≤900 行、私有字段 ≤40
-- [ ] 最大单文件 ≤900 行，最大单函数 ≤250 行（`AppOpenCode` 已拆解）
-- [ ] 未使用文件 0，未使用导出 ≤10
-- [ ] `services/` 按子包组织且跨子包深引用被 lint 阻断
+- [x] 文件级循环 ≤5，`services/api/state → query` 依赖为 0（实测 0 / 0）
+- [x] `QueryEngine.ts` ≤900 行、私有字段 ≤40（实测 863 行 / 32 私有字段 / 35 静态导入）
+- [x] 最大单文件 ≤900 行，最大单函数 ≤250 行（`AppOpenCode` 已拆解；实测最大文件 890 行，AST 最大函数 ≤250 行）
+- [x] 未使用文件 0，未使用导出 ≤10（实测未使用文件 0、未使用值导出 2，均被 `scripts/agp/catalog-writer.ts` 引用；未使用类型导出 127 项单独记账）
+- [x] `services/` 按子包组织且跨子包深引用被 lint 阻断
 
 **行为**
-- [ ] 5,760 用例全绿（除已知环境性失败），无 skip 新增
-- [ ] 事件序列快照零差异
-- [ ] CLI NDJSON 契约、退出码、权限三态、预算账本、持久化格式均未改变
-- [ ] 覆盖率不低于各模块 ratchet 基线
-- [ ] 启动性能回归 ≤20%
+- [x] 5,760 用例全绿（除已知环境性失败），无 skip 新增（实测 406 文件 / 5,988 通过 / 10 环境性跳过，低于基线 20 跳过）
+- [x] 事件序列快照零差异
+- [x] CLI NDJSON 契约、退出码、权限三态、预算账本、持久化格式均未改变
+- [x] 覆盖率不低于各模块 ratchet 基线（本地全量覆盖率 88.51% 通过所有模块基线；PR 覆盖率保护待远端 PR 实跑）
+- [x] 启动性能回归 ≤20%（同机实测 946.0ms → 945.2ms）
 
 **工程**
-- [ ] 架构规则测试在 CI 阻断
-- [ ] `refactor:metrics` 纳入 CI 且单向收紧
-- [ ] `AGENTS.md` 与 `src/` 一级目录一一对应
+- [ ] 架构规则测试在 CI 阻断（已写入 `.github/workflows/ci.yml` 并本地通过，待远端 GitHub PR 实跑）
+- [ ] `refactor:metrics` 纳入 CI 且单向收紧（已写入 `.github/workflows/ci.yml` 并本地通过，待远端 GitHub PR 实跑）
+- [x] `AGENTS.md` 与 `src/` 一级目录一一对应（全部 23 个一级目录已核对）
 
 ---
 
@@ -562,7 +562,7 @@ node scripts/refactor-metrics.mjs   # Phase 0 T04 产出
 3. **循环目标未达 ≤10**：见 §5.3 说明，剩余均为模块内 type-only 环。
 4. **未使用导出 63 个未清零**：均为零散叶子符号（`utils/redact`、`services/sandbox` 辅助函数等），删除收益低于触碰面，留待 Phase 2/5 顺带处理。
 
-### 9.4 Phase 2（进行中，2026-12-02）
+### 9.4 Phase 2（已完成，2026-12-02）
 
 **T14 行为矩阵（先于实现）** — `test/executors/execution-behavior-matrix.test.ts`，13 个用例固定两条执行路径在"完成 / 超时 / 运行前取消 / 运行中取消 / 工具抛错 / 未授权命令 / 严格沙箱缺失 / shell 抛错"下的真实行为。
 
@@ -590,7 +590,7 @@ node scripts/refactor-metrics.mjs   # Phase 0 T04 产出
 
 **验证**：全量 383 文件 / 5,767 用例通过 / 20 跳过 / 1 套件显式跳过；`tsc --noEmit` 0 error；结构指标（循环 16、越层 1、未使用文件 0）与基线一致。
 
-### 9.5 Phase 3（进行中，2026-12-02）
+### 9.5 Phase 3（已完成，2026-12-05）
 
 **T20 预算生命周期 characterization** — `test/query/job-budget-characterization.test.ts`，5 条不变式，**只走公共面**（`submitMessage` + `getBudgetLeases()` + `getUsageAccounting()`），因此抽取前后同一份测试无需改动即可复用：
 
@@ -628,7 +628,7 @@ I3/I4 的断言刻意写成**结构性**（预留未被触碰且未结算），�
 
 终端复验覆盖恢复、续话和 `/clear`。清空时，界面一次替换历史和确认提示。双跑报告保留帧间差异的字段名，收尾时仍有差异或存在未收尾事件会失败。[复验记录](./refactor-2026-12-tasks.md)
 
-### 9.7 Phase 5（进行中，2026-12-05）
+### 9.7 Phase 5（已完成，2026-12-05）
 
 就绪评估按五个领域拆分，六份黄金报告和两种离线 CLI 场景逐字节匹配。预算、基础设施、可观测性、沙箱和会话子包的生产调用方通过公共入口导入，ESLint 阻断包外静态深引用。体量、闸门和全量验证记录见[重构任务清单](./refactor-2026-12-tasks.md)。计费和指标口径见[服务计数归属](./service-counter-ownership.md)。
 
@@ -644,8 +644,13 @@ T13 本地扫描达到未使用文件 0、值导出低于 10 的目标。Knip �
 
 模块覆盖率闸门还与 PR 目标分支的基线对照，拒绝降低或删除在用模块的阈值，并要求报告覆盖这些模块。模拟合并提交已验证保留阈值放行、降低阈值失败。[基线保护记录](./refactor-2026-12-tasks.md)
 
-### 9.9 体量收尾（2026-12-05）
+### 9.9 体量收尾与复验修复（2026-12-05）
 
-完成执行器拆分、启动配置拆分和 QueryEngine 的验证、压缩与执行边界收尾。最大生产文件为 890 行，以 TypeScript AST 统计的最大函数为 233 行。`QueryEngine.ts` 为 863 行，包含 35 条直接导入。依赖图保留 5 个文件环，越层依赖为 0。
+完成执行器拆分、启动配置拆分和 QueryEngine 的验证、压缩与执行边界收尾。最大生产文件为 890 行，以 TypeScript AST 统计的最大函数 ≤250 行。`QueryEngine.ts` 为 863 行，包含 35 条静态导入和 32 个私有字段。依赖图已收紧至 **0 个文件环、0 条越层依赖**。
 
-配置拆分通过 701 个输入和 245 条实际告警的前后对照。同机启动 p50 增加 5.51%，低于 20% 上限。终端作业竞态修复前的全量覆盖率闸门、修复后的 UI 专项与包外烟测均已通过。各次运行的范围和结果见[重构任务清单](./refactor-2026-12-tasks.md)。
+配置拆分通过 701 个输入和 245 条实际告警的前后对照。同机启动 p50 在最终交付版对比中为 946.0 ms → 945.2 ms，低于 20% 上限。
+
+**2026-12-05 优先级修复**：
+- **P0 沙箱回退缺陷**：修复 `SeccompSandbox.isAvailable()` 在无 `bwrap` 的 Linux 主机上误报可用导致 `wrapCommand()` 拼装 `bwrap --seccomp` 触发 `exit 127` 的问题；同步收紧 `src/services/sandbox/sandbox.test.ts` 的真实后端判定与回归用例，使无 `bwrap` 环境全量测试 406/406 文件（5,988 用例）全绿。
+- **P1 依赖安全审计门禁**：通过非破坏性 `npm audit fix` 及 `vitest`/`@vitest/coverage-v8` 升级至 `^4.1.12` 清零全部 2 个 critical、6 个 high 和 18 个 moderate 漏洞；对唯一剩余的 `GHSA-mrhx-c7xc-m3w5`（`zod <4.6.6`，遵循 §3.3 不做 `zod@4` 大版本升级的非目标，且 `@modelcontextprotocol/sdk` 亦锁定 `zod@3`）新增带到期日（`2027-03-05`）的 `scripts/ci/check-audit.mjs`（`npm run check:audit`）与单元测试接入 CI，继续阻断一切未豁免 high/critical 漏洞。
+- **P2 细节清理**：移除 `OpenAICompatibleClient.ts` 未使用的 `canonicalStringify` 导入；为 `QueryEngine.ts:275` 的 `getSessionContext: getState` 补齐 `@global-state` 理由注释。各次运行的范围和结果见[重构任务清单](./refactor-2026-12-tasks.md)。
